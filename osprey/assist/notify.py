@@ -17,7 +17,7 @@ import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol, Sequence
 
 log = logging.getLogger("osprey.assist.notify")
 
@@ -51,6 +51,7 @@ class NotifyConfig:
     mqtt: bool = True
     mqtt_frames: bool = True
     ha_discovery: bool = True
+    ha_discovery_metrics: bool = False  # per-preset sharpness and glare sensors
     discovery_prefix: str = "homeassistant"
     base_topic: str = "osprey"
     device: str = "default"
@@ -90,7 +91,7 @@ def _topic(value: object, label: str) -> str:
 
 
 def parse_notify(raw: dict[str, Any] | None) -> NotifyConfig:
-    top = _section(raw, "", {"mqtt", "mqtt_frames", "ha_discovery", "discovery_prefix", "base_topic",
+    top = _section(raw, "", {"mqtt", "mqtt_frames", "ha_discovery", "ha_discovery_metrics", "discovery_prefix", "base_topic",
                              "device", "broker", "allow_auto_from_mqtt", "ntfy"})
     d = NotifyConfig()
     b = _section(top.get("broker"), "broker", {"host", "port", "username", "password_file", "tls"})
@@ -123,6 +124,7 @@ def parse_notify(raw: dict[str, Any] | None) -> NotifyConfig:
         _typed(top.get("mqtt", True), bool, "notify.mqtt"),
         _typed(top.get("mqtt_frames", True), bool, "notify.mqtt_frames"),
         _typed(top.get("ha_discovery", True), bool, "notify.ha_discovery"),
+        _typed(top.get("ha_discovery_metrics", False), bool, "notify.ha_discovery_metrics"),
         _topic(top.get("discovery_prefix", d.discovery_prefix), "notify.discovery_prefix"),
         _topic(top.get("base_topic", d.base_topic), "notify.base_topic"),
         device, broker,
@@ -224,6 +226,8 @@ class Callbacks:
     newest_pending: Callable[[], dict[str, Any] | None]
     start_survey: Callable[[], None] | None = None
     cancel_survey: Callable[[], None] | None = None
+    # (action, camera) for the per-camera buttons of a multi-camera setup: "check" or "survey_start".
+    on_camera: Callable[[str, str], None] | None = None
 
 
 # post(url, body, headers, method) -> None; raises on failure.
@@ -236,6 +240,11 @@ def _urllib_post(url: str, body: bytes, headers: dict[str, str], method: str) ->
         resp.read()
 
 
+def _key(text: str) -> str:
+    """A camera or preset name as a Home Assistant object id fragment."""
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or "x"
+
+
 def _hdr(text: str) -> str:
     """HTTP headers are latin-1 and single-line."""
     return " ".join(text.split()).encode("latin-1", "replace").decode("latin-1")
@@ -244,8 +253,11 @@ def _hdr(text: str) -> str:
 class Notifier:
     def __init__(self, cfg: NotifyConfig, adapter: MqttAdapter | None, callbacks: Callbacks,
                  frames: Callable[[str], bytes | None], http_post: HttpPost = _urllib_post,
-                 clock: Callable[[], float] | None = None) -> None:
+                 clock: Callable[[], float] | None = None, cameras: Sequence[str] = ()) -> None:
         self.cfg, self.adapter, self.cb, self.frames = cfg, adapter, callbacks, frames
+        # With two or more cameras every camera gets its own buttons and survey sensor.
+        self.cameras = tuple(c for c in cameras if _SLUG.match(c)) if len(cameras) > 1 else ()
+        self._seen_views: set[tuple[str, str]] = set()
         self.http_post, self.clock = http_post, clock or time.time
         self.p = cfg.prefix
         self._lock = threading.Lock()
@@ -352,6 +364,14 @@ class Notifier:
                          unit_of_measurement="%"),
             self._entity("sensor", "survey_pending", "Survey proposals", state_topic=f"{p}/state/survey_pending"),
         ]
+        for cam in self.cameras:
+            k = _key(cam)
+            out += [
+                self._entity("button", f"check_{k}", f"Check {cam}", command_topic=f"{p}/command/camera/{cam}/check"),
+                self._entity("button", f"survey_start_{k}", f"Start survey {cam}",
+                             command_topic=f"{p}/command/camera/{cam}/survey_start"),
+                self._entity("sensor", f"survey_{k}", f"Survey status {cam}", state_topic=f"{p}/state/camera/{cam}/survey"),
+            ]
         for cap, name in self._selects:
             out.append(self._entity("select", f"{cap}_mode", name, state_topic=f"{p}/state/mode/{cap}",
                                     command_topic=f"{p}/command/mode/{cap}", options=list(MODES)))
@@ -368,6 +388,7 @@ class Notifier:
         assert self.adapter is not None
         topics = ["decision", "enabled", "approve_newest", "reject_newest", "check", "survey_start", "survey_cancel"]
         topics += [f"mode/{cap}" for cap, _ in self._selects]
+        topics += [f"camera/{cam}/{act}" for cam in self.cameras for act in ("check", "survey_start")]
         for t in topics:
             self.adapter.subscribe(f"{self.p}/command/{t}", self._on_message)
 
@@ -410,6 +431,11 @@ class Notifier:
             if fn is None:
                 raise ValueError("survey is not available")
             fn()
+        elif action.startswith("camera/"):
+            _, cam, act = action.split("/", 2)
+            if cam not in self.cameras or act not in ("check", "survey_start") or cb.on_camera is None:
+                raise ValueError(f"unknown camera command {action!r}")
+            cb.on_camera(act, cam)
         elif action.startswith("mode/"):
             cap = action[5:]
             if text not in MODES:
@@ -436,6 +462,25 @@ class Notifier:
         self._pub(f"{p}/state/survey_attrs", {k: run.get(k) for k in ("kind", "phase", "reason", "done", "total")}, retain=True)
         self._pub(f"{p}/state/survey_progress", str(round(100 * int(run.get("done") or 0) / total) if total else 0), retain=True)
         self._pub(f"{p}/state/survey_pending", str(sv.get("pending", 0)), retain=True)
+        for cam in self.cameras:
+            run = ((status.get("per_camera") or {}).get(cam) or {}).get("run") or {}
+            self._pub(f"{p}/state/camera/{cam}/survey", str(run.get("status", "idle")) if run else "idle", retain=True)
+
+    def publish_sample(self, camera: str, preset: str, metrics: Mapping[str, Any]) -> None:
+        """Sharpness and glare per preset, for Home Assistant graphs (notify.ha_discovery_metrics)."""
+        if not self.cfg.ha_discovery_metrics:
+            return
+        k = f"{_key(camera)}_{_key(preset)}"
+        base = f"{self.p}/state/view/{camera}/{preset}"
+        if (camera, preset) not in self._seen_views and self.cfg.ha_discovery:
+            self._seen_views.add((camera, preset))
+            for metric, label in (("sharp", "sharpness"), ("glare", "glare")):
+                topic, conf = self._entity("sensor", f"{k}_{metric}", f"{camera} {preset} {label}",
+                                           state_topic=f"{base}/{metric}", state_class="measurement")
+                self._pub(topic, conf, retain=True)
+        for metric in ("sharp", "glare"):
+            if isinstance(metrics.get(metric), (int, float)):
+                self._pub(f"{base}/{metric}", f"{float(metrics[metric]):.4g}", retain=True)
 
     def publish_pending(self, count: int, newest: dict[str, Any] | None) -> None:
         self._pub(f"{self.p}/state/pending", str(count), retain=True)

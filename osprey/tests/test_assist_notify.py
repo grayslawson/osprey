@@ -313,3 +313,59 @@ def test_parse_defaults() -> None:
 def test_parse_rejects(raw: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
         parse_notify(raw)
+
+
+def _two_cameras(**extra: Any) -> tuple[Notifier, FakeAdapter, Rec, list[Any]]:
+    rec_calls: list[tuple[str, str]] = []
+    n, ad, rec, posts = make(parse_notify({"device": "cam1", **extra}), cameras=["north", "south"])
+    n.cb.on_camera = lambda action, cam: rec_calls.append((action, cam))
+    rec.calls.append(("per_camera", rec_calls))
+    return n, ad, rec, posts
+
+
+def test_two_cameras_get_their_own_buttons_and_survey_sensor() -> None:
+    _, ad, _, _ = _two_cameras()
+    names = {json.loads(p)["name"] for t, p, r in ad.pubs if t.startswith("homeassistant/") and r}
+    for cam in ("north", "south"):
+        assert {f"Check {cam}", f"Start survey {cam}", f"Survey status {cam}"} <= names
+    assert f"{P}/command/camera/south/check" in ad.subs
+
+
+def test_one_camera_keeps_the_original_entities() -> None:
+    _, ad, _, _ = make(cameras=["only"])
+    assert not any("camera/" in t for t in ad.subs)
+    assert len([t for t, _, r in ad.pubs if t.startswith("homeassistant/") and r]) == 17
+
+
+def test_a_camera_button_runs_that_cameras_action_only() -> None:
+    n, ad, rec, _ = _two_cameras()
+    calls = rec.calls[0][1]
+    ad.send("camera/south/survey_start", "PRESS")
+    ad.send("camera/north/check", "PRESS")
+    assert calls == [("survey_start", "south"), ("check", "north")]
+    n._on_message(f"{P}/command/camera/ghost/check", b"PRESS", False)  # not a configured camera: refused
+    assert len(calls) == 2
+
+
+def test_per_camera_survey_state_is_published() -> None:
+    n, ad, _, _ = _two_cameras()
+    n.publish_status({"per_camera": {"north": {"run": {"status": "running"}}, "south": {}}})
+    assert ad.last(f"{P}/state/camera/north/survey") == b"running"
+    assert ad.last(f"{P}/state/camera/south/survey") == b"idle"
+
+
+def test_metric_sensors_are_off_by_default_and_appear_once_per_view_when_on() -> None:
+    n, ad, _, _ = make()
+    n.publish_sample("default", "Gate", {"sharp": 41.5, "glare": 0.02})
+    assert not any("/state/view/" in t for t in ad.topics())
+    n, ad, _, _ = make(parse_notify({"device": "cam1", "ha_discovery_metrics": True}))
+    before = len(ad.pubs)
+    n.publish_sample("default", "Front Gate", {"sharp": 41.5, "glare": 0.02})
+    n.publish_sample("default", "Front Gate", {"sharp": 40.0, "glare": 0.03})
+    new = ad.pubs[before:]
+    disc = [t for t, _, _ in new if t.startswith("homeassistant/")]
+    assert len(disc) == 2 and all("front_gate" in t for t in disc)
+    assert ad.last(f"{P}/state/view/default/Front Gate/sharp") == b"40"
+    assert parse_notify({"ha_discovery_metrics": True}).ha_discovery_metrics
+    with pytest.raises(ValueError):
+        parse_notify({"ha_discovery_metrics": "yes"})

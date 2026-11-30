@@ -137,6 +137,19 @@ exists and passed every check.
 {"notify": {"broker": {"host": "192.0.2.5", "username": "assist", "password_file": "/run/secrets/mqtt"}}}
 ```
 
+With two or more cameras, each camera also gets **Check**, **Start survey** and
+**Survey status** entities (the unsuffixed **Start survey** button acts on the
+first camera). Set `notify.ha_discovery_metrics: true` for a sharpness and a glare
+sensor per camera and preset, to graph in Home Assistant; they are off by default
+because they add two entities for every preset.
+
+**Approve from your phone.** Import the blueprint
+`homeassistant/blueprints/automation/osprey/assist_approve.yaml` (in Home
+Assistant: Settings, Automations, Blueprints, Import Blueprint, paste its
+GitHub URL). Pick the `Suggestion` event, the `Pending approvals` sensor, the two
+buttons and your phone. Each new suggestion arrives as a notification with
+**Approve** and **Reject**; the buttons act on the suggestion Assist has waiting.
+
 **ntfy.** Set `notify.ntfy` with a `url` and `topic` for a phone message that
 links to the console. Pictures attach only with `attach_frames: true`.
 
@@ -321,7 +334,7 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `capabilities.patrol`, `followup`, `presets` | `off` | Accepted, not implemented yet. |
 | `guardrails.*` | see above | `moves_per_hour`, `isp_writes_per_hour`, `trials_per_hour`, `probe_sessions_per_night`, `max_probe_offsets`, `max_offset_frac`, `preset_changes_per_day`, `structural_in_auto`, `tracking_hold_sec`, `pending_expire_hours`, `quiet_hours`, `quiet_isp`. |
 | `providers`, `tasks` | none, rules | See Models. |
-| `notify.*` | MQTT on | `mqtt`, `mqtt_frames`, `ha_discovery`, `discovery_prefix`, `base_topic`, `device`, `broker`, `allow_auto_from_mqtt`, `ntfy`. |
+| `notify.*` | MQTT on | `mqtt`, `mqtt_frames`, `ha_discovery`, `ha_discovery_metrics`, `discovery_prefix`, `base_topic`, `device`, `broker`, `allow_auto_from_mqtt`, `ntfy`. |
 | `storage.*` | see Data | `dir`, `frame_store_px`, `frames_days`, `followup_frames_days`, `samples_days`, `decisions_days`, `max_frames_mb`, `max_exemplars`. |
 | `frigate.*` | none | `camera_map` (Osprey camera to Frigate camera; used in preset events) and Frigate's MQTT login. |
 | `privacy.*` | off | `redact_names`, and `debug_prompts`: write every prompt and model reply, without pictures, to `prompts.jsonl` in the state directory (5 MB, then one rolled copy). It covers Survey's labeller too. Off by default; the file holds preset names and scene text, so turn it on to debug and off again. |

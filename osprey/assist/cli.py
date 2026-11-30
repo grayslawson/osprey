@@ -60,6 +60,12 @@ def build(cfg: config_mod.AssistConfig, *, adapter: MqttAdapter | None = None) -
         def start_survey() -> None:
             engine.survey.start(next(iter(engine.cams)), "manual")
 
+        def on_camera(action: str, camera: str) -> None:
+            if action == "check":
+                engine.check(camera, "manual")
+            else:
+                engine.survey.start(camera, "manual")
+
         mqtt_adapter = adapter
         if mqtt_adapter is None and cfg.notify.mqtt:
             try:
@@ -68,7 +74,7 @@ def build(cfg: config_mod.AssistConfig, *, adapter: MqttAdapter | None = None) -
                 log.warning("MQTT is off: %s", exc)
         notifier = Notifier(cfg.notify, mqtt_adapter,
                             Callbacks(decide, engine.set_enabled, engine.set_mode, check_now, newest, start_survey,
-                                      engine.survey.cancel), store.frame)
+                                      engine.survey.cancel, on_camera), store.frame, cameras=list(engine.cams))
         engine.notifier = notifier
     server = AssistServer((cfg.listen.bind, cfg.listen.port), engine, cfg.osprey.token_file)
     return engine, server, notifier

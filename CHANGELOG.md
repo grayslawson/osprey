@@ -44,6 +44,12 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   (`/api/v1/cameras/{id}/live`), at full resolution and with nothing re-encoded. H.265 tracks and
   browsers without WebCodecs use the picture preview.
 
+- Home Assistant: with two or more cameras, each camera gets its own Check and
+  Start survey buttons and a survey status sensor. `notify.ha_discovery_metrics`
+  adds per-preset sharpness and glare sensors (off by default).
+- A Home Assistant blueprint, `homeassistant/blueprints/automation/osprey/assist_approve.yaml`,
+  sends each suggestion to a phone with Approve and Reject buttons.
+
 ## [0.9.0b7] - 2026-11-24
 
 ### Controller
