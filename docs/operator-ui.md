@@ -115,7 +115,7 @@ Zones are kept in `privacy.json` in the state directory.
 
 Settings has **Download backup** and **Restore from a backup file**. The file holds each camera's
 presets with their focus values, the patrol, and Assist's switches, modes, learned profiles,
-baselines and Survey's heat map. It holds no passwords, tokens or pictures. Assist's log of
+baselines and Survey's heat map. It holds no passwords, tokens or pictures. Assist's exemplars (they point at saved frames), log of
 decisions, frames and Survey runs are not included.
 
 Choosing a file only checks it and lists what it would write. Restore then:
