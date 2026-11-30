@@ -165,6 +165,12 @@ Frigate moves the camera in small steps, measures the time, and writes a
 [autotracking documentation](https://docs.frigate.video/configuration/autotracking)
 describes the process.
 
+Track `person` only if the camera also patrols. Frigate has no label priority
+and locks onto the first tracked label in the zone, so with `car` listed a
+parked car can hold the camera for minutes while people go unfollowed. Other
+labels are still detected and recorded. See
+[sentry](sentry.md#tracking-and-focus-lessons-from-a-real-install).
+
 Frigate's calibration moves reach Osprey as ordinary autotracker commands.
 Osprey drops them during a manual hold, so nobody should touch the camera from
 the console, MQTT or another ONVIF client while it runs. Stop any

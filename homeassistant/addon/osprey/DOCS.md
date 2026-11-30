@@ -70,7 +70,9 @@ then. Set `camera_ip` as well, so the media ports accept only the camera. See th
 [Frigate guide](https://github.com/grayslawson/osprey/blob/main/docs/frigate-integration.md).
 
 If you use autotracking with a patrol, gate it on a zone that covers the whole
-frame; Frigate zones move with the picture. Osprey needs no custom
+frame; Frigate zones move with the picture. Autotrack `person` only, because a
+parked car in `track` can hold the camera for minutes, and keep the patrol's
+tracking hold at its default of 120 seconds. Osprey needs no custom
 integration, and Home Assistant's built-in ONVIF integration can use the same
 endpoint.
 

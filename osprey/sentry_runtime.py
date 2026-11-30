@@ -21,7 +21,7 @@ from typing import Callable, Iterator, Mapping
 import ptz
 from sentry import MIN_INTERVAL_SEC, PatrolPoint, SentryPatrol, SentrySnapshot
 
-DEFAULT_TRACKING_HOLD_SEC: float = 15.0
+DEFAULT_TRACKING_HOLD_SEC: float = 120.0
 
 
 class MovementGate:

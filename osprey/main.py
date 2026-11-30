@@ -879,7 +879,7 @@ def build(options: Options) -> Stack:
             "enabled": False,
             "interval_sec": float(options.sentry.get("interval_sec", 45)),
             "speed": int(options.sentry.get("speed", ptz.DEFAULT_SPEED)),
-            "tracking_hold_sec": float(options.sentry.get("tracking_hold_sec", 15)),
+            "tracking_hold_sec": float(options.sentry.get("tracking_hold_sec", 120)),
             "points": [],
         }
         merged = {**base, **{key: value for key, value in data.items() if key != "camera"}}

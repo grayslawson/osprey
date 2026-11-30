@@ -92,7 +92,7 @@ object keyed by camera MAC. Patrols are described in [sentry](sentry.md).
 | `enabled` | `false` | boolean | Run the patrol. |
 | `interval_sec` | `45` | 1 to 86400 | Seconds between moves. |
 | `speed` | `1000` | 1 to 10000 | G5 speed for patrol moves. |
-| `tracking_hold_sec` | `15` | 1 to 3600 | How long the patrol waits after the last autotracking command. |
+| `tracking_hold_sec` | `120` | 1 to 3600 | How long the patrol waits after the last autotracking command. |
 | `cameras.<MAC>` | none | object | Per camera `enabled`, `interval_sec`, `speed`, `tracking_hold_sec` and `points`. |
 
 A point is `{"name": "gate", "dwell_sec": 20}`. `name` is required and unique
