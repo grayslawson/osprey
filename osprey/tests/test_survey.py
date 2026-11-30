@@ -14,7 +14,7 @@ from PIL import Image
 import assist.config as acfg
 from assist import survey_map as sm
 from assist import survey_plan as sp
-from assist.decide import Decider
+from assist.decide import Decider, TaskConfig
 from assist.engine import Engine
 from assist.providers import build_provider
 from assist.store import Store
@@ -161,6 +161,30 @@ def test_a_survey_builds_a_labelled_map_with_proposals(rig: SRig) -> None:
     # suggest level changes nothing on the camera
     assert rig.world.preset_names() == [] and rig.svc.status("default")["pending"] >= 3
     assert rig.world.camera.motion.position.pan > 0   # returned to where it started
+
+
+def _sub(base: Path, name: str) -> Path:
+    path = base / name
+    path.mkdir()
+    return path
+
+
+def test_zoom_ins_are_what_find_the_small_door_and_survey_max_zoom_ins_bounds_them(tmp_path: Path, models: StubModels) -> None:
+    def door_after(zoom_ins: int, where: Path) -> tuple[str, int]:
+        r = SRig(where, models=models, survey={"max_zoom_ins": zoom_ins})
+        try:
+            run = r.run()
+            smap = r.svc.db.latest_map("default", "day")
+            assert smap is not None and run["status"] == "ready"
+            grid = sm.LabelGrid.from_png(r.svc.db.read_file(run["id"], "labels.png") or b"", smap["extent"][0], smap["extent"][3])
+            return grid.at(-88, -4), run["moves"]
+        finally:
+            r.close()
+
+    wide, wide_moves = door_after(0, _sub(tmp_path, "wide"))
+    closer, closer_moves = door_after(4, _sub(tmp_path, "closer"))
+    assert wide != "door" and closer == "door"   # only a closer look reads the small door
+    assert closer_moves > wide_moves             # and it costs camera moves, which the move budget counts
 
 
 def test_the_camera_returns_to_where_it_was_and_the_patrol_hold_is_released(rig: SRig) -> None:
@@ -516,6 +540,24 @@ def test_first_run_waits_for_the_owner_below_auto(tmp_path: Path, models: StubMo
     try:
         rig.svc.housekeeping()
         assert rig.svc.db.runs("default") == [] and rig.svc.status("default")["first_run"] is True
+    finally:
+        rig.close()
+
+
+def test_the_weekly_schedule_is_off_until_a_label_model_and_frigate_are_set_up(tmp_path: Path, models: StubModels) -> None:
+    rig = SRig(tmp_path, models=models, tasks={"survey.label": {"mode": "model", "provider": "stub", "model": "m", "send_frames": True}})
+    try:
+        base = {"url": "http://frigate.invalid"}
+        assert rig.svc.schedule() is None  # SRig turns it off explicitly; check the default below
+        rig.svc.cfg = acfg.parse({"survey": {}}).survey
+        assert rig.svc.schedule() is None  # a model, but no Frigate
+        rig.svc.cfg = acfg.parse({"survey": {"frigate": base}}).survey
+        assert rig.svc.schedule() == acfg.Schedule("11:00", "02:00", 7)  # both set up: the weekly default
+        rig.svc.cfg = acfg.parse({"survey": {"frigate": base, "schedule": None}}).survey
+        assert rig.svc.schedule() is None  # an explicit null still wins
+        rig.svc.e.cfg.tasks["survey.label"] = TaskConfig()  # no model: rules only
+        rig.svc.cfg = acfg.parse({"survey": {"frigate": base}}).survey
+        assert rig.svc.schedule() is None
     finally:
         rig.close()
 

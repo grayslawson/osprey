@@ -18,6 +18,10 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   device on the Supervisor's broker and settings in `osprey-assist.json` in the
   app's config folder. The image includes Pillow.
 
+### Survey
+- Docs: the label vocabulary is 16 (docs said 17). A test now shows that closer looks
+  (`survey.max_zoom_ins`) are what find the small door, and that they cost camera moves.
+
 ### Assist
 - A preset-arrival event: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival`, and
   `GET /arrival` on Assist's API, each with a per-camera `seq`; a sibling `preset_changed` event for edited
@@ -34,6 +38,16 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   `cert show|ensure`, `setup`, `manage`, `custody`; `adopt` stays as an alias.
 - `STATE_DIRECTORY` and systemd `CREDENTIALS_DIRECTORY` are understood, so a unit
   needs no extra flags for its state directory or secrets.
+- Exemplars: approved and rejected decisions are kept (50 per camera, pinnable) and the closest ones go into model prompts; `GET /exemplars`, `POST /exemplars/<id>/pin`.
+- `privacy.debug_prompts` works: prompts and replies (no pictures) go to `prompts.jsonl`.
+- The Survey weekly schedule is off until a `survey.label` model and `survey.frigate` are configured (an explicit `schedule` still applies).
+- `survey.interest` is retired (it was never called); old configs naming it still load.
+
+### Operator console
+- Live video for more than one viewer. The picture preview is one shared FFmpeg per camera (up to
+  eight viewers), and an H.264 track is decoded in the browser with WebCodecs over a WebSocket
+  (`/api/v1/cameras/{id}/live`), at full resolution and with nothing re-encoded. H.265 tracks and
+  browsers without WebCodecs use the picture preview.
 
 ## [0.9.0b7] - 2026-11-24
 

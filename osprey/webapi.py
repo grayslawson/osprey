@@ -36,10 +36,11 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
-from urllib.parse import parse_qs, quote, unquote
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import arbitration
 import assist_scope
+import livews
 from firmware import firmware_status
 from onboarding import Onboarding, OnboardingError
 import ptz
@@ -579,6 +580,9 @@ class WebApp:
                 raise ApiError(HTTPStatus.SERVICE_UNAVAILABLE, "no_snapshot", "no snapshot is available yet")
             h._send(HTTPStatus.OK, image, "image/jpeg", headers=(("Cache-Control", "no-store"),))
             return
+        elif rest == "/live" and method == "GET":
+            self._live(h, services)
+            return
         elif rest == "/ptz/move" and method == "POST":
             status, result = self.ptz_move(services, body())
         elif rest == "/isp" and method == "POST":
@@ -659,6 +663,20 @@ class WebApp:
             else:
                 raise ApiError(HTTPStatus.NOT_FOUND, "not_found", "no such camera resource")
         self._send_json(h, status, result)
+
+    def _live(self, h: "_Handler", services: "Services") -> None:
+        """Hand the connection to the WebCodecs feed (the console falls back to the picture preview)."""
+        camera = services.backend.camera()
+        track = next((t for t in (camera.tracks if camera else []) if t.codec.value == "h264"), None)
+        name = parse_qs(urlsplit(h.path).query).get("track", [track.name if track else ""])[0]
+        stream = services.backend.video_stream(name)
+        try:
+            reason = livews.why_not(stream)
+            if reason or stream is None:
+                raise livews.Refused(reason or "no stream")
+            livews.serve(h, stream, livews.accept_key(h.headers))
+        except livews.Refused as exc:
+            raise ApiError(HTTPStatus.CONFLICT, "no_live", str(exc), "The console shows the picture preview instead.") from None
 
     # ------------------------------------------------------------------ setup
 

@@ -7,13 +7,14 @@ a namespace, token or coordinate convention drifts.
 from __future__ import annotations
 
 import io
+import os
 import http.client
 import json
 import logging
 from logbuffer import LogBuffer, redact
 import subprocess
 from http import HTTPStatus
-from typing import cast
+from typing import Any, cast
 from xml.etree import ElementTree
 
 import pytest
@@ -949,8 +950,7 @@ def test_control_step_honors_custom_step_and_control_zoom_bounds() -> None:
 class _PreviewProcess:
     def __init__(self) -> None:
         self.stdout = io.BytesIO(
-            b"--ffmpeg\r\nContent-Type: image/jpeg\r\n\r\npreview\r\n--ffmpeg--\r\n"
-            + b"x" * 128
+            b"\xff\xd8preview\xff\xd9\xff\xd8second\xff\xd9"
         )
         self.terminated = False
 
@@ -967,7 +967,7 @@ class _PreviewProcess:
         self.terminated = True
 
 
-def test_preview_streams_an_adopted_known_track_and_caps_clients(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preview_streams_an_adopted_known_track(monkeypatch: pytest.MonkeyPatch) -> None:
     service, recorder = services()
     process = _PreviewProcess()
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: process)
@@ -979,19 +979,8 @@ def test_preview_streams_an_adopted_known_track_and_caps_clients(monkeypatch: py
         response = connection.getresponse()
         assert response.status == HTTPStatus.OK
         assert response.getheader("Content-Type") == "multipart/x-mixed-replace; boundary=ffmpeg"
-        assert b"preview" in response.read(64)
+        assert b"image/jpeg" in response.read(64)
         connection.close()
-
-        assert server._preview_lock.acquire(timeout=1)
-        try:
-            connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
-            connection.request("GET", f"{onvif.PREVIEW_PATH}video1")
-            response = connection.getresponse()
-            assert response.status == HTTPStatus.SERVICE_UNAVAILABLE
-            response.read()
-            connection.close()
-        finally:
-            server._preview_lock.release()
 
         assert recorder.camera is not None
         recorder.camera.adopted = False
@@ -1117,7 +1106,51 @@ def test_two_camera_dashboard_and_frigate_api_are_selection_scoped() -> None:
         server.stop()
 
 
-def test_preview_malformed_uri_releases_exclusive_lock() -> None:
+def test_preview_is_shared_by_many_viewers_with_one_ffmpeg(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[int] = []
+
+    class Live:
+        """An FFmpeg that keeps running until it is stopped."""
+
+        def __init__(self) -> None:
+            read, write = os.pipe()
+            self.stdout = os.fdopen(read, "rb", buffering=0)
+            self.write = write
+            self.stopped = False
+
+        def poll(self) -> int | None:
+            return 0 if self.stopped else None
+
+        def terminate(self) -> None:
+            if not self.stopped:
+                self.stopped = True
+                os.close(self.write)
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+        kill = terminate
+
+    def spawn(*_a: object, **_k: object) -> Live:
+        started.append(1)
+        return Live()
+
+    monkeypatch.setattr(subprocess, "Popen", spawn)
+    from preview import PreviewHub
+    hub = PreviewHub(set(), max_viewers=2)
+    first, second = hub.join("c/video1", ["ffmpeg"]), hub.join("c/video1", ["ffmpeg"])
+    assert first is not None and second is not None and len(started) == 1
+    assert hub.join("c/video1", ["ffmpeg"]) is None  # full
+    process: Any = next(iter(hub.processes))
+    os.write(process.write, b"\xff\xd8one\xff\xd9")
+    assert first.next(2) == b"\xff\xd8one\xff\xd9" and second.next(2) == b"\xff\xd8one\xff\xd9"
+    first.leave()
+    assert not process.stopped
+    second.leave()
+    assert process.stopped and not hub.processes
+
+
+def test_preview_malformed_uri_is_refused_cleanly() -> None:
     service, _ = services()
     service.backend.stream_uri = lambda _token: "rtsp://camera:not-a-port/video1"
     server = onvif.OnvifServer(service, port=0)
@@ -1127,8 +1160,7 @@ def test_preview_malformed_uri_releases_exclusive_lock() -> None:
         connection.request("GET", f"{onvif.PREVIEW_PATH}video1")
         assert connection.getresponse().status == HTTPStatus.SERVICE_UNAVAILABLE
         connection.close()
-        assert server._preview_lock.acquire(blocking=False)
-        server._preview_lock.release()
+        assert not server.previews.feeds
     finally:
         server.stop()
 

@@ -15,8 +15,9 @@ from .providers import ProviderConfig, parse_provider
 from .types import MODES, PROBLEMS
 
 DEFAULT_PATH: Final = "/var/lib/osprey-assist/osprey-assist.json"
-TASKS: Final = ("quality.diagnose", "quality.judge", "quality.glare", "quality.blur", "quality.action", "survey.label", "survey.interest", "survey.change")
-SURVEY_TASKS: Final = ("survey.label", "survey.interest", "survey.change")
+TASKS: Final = ("quality.diagnose", "quality.judge", "quality.glare", "quality.blur", "quality.action", "survey.label", "survey.change")
+SURVEY_TASKS: Final = ("survey.label", "survey.change")
+RETIRED_TASKS: Final = ("survey.interest",)  # accepted and ignored, so an old config still starts
 CAPABILITIES: Final = ("quality", "patrol", "followup", "presets", "survey")
 IMPLEMENTED: Final = ("quality", "survey")
 
@@ -75,6 +76,7 @@ class Storage:
     samples_days: float = 90
     decisions_days: float = 365
     max_frames_mb: int = 2048
+    max_exemplars: int = 50
 
 
 @dataclass(frozen=True)
@@ -155,8 +157,9 @@ class Survey:
     projection: str = "rectilinear"
     panorama_ppd: float = 8
     fov: dict[str, Any] | None = None
-    schedule: Schedule | None = field(default_factory=Schedule)
+    schedule: Schedule | None = None
     frigate: Frigate | None = None
+    schedule_explicit: bool = False  # False: the weekly default applies only once a labelling model and Frigate are set up
 
 
 @dataclass(frozen=True)
@@ -265,7 +268,7 @@ def parse_survey(raw: Any) -> Survey:
             Geometry.from_config(fov)
         except (KeyError, TypeError, ValueError, IndexError):
             raise ValueError('"survey.fov" needs pan_degrees, tilt_degrees, wide [h, v] and tele [h, v], all positive') from None
-    sched: Schedule | None = Schedule()
+    sched: Schedule | None = None
     if "schedule" in r:
         sraw = r["schedule"]
         if sraw is None:
@@ -302,7 +305,7 @@ def parse_survey(raw: Any) -> Survey:
         _num(r, "min_interest", 0.35, 0, 1, w), dwell, str(policy), _flag(r, "enable_patrol", True, w),
         int(_num(r, "keep_maps", 4, 1, 50, w)), _num(r, "frames_days", 7, 0.1, 365, w),
         _num(r, "verify_min_ncc", 0.35, -1, 1, w), str(projection), _num(r, "panorama_ppd", 8, 2, 16, w),
-        fov, sched, frigate)
+        fov, sched, frigate, "schedule" in r)
 
 
 def parse_frigate(raw: Any, notify: NotifyConfig, cameras: tuple[str, ...]) -> FrigateIngest | None:
@@ -354,7 +357,7 @@ def parse(raw: Any) -> AssistConfig:
     port = _num(ls, "port", 8090, 1, 65535, "listen")
     listen = Listen(_text(ls, "bind", "127.0.0.1", "listen") or "127.0.0.1", int(port))
     st = _only(top.get("storage"), {"dir", "frame_store_px", "frames_days", "followup_frames_days", "samples_days",
-                                    "decisions_days", "max_frames_mb"}, "storage")
+                                    "decisions_days", "max_frames_mb", "max_exemplars"}, "storage")
     storage = Storage(
         _text(st, "dir", Storage.dir, "storage") or Storage.dir,
         int(_num(st, "frame_store_px", 1280, 320, 4096, "storage")),
@@ -363,6 +366,7 @@ def parse(raw: Any) -> AssistConfig:
         _num(st, "samples_days", 90, 1, 3650, "storage"),
         _num(st, "decisions_days", 365, 1, 3650, "storage"),
         int(_num(st, "max_frames_mb", 2048, 16, 1_000_000, "storage")),
+        int(_num(st, "max_exemplars", 50, 0, 1000, "storage")),
     )
     providers: dict[str, ProviderConfig] = {}
     given = top.get("providers") or {}
@@ -375,6 +379,8 @@ def parse(raw: Any) -> AssistConfig:
     if not isinstance(given_tasks, dict):
         raise ValueError('"tasks" must be an object')
     for name, item in given_tasks.items():
+        if name in RETIRED_TASKS:
+            continue
         if name not in TASKS:
             raise ValueError(f'unknown task "{name}"; the tasks are {", ".join(TASKS)}')
         tasks[name] = parse_task(name, item)

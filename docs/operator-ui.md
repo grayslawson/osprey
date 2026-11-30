@@ -39,9 +39,23 @@ Presets are managed on the same tab. You can save the current view as a new
 preset, update one to the current view, go to one, or delete one after
 confirming. Each preset shows a thumbnail from when it was last saved.
 
-The video is the camera's MJPEG preview, which needs FFmpeg on the host. Only
-one viewer gets the live preview at a time; a second tab shows a snapshot that
-refreshes every five seconds.
+The picture is live video, and any number of tabs (up to eight) can watch it.
+The console tries two ways, in this order:
+
+1. **WebCodecs.** The browser decodes the camera's own H.264 stream, sent over a
+   WebSocket at `/api/v1/cameras/{id}/live`. Nothing is re-encoded, so it is
+   full resolution and light on the host. It needs a browser with WebCodecs
+   (current Chrome, Edge, or Safari) and a track set to `h264` in Settings.
+2. **Picture preview.** One FFmpeg per camera makes a small 5 frames a second
+   stream of pictures and every viewer shares it. It needs FFmpeg on the host
+   and works with H.265 tracks and older browsers.
+
+If neither works the console shows a snapshot that refreshes every five seconds.
+The WebSocket only accepts a request from the page itself (the `Origin` must
+match the host), and a slow viewer skips to the next keyframe instead of
+slowing anyone else.
+
+There is no go2rtc option: WebCodecs does the same job without another service.
 
 ## Patrol
 
@@ -103,6 +117,5 @@ python3 scripts/verify-web-vendor.py --fetch  # also re-download the npm tarball
 
 ## Not yet built
 
-WebCodecs live video, the Frigate or go2rtc player, privacy zones, backup and
-restore, and a redesigned setup wizard. They are listed in
+privacy zones, a lease pill, a multi-camera grid, and a redesigned setup wizard. They are listed in
 [the spec](../specs/002-operator-web-ui/spec.md).
