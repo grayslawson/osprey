@@ -146,6 +146,6 @@ def test_night_preset_parses_and_round_trips() -> None:
         SentryConfig.from_mapping({"points": [{"name": "porch", "night_preset": ""}]})
 
 
-def test_tracking_hold_defaults_past_frigates_return_to_preset():
+def test_tracking_hold_defaults_past_frigates_return_to_preset() -> None:
     # Frigate keeps a still target tracked long after its last move; a short hold lets the patrol leave first.
     assert sentry_runtime.DEFAULT_TRACKING_HOLD_SEC >= 120
