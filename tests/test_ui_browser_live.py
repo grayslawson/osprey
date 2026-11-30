@@ -6,7 +6,9 @@ needs ``ffmpeg`` with libx264 to make a test clip. Run with
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -16,11 +18,9 @@ from typing import Any
 
 import pytest
 
-import browsers
-
-sync_api = browsers.sync_api
-
-pytestmark = browsers.require(ffmpeg=True)
+sync_api = pytest.importorskip("playwright.sync_api")
+CHROME = os.environ.get("OSPREY_BROWSER") or shutil.which("google-chrome") or shutil.which("chromium")
+pytestmark = pytest.mark.skipif(CHROME is None, reason="no Chrome or Chromium found")
 
 from osprey import media  # noqa: E402
 from osprey import onvif  # noqa: E402
@@ -33,7 +33,9 @@ START = b"\x00\x00\x00\x01"
 
 def h264_access_units(tmp: Path) -> list[list[bytes]]:
     """A 3 second test clip as lists of NAL units per picture (parameter sets split off first)."""
-    ffmpeg = browsers.FFMPEG or "ffmpeg"
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        pytest.skip("no ffmpeg to make a test clip")
     clip = tmp / "t.h264"
     subprocess.run([ffmpeg, "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10", "-t", "3",
                     "-c:v", "libx264", "-profile:v", "baseline", "-g", "10", "-bsf:v", "h264_mp4toannexb",
@@ -67,7 +69,7 @@ def served(tmp_path: Path) -> Iterator[Any]:
 @pytest.fixture
 def browser() -> Iterator[Any]:
     with sync_api.sync_playwright() as p:
-        b = browsers.launch(p)
+        b = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
         yield b
         b.close()
 

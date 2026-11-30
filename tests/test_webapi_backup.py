@@ -206,6 +206,7 @@ def with_assist(served: Any) -> Any:
         yield server, *rest
     finally:
         stub.shutdown()
+        stub.server_close()
 
 
 def test_assist_state_travels_in_the_bundle(with_assist: Any) -> None:

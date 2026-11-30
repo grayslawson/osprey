@@ -187,5 +187,6 @@ def test_route_and_http_checks_work_without_ip_or_curl(tmp_path: Path) -> None:
         )
     finally:
         server.shutdown()
+        server.server_close()
     assert "OK      camera has a kernel route: 127.0.0.1" in result.stdout, result.stdout + result.stderr
     assert "OK      callback URL responded" in result.stdout, result.stdout + result.stderr

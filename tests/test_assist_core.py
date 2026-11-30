@@ -378,6 +378,7 @@ def upstream() -> Iterator[str]:
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
     finally:
         httpd.shutdown()
+        httpd.server_close()
 
 
 def test_the_console_proxy_forwards_allowed_paths_with_the_token(stack: dict[str, Any], upstream: str) -> None:

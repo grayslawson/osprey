@@ -153,6 +153,7 @@ def frigate() -> Iterator[tuple[FakeFrigate, str]]:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield state, f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
+    server.server_close()
 
 
 def steps(tmp_path: Path) -> Onboarding:

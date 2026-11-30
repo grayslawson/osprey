@@ -99,6 +99,7 @@ def test_login_then_manage_hands_over_the_address(tmp_path: Path) -> None:
         assert FakeCamera.received["mgmt"]["token"] == "tok-123"  # type: ignore[index]
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def test_a_wrong_credential_is_a_clear_error(tmp_path: Path) -> None:
@@ -114,6 +115,7 @@ def test_a_wrong_credential_is_a_clear_error(tmp_path: Path) -> None:
             assert "401" in str(exc) and "factory-fresh" in str(exc)
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def test_manage_without_a_login_cookie_is_refused(tmp_path: Path) -> None:
@@ -129,6 +131,7 @@ def test_manage_without_a_login_cookie_is_refused(tmp_path: Path) -> None:
             assert "401" in str(exc)
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def test_an_unreachable_camera_is_reported(tmp_path: Path) -> None:
