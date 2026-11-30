@@ -17,10 +17,14 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 - Follow-up labels default to `person` only.
 - Rejecting the daily patrol card keeps the points it would have shortened at their configured dwell for a week.
 - `touch_focus` is wired (still off until listed under `levers`): it aims the autofocus, and saves the preset only when the
-  picture is as sharp and the focus is not lower than the preset's. A re-aim now has the same focus check.
-  Preset listings carry the stored `focus`.
+  picture is at least as sharp. Preset listings carry the stored `focus`.
+- G5 focus facts, measured 2026-11-30: a preset recall does not apply stored focus, ISP `focusPosition` is ignored,
+  `focusMode: manual` does not hold, and the reported raw `focus` does not reliably match the lens (soft at 223, sharp at
+  the same 223 after a reboot). Zoom nudges, touch focus, `enRefocus`, `afExtendRange`, `dnMode` and HDR did not restore
+  focus; a reboot did. Root cause unknown. Docs no longer claim that saving a preset fixes focus; the "never a lower
+  focus" guards are removed and the before/after sharpness check stays.
 - Activity re-aim for self-tuning presets: people seen off-centre at a preset for days earn one suggestion a week to re-aim by up
-  to 3% towards them (always approved by a person; same sharpness and focus guards).
+  to 3% towards them (always approved by a person; same sharpness guard).
 - Example pictures of the closest past cases go to the diagnosis model, only where the current picture may go too.
 - Home Assistant gets a mode select for smart patrol, follow-up and self-tuning presets.
 - Survey maps are stored with raptor-vision's `MapStore` (older maps are moved on first start); the id stays the same.

@@ -43,7 +43,7 @@ QUESTIONS: Final[dict[str, Any]] = {
                               "under": "Too dark to see detail that should be visible.", "over": "Washed out or blown out."}},
     "action": {"type": "choice", "instructions": "Best single corrective action for this camera frame.",
                "criteria": {"none": "Image fine, or a transient like a passing headlight.",
-                            "touch_focus": "Out of focus or soft: re-focus.",
+                            "touch_focus": "Out of focus or soft: nudge and re-check.",
                             "hdr": "Daytime sun glare or lens flare.",
                             "night_view": "Night IR bounce or house-side glare: choose a different view.",
                             "aeTargetPercent_up": "Under-exposed.", "aeTargetPercent_down": "Over-exposed.",

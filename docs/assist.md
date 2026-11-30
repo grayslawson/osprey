@@ -22,7 +22,7 @@ like, so it flags a view that is unusual for itself, not one that is merely dark
 |---|---|
 | Glare at night | Find a nearby view that avoids it, and suggest it as the patrol's night view |
 | Glare by day | Lower `aeTargetPercent` one step, then `hdr` |
-| Blur | A small zoom nudge, which makes the camera refocus |
+| Blur | A small zoom nudge. Measured on a G5 on 2026-11-30, a nudge of 0.02 or 0.1 did not restore a soft picture; it is kept as a cheap first try |
 | Too dark | Raise `aeTargetPercent`, then `brightness` |
 | Too bright | Lower `aeTargetPercent`, then `contrast` |
 | Noise | Raise `denoise` |
@@ -102,27 +102,27 @@ range, keeps the smallest one that cuts the glare by half, and files a suggestio
 pictures. Nothing changes on the camera until you approve it (or until `auto`, which also allows structural
 changes).
 
-The camera refocuses from the focus a preset stored, and saving a preset stores the focus the camera has
-found, so a re-aim could cost a hand-tuned focus. Assist therefore measures sharpness at the old aim, at each
+A preset recall does not apply the focus stored in the preset, so a re-aim cannot be judged by focus values.
+Assist therefore measures sharpness at the old aim, at each
 probe (after giving the camera time to refocus) and again after saving; a probe that is less than 90% as
 sharp is not offered, and a saved preset that turns out less than 90% as sharp is put back to where it was
 and the suggestion fails. Undo also puts the position back. Frigate zones drawn for the old aim will sit a
 little off, which the suggestion says.
 
-**Never a lower focus.** Before a re-aim is saved, the camera's focus at the new aim must be at least the focus the
-preset already stores (the preset list carries it as `focus`). If it is lower, or either value cannot be read, the camera
-goes back to the preset, nothing is saved and the suggestion fails. The same rule guards `touch_focus`.
+**Focus values are not trusted.** A preset recall (`go`) does not apply the stored focus, ISP `focusPosition` is ignored,
+and the raw `focus` the camera reports does not reliably match the lens, so Assist makes no decision from it. The
+before and after sharpness check is the only guard. See [Troubleshooting](troubleshooting.md#image-soft-for-hours-on-a-g5-ptz).
 
 **Activity re-aim.** With the `frigate` block set up, Assist also remembers where in the picture Frigate sees people (moving
 `person` events, score 0.6 or more) while the camera stands at a preset. When at least 30 sightings in 14 days, spread over
 3 days or more, have a median more than 15% of the picture away from the middle, Assist files one suggestion a week for
 that preset: re-aim by up to 3% of the range towards them. It is always a card to approve, at every level, and it passes
-the same sharpness and focus checks. It needs `preset_aim` in `levers` (the default) and `capabilities.presets.mode` above `off`.
+the same sharpness check. It needs `preset_aim` in `levers` (the default) and `capabilities.presets.mode` above `off`.
 
 **`touch_focus`** (off until listed under `levers`) aims the camera's autofocus at a point in the middle of the frame
 (`limits.touch_focus` `lo` to `hi`, 0.2 to 0.8) as the rung after the zoom nudge for a soft picture. A trial puts the camera
-back to the preset. When you approve, the preset is saved only if the picture is at least as sharp and the focus is not
-lower than the preset's; otherwise the preset is left alone. Undoing a saved touch focus does not lower the focus again.
+back to the preset. When you approve, the preset is saved only if the picture is at least as sharp as before;
+otherwise the preset is left alone. Changing `touchFocusX`/`touchFocusY` did not restore a soft picture in the 2026-11-30 test.
 
 ## What it will not do
 
@@ -386,7 +386,7 @@ picture, soft picture, noise), and their default limits are narrow: gain 0 to 30
 `capabilities.quality.limits`. Their starting values are assumed, because the camera cannot
 be read back, and each plan says so. `icrSensitivity` (30 to 70, steps of 10, the last rung
 for a dim daytime picture) and `touch_focus` are off until you list them under `levers`;
-`touch_focus` aims the autofocus and never saves a lower focus than the preset has
+`touch_focus` aims the autofocus and is saved only if the picture is no softer
 (see [self-tuning presets](#self-tuning-presets)).
 
 Set `OSPREY_ASSIST_CONFIG` to use a config file somewhere else.
