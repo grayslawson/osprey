@@ -42,6 +42,11 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   still leaving the lease for the previous one (a CI-only failure of the night-view undo test). Assist now shares its
   own movement lease; the patrol and MQTT still cannot.
 
+### Packaging and hardening
+- Compose: the `assist` service in `compose.release.yaml` is a real service behind the `assist` profile
+  (`docker compose --profile assist up -d`), no more commented-out block.
+- NixOS: both units add `PrivateUsers`; `systemd-analyze security` scores 1.2 for each (was 1.4).
+
 ### Console
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion

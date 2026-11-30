@@ -57,6 +57,13 @@
             grep -q '"mode":"observe"' ${assistConfig}
             grep -q '"token_file":"/run/credentials/osprey-assist.service/assist-token"' ${assistConfig}
             ! grep -q 'osprey-mqtt' ${assistConfig}
+            # The hardening that keeps `systemd-analyze security --offline` at 1.2 for both units
+            # (the check cannot run it in the Nix sandbox: it wants /run/systemd). See docs/nixos.md.
+            for unit in ${controller} ${assist}; do
+              for key in NoNewPrivileges PrivateUsers PrivateDevices ProtectSystem=strict MemoryDenyWriteExecute SystemCallFilter CapabilityBoundingSet; do
+                grep -q "^$key" "$unit"
+              done
+            done
             touch $out
           '';
       });
