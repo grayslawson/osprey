@@ -19,7 +19,7 @@ TASKS: Final = ("quality.diagnose", "quality.judge", "quality.glare", "quality.b
 SURVEY_TASKS: Final = ("survey.label", "survey.change")
 RETIRED_TASKS: Final = ("survey.interest",)  # accepted and ignored, so an old config still starts
 CAPABILITIES: Final = ("quality", "patrol", "followup", "presets", "survey")
-IMPLEMENTED: Final = ("quality", "survey")
+IMPLEMENTED: Final = ("quality", "survey", "presets")
 
 
 def _only(raw: Any, allowed: set[str], where: str) -> dict[str, Any]:
@@ -84,7 +84,7 @@ class Quality:
     mode: str = "suggest"
     problems: tuple[str, ...] = ("glare", "blur", "under", "over", "noise")
     levers: tuple[str, ...] = ("aeTargetPercent", "brightness", "contrast", "sharpness", "denoise", "hdr",
-                               "zoom_nudge", "night_view", "gain", "shutter")
+                               "zoom_nudge", "night_view", "gain", "shutter", "preset_aim")
     limits: dict[str, dict[str, float]] = field(default_factory=dict)
     periodic_min: float = 10
     settle_sec: float = 3
@@ -191,7 +191,7 @@ class AssistConfig:
     tasks: dict[str, TaskConfig] = field(default_factory=lambda: {name: TaskConfig() for name in TASKS})
     quality: Quality = field(default_factory=Quality)
     modes: dict[str, str] = field(default_factory=lambda: {"quality": "suggest", "patrol": "off",
-                                                          "followup": "off", "presets": "off", "survey": "suggest"})
+                                                          "followup": "off", "presets": "suggest", "survey": "suggest"})
     guardrails: Guardrails = field(default_factory=Guardrails)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     privacy: Privacy = field(default_factory=Privacy)
@@ -393,7 +393,7 @@ def parse(raw: Any) -> AssistConfig:
     unknown = set(caps) - set(CAPABILITIES)
     if unknown:
         raise ValueError(f'unknown capability: {", ".join(sorted(unknown))}')
-    modes = {"quality": "suggest", "patrol": "off", "followup": "off", "presets": "off", "survey": "suggest"}
+    modes = {"quality": "suggest", "patrol": "off", "followup": "off", "presets": "suggest", "survey": "suggest"}
     for cap, body in caps.items():
         if cap == "quality":
             modes[cap] = _mode(body.get("mode", "suggest") if isinstance(body, dict) else None, "capabilities.quality.mode")

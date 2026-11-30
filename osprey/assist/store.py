@@ -118,6 +118,11 @@ class Store:
                         (now, camera, preset, scene, hour, source, json.dumps(metrics), frame))
         return int(cur.lastrowid or 0)
 
+    def samples_since(self, camera: str, preset: str, scene: str, since: float) -> list[tuple[float, dict[str, Any]]]:
+        rows = self._run("SELECT ts, metrics FROM samples WHERE camera=? AND preset=? AND scene=? AND ts>? ORDER BY ts",
+                         (camera, preset, scene, since)).fetchall()
+        return [(r["ts"], json.loads(r["metrics"])) for r in rows]
+
     # ----------------------------------------------------------- baselines
     def baseline(self, camera: str, preset: str, scene: str, hour: int, metric: str) -> tuple[int, float, float] | None:
         row = self._run("SELECT n,mean,var FROM baselines WHERE camera=? AND preset=? AND scene=? AND hour=? AND metric=?",
