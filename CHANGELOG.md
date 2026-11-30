@@ -16,6 +16,8 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 ### Survey
 - Docs: the label vocabulary is 16 (docs said 17). A test now shows that closer looks
   (`survey.max_zoom_ins`) are what find the small door, and that they cost camera moves.
+- Per-preset PTZ zone sets: with writer `osprey`, accepting the Frigate proposal writes every preset's zones and Osprey keeps only the arrived preset's set on (Frigate 0.18 per-zone ON/OFF, verified by read-back, re-asserted every two minutes, `rv_` zones only). A preset-changed event proposes that preset's zones again. Frigate Profiles are not used (global, and cannot hold profile-only zones).
+- Survey heat can come from Kestrel: `survey.frigate.heat_from: kestrel` with `heat_url` (and `heat_key_file`).
 
 ### Assist
 - A preset-arrival event: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival`, and

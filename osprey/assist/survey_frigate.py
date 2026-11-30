@@ -7,6 +7,7 @@ import math
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -19,6 +20,8 @@ BLOCK: Final = 10.0
 
 class FrigateClient:
     def __init__(self, cfg: Frigate, timeout: float = 15.0) -> None:
+        if cfg.heat_from == "kestrel" and cfg.heat_url:   # Kestrel serves the same /api/events shape
+            cfg = replace(cfg, url=cfg.heat_url, api_key_file=cfg.heat_key_file)
         self.cfg, self.timeout = cfg, timeout
 
     def events(self, after: float, limit: int = 1000) -> list[dict[str, Any]]:
