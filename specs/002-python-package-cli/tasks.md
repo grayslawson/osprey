@@ -12,11 +12,11 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 
 ## Phase 2: CLI and runtime contract
 
-- [ ] T005 Add `src/osprey/cli.py` with `run` as the default subcommand
+- [x] T005 Add `src/osprey/cli.py` (landed as flat `osprey/cli.py`; moves with T001) with `run` as the default subcommand
 - [ ] T006 Port `scripts/osprey-doctor.sh` checks to `osprey doctor` with the same prefixes and exit codes
-- [ ] T007 Add `healthcheck`, `version`, `config validate`, `setup`, `manage`, `custody`, `cert`
-- [ ] T008 Implement configuration precedence and `OSPREY_STATE_DIR` / `$STATE_DIRECTORY` resolution
-- [ ] T009 Implement `*_FILE` secret lookup and `$CREDENTIALS_DIRECTORY`
+- [x] T007 Add `healthcheck`, `version`, `config validate`, `setup`, `manage`, `custody`, `cert`
+- [x] T008 Implement configuration precedence and `OSPREY_STATE_DIR` / `$STATE_DIRECTORY` resolution
+- [x] T009 Implement `*_FILE` secret lookup and `$CREDENTIALS_DIRECTORY`
 - [x] T010 Add unauthenticated `/healthz` and `/readyz`; tests for both
       (landed ahead of the package move, in `osprey/onvif.py`: `/readyz` is `200`
       once the RTSP listener is bound and the camera is adopted and connected)

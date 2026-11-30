@@ -10,7 +10,7 @@ const image = process.env.OSPREY_IMAGE || "ghcr.io/grayslawson/osprey:0.9.0b7";
 // binary. Read-only commands are run through the same entrypoint so they see
 // the packaged scripts and state layout.
 const ENTRYPOINT = "/usr/local/bin/osprey-entrypoint";
-const READ_ONLY_COMMANDS = new Set(["doctor", "probe", "protect-guard", "version"]);
+const READ_ONLY_COMMANDS = new Set(["doctor", "probe", "protect-guard", "version", "healthcheck"]);
 
 function usage() {
   console.log(`Usage: osprey <command> [options]
@@ -20,6 +20,7 @@ Commands:
   probe           Write a redacted data bundle for an unsupported camera model
   protect-guard   Check or create the UniFi firewall policy that keeps
                   Protect from adopting the physical camera
+  healthcheck     Exit 0 when a running Osprey on this host answers /healthz
   version         Print the packaged Osprey version
   help            Show this help
 

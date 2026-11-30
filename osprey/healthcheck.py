@@ -48,7 +48,7 @@ def target() -> tuple[str, int]:
     return host, port
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     try:
         host, port = target()
         url = f"http://{f'[{host}]' if ':' in host else host}:{port}/healthz"
