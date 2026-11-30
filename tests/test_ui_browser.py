@@ -6,16 +6,16 @@ Chrome/Chromium are installed (``OSPREY_BROWSER`` names the executable). Run wit
 from __future__ import annotations
 
 import json
-import os
-import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-sync_api = pytest.importorskip("playwright.sync_api")
-CHROME = os.environ.get("OSPREY_BROWSER") or shutil.which("google-chrome") or shutil.which("chromium")
-pytestmark = pytest.mark.skipif(CHROME is None, reason="no Chrome or Chromium found")
+import browsers
+
+sync_api = browsers.sync_api
+
+pytestmark = browsers.require()
 
 import test_webapi_backup as backup_tests  # noqa: E402
 from test_webapi_backup import _bundle, _p  # noqa: E402
@@ -26,7 +26,7 @@ served = backup_tests.served  # the fixture that serves a fake camera
 @pytest.fixture
 def page(served: Any) -> Any:
     with sync_api.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+        browser = browsers.launch(p)
         tab = browser.new_page()
         tab.goto(f"http://127.0.0.1:{served[0].port}/#/settings")
         yield tab

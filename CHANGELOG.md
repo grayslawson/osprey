@@ -15,6 +15,11 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   wheel installs the package and `unifiwire` directly (no more `osprey_ptz/_app` launcher). The container image, the Home
   Assistant app, the Nix package and the Proxmox unit run the controller as `python -m osprey.main` with `src/` on the path.
 
+### Tests and CI
+- The browser checks (WebCodecs live video, privacy-zone drawing, backup restore) now run in CI. CI installs
+  Playwright's Chromium, checks for ffmpeg with libx264, and sets `OSPREY_REQUIRE_BROWSER=1`, which turns a missing
+  browser into a failure instead of a quiet skip (`tests/browsers.py`).
+
 ### Console
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion
