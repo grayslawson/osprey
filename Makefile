@@ -3,18 +3,18 @@
 PYTHON ?= python3
 
 test:
-	./osprey/test.sh
+	$(PYTHON) -m pytest
 	./pyunifiwire/test.sh
 
 typecheck:
-	$(PYTHON) -m mypy --config-file osprey/mypy.ini osprey
+	$(PYTHON) -m mypy --config-file mypy.ini
 	(cd pyunifiwire && $(PYTHON) -m mypy .)
 
 lint:
 	ruff check .
 
 compile:
-	$(PYTHON) -m compileall -q osprey pyunifiwire/src
+	$(PYTHON) -m compileall -q src pyunifiwire/src
 
 validate:
 	./scripts/validate-repo.sh
@@ -31,7 +31,7 @@ compose:
 dist:
 	$(PYTHON) -m build --outdir dist
 
-check: lint test compile validate
+check: lint typecheck test compile validate
 
 clean:
-	rm -rf .pytest_cache .mypy_cache osprey/__pycache__ osprey/tests/__pycache__ pyunifiwire/.pytest_cache pyunifiwire/src/unifiwire/__pycache__ pyunifiwire/tests/__pycache__
+	rm -rf .pytest_cache .mypy_cache src/osprey/__pycache__ tests/__pycache__ pyunifiwire/.pytest_cache pyunifiwire/src/unifiwire/__pycache__ pyunifiwire/tests/__pycache__

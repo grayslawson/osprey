@@ -34,7 +34,7 @@ identity and file permissions. Do not copy keys into the checkout.
 
 Service ordering, restarts, secret-manager wiring, firewall rules and Frigate
 configuration belong to your deployment, not to this repository. Never run
-`osprey/handoff.sh` against a production camera as part of routine testing.
+`scripts/handoff.sh` against a production camera as part of routine testing.
 
 ## Setup wizard recovery
 

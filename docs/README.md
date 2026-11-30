@@ -46,11 +46,11 @@
 
 ## Develop
 
-- [Architecture](../osprey/ARCHITECTURE.md): the controller and ONVIF layers.
-- [Controller README](../osprey/README.md): running from source and protocol
+- [Architecture](architecture.md): the controller and ONVIF layers.
+- [Controller README](development.md): running from source and protocol
   notes.
-- [Tests](../osprey/tests/README.md) and
-  [harnesses](../osprey/harness/README.md).
+- [Tests](../tests/README.md) and
+  [harnesses](../harness/README.md).
 - [Console design notes](../DESIGN.md).
 - [Quality map](quality.md): evidence per domain.
 - [Contributing](../CONTRIBUTING.md) and [agent guide](../AGENTS.md).

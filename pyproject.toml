@@ -1,12 +1,8 @@
-# Transitional distribution metadata for the `osprey-ptz` PyPI project.
+# Distribution metadata for the `osprey-ptz` PyPI project (spec 002-python-package-cli).
 #
-# The controller is not yet an installable package: osprey/ is a set of flat
-# modules and pyunifiwire/ is a separate project. This wheel bundles both under
-# osprey_ptz/_app/ and exposes one `osprey` command. Phase 0 of the packaging
-# plan (specs/002-python-package-cli) replaces it with a src/osprey layout.
-#
-# The version comes from the VERSION file, the single version source. The
-# sibling pyunifiwire metadata is not used by this wheel.
+# The import package is `osprey` under src/osprey. pyunifiwire/src/unifiwire is
+# bundled into the same wheel (its own metadata is not used) and ships with its
+# LICENSE. The version comes from the VERSION file, the single version source.
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -37,7 +33,7 @@ mqtt = ["paho-mqtt>=2.1,<3"]
 assist = ["pillow>=12,<14", "paho-mqtt>=2.1,<3"]
 
 [project.scripts]
-osprey = "osprey_ptz.launcher:main"
+osprey = "osprey.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/grayslawson/osprey"
@@ -50,14 +46,13 @@ path = "VERSION"
 pattern = '^(?P<version>\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\s*$'
 
 [tool.hatch.build.targets.wheel]
-packages = ["packaging/pypi/osprey_ptz"]
-exclude = ["**/__pycache__", "osprey/tests", "osprey/harness"]
+packages = ["src/osprey", "pyunifiwire/src/unifiwire"]
+exclude = ["**/__pycache__"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"osprey" = "osprey_ptz/_app/osprey"
-"pyunifiwire/src/unifiwire" = "osprey_ptz/_app/unifiwire"
-"pyunifiwire/LICENSE" = "osprey_ptz/_app/LICENSE-pyunifiwire"
-"scripts/osprey-doctor.sh" = "osprey_ptz/_app/scripts/osprey-doctor.sh"
+"pyunifiwire/LICENSE" = "unifiwire/LICENSE-pyunifiwire"
+# `osprey doctor` runs this script; cli.py looks for it inside the package.
+"scripts/osprey-doctor.sh" = "osprey/_scripts/osprey-doctor.sh"
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -66,10 +61,14 @@ include = [
   "/README.md",
   "/LICENSE",
   "/NOTICE",
-  "/osprey",
+  "/src",
   "/pyunifiwire/src",
   "/pyunifiwire/LICENSE",
-  "/packaging/pypi",
   "/scripts/osprey-doctor.sh",
 ]
-exclude = ["osprey/tests", "osprey/harness", "**/__pycache__"]
+exclude = ["**/__pycache__"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests", "pyunifiwire/src"]
+addopts = "-q"

@@ -18,7 +18,7 @@ make check
 ```
 
 The default checks need no camera, Frigate, MQTT broker or internet
-connection. Run the [harnesses](osprey/harness/README.md) only against a test
+connection. Run the [harnesses](harness/README.md) only against a test
 device on a network you control.
 
 ## Pull requests

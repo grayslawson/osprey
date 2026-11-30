@@ -139,6 +139,6 @@ while Frigate tracks, so turn it off after adoption.
 
 `make test` runs the fake-camera stack tests, which check that the primary
 device serves PTZ and the media persona faults on it. The evidence is in
-[`osprey/tests/test_media_persona.py`](../osprey/tests/test_media_persona.py),
-[`osprey/tests/test_stack.py`](../osprey/tests/test_stack.py) and
+[`tests/test_media_persona.py`](../tests/test_media_persona.py),
+[`tests/test_stack.py`](../tests/test_stack.py) and
 [`specs/004-nvr-media-persona`](../specs/004-nvr-media-persona/spec.md).

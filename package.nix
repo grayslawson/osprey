@@ -1,7 +1,6 @@
-# Osprey package for the current source layout (osprey/ + pyunifiwire/).
+# Osprey package for the source layout (src/osprey + pyunifiwire/).
 #
-# Phase 0 (specs/002-python-package-cli) replaces this with a
-# buildPythonApplication of the osprey-ptz wheel and an `osprey` entry point.
+# A later step (specs/002-python-package-cli T014) may build the wheel instead.
 {
   lib,
   stdenvNoCC,
@@ -24,7 +23,7 @@ stdenvNoCC.mkDerivation {
       ./VERSION
       ./LICENSE
       ./NOTICE
-      ./osprey
+      ./src
       ./pyunifiwire/src
       ./pyunifiwire/LICENSE
     ];
@@ -38,17 +37,16 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     share=$out/share/osprey
     mkdir -p $share/pyunifiwire $out/bin
-    cp -r osprey $share/osprey
+    cp -r src $share/src
     cp -r pyunifiwire/src $share/pyunifiwire/src
-    rm -rf $share/osprey/tests $share/osprey/harness
     cp VERSION LICENSE NOTICE $share/
     cp pyunifiwire/LICENSE $share/pyunifiwire/LICENSE
-    ${pythonEnv.interpreter} -m compileall -q $share/osprey $share/pyunifiwire/src
+    ${pythonEnv.interpreter} -m compileall -q $share/src $share/pyunifiwire/src
 
     # unifiwire.certs shells out to openssl; the operator preview uses ffmpeg.
     makeWrapper ${pythonEnv.interpreter} $out/bin/osprey \
-      --add-flags $share/osprey/cli.py \
-      --set PYTHONPATH $share/pyunifiwire/src \
+      --add-flags "-m osprey" \
+      --set PYTHONPATH $share/src:$share/pyunifiwire/src \
       --set PYTHONDONTWRITEBYTECODE 1 \
       --prefix PATH : ${lib.makeBinPath [ openssl ffmpeg-headless ]}
     runHook postInstall

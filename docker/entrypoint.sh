@@ -70,7 +70,7 @@ run_controller() {
         # shellcheck disable=SC2086
         set -- "$@" $OSPREY_EXTRA_ARGS
     fi
-    exec python3 /opt/osprey/osprey/main.py "$@"
+    exec python3 -m osprey.main "$@"
 }
 
 if [ "$#" -eq 0 ]; then
@@ -81,12 +81,12 @@ case "$1" in
     run) shift; run_controller "$@" ;;
     -*) run_controller "$@" ;;
     doctor) shift; exec /opt/osprey/scripts/osprey-doctor.sh --config "$OSPREY_CONFIG_FILE" "$@" ;;
-    probe) shift; exec python3 /opt/osprey/osprey/probe.py "$@" ;;
-    adopt) shift; exec python3 /opt/osprey/osprey/manage.py "$@" ;;
-    protect-guard) shift; exec python3 /opt/osprey/osprey/protect_guard.py "$@" ;;
-    manage) shift; exec python3 /opt/osprey/osprey/manage.py "$@" ;;
-    assist) shift; PYTHONPATH="/opt/osprey/osprey${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m assist.cli "$@" ;;
-    setup|config|custody|cert) exec python3 /opt/osprey/osprey/cli.py "$@" ;;
+    probe) shift; exec python3 -m osprey.probe "$@" ;;
+    adopt) shift; exec python3 -m osprey.manage "$@" ;;
+    protect-guard) shift; exec python3 -m osprey.protect_guard "$@" ;;
+    manage) shift; exec python3 -m osprey.manage "$@" ;;
+    assist) shift; exec python3 -m osprey.assist.cli "$@" ;;
+    setup|config|custody|cert) exec python3 -m osprey.cli "$@" ;;
     healthcheck) shift; exec python3 /usr/local/bin/osprey-healthcheck "$@" ;;
     version) cat /opt/osprey/VERSION ;;
     *) exec "$@" ;;

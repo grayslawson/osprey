@@ -42,13 +42,13 @@ camera firmware update; use Osprey at your own risk, and only with cameras you
 own or are authorised to manage.
 
 The operator console bundles preact and @preact/signals (MIT) and htm
-(Apache-2.0). Their license texts are in osprey/web/vendor/.
+(Apache-2.0). Their license texts are in src/osprey/web/vendor/.
 
 Osprey does not bundle Frigate, FFmpeg, OpenSSL or Python. Container images
 built from docker/Dockerfile include Debian packages (including FFmpeg and
 OpenSSL) and paho-mqtt under their own licenses; the image SBOM published with
 each release lists them.
 
-osprey/third_party/raptor_vision is a copy of the core of raptor-vision
+src/osprey/third_party/raptor_vision is a copy of the core of raptor-vision
 (https://github.com/grayslawson/raptor-vision), MIT licence, by the same author.
 Its licence text is in that directory.

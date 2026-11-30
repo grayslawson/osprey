@@ -19,7 +19,7 @@ Repositories**.
 | `osprey/run.sh` | `homeassistant/addon/osprey/run.sh` |
 | `osprey/README.md`, `DOCS.md`, `CHANGELOG.md`, `translations/` | The same files in `homeassistant/addon/osprey/` |
 | `osprey/Dockerfile` | Written by the sync script for the app repository's own build context |
-| `osprey/src/osprey` | `osprey/` |
+| `osprey/src/osprey` | `src/osprey/` |
 | `osprey/src/pyunifiwire` | `pyunifiwire/` |
 
 The source is vendored so the app repository can build on its own. Installs

@@ -11,8 +11,8 @@ Osprey serves it.
 | ONVIF services | 8000 (8001 for the media persona) | WS-Security, if enabled |
 | RTSP | 8554 | Digest, if enabled |
 
-There is no OpenAPI file. The routes below come from `osprey/webapi.py`, and
-the tests in `osprey/tests/test_webapi.py` and `test_webapi_sentry.py` check
+There is no OpenAPI file. The routes below come from `src/osprey/webapi.py`, and
+the tests in `tests/test_webapi.py` and `test_webapi_sentry.py` check
 them.
 
 ## Operator API

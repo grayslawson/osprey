@@ -13,8 +13,8 @@ services:
       OSPREY_ANNOUNCE: ${OSPREY_ANNOUNCE:-false}
     volumes:
       - type: bind
-        source: ./osprey
-        target: /opt/osprey/osprey
+        source: ./src
+        target: /opt/osprey/src
         read_only: true
       - type: bind
         source: ./pyunifiwire/src

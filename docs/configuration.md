@@ -193,13 +193,13 @@ Prefer the `_FILE` forms. See [authentication](authentication.md) and
 | `OSPREY_CAMERA_PASSWORD` | `manage.sh` | The camera's management password, instead of a prompt. |
 | `OSPREY_UNIFI_CONSOLE` | `doctor` | UniFi console URL for the guard check. |
 | `OSPREY_HEALTH_HOST`, `OSPREY_HEALTH_PORT` | container health check | Where to probe `/healthz`. Defaults follow `OSPREY_BIND` and `ports.onvif`. |
-| `OSPREY_SECRETS` | `osprey/handoff.sh` | Directory with Protect credentials. Default `~/.osprey/secrets`. |
+| `OSPREY_SECRETS` | `scripts/handoff.sh` | Directory with Protect credentials. Default `~/.osprey/secrets`. |
 | `OSPREY_IMAGE` | Compose files, npm launcher | Image to run. Required, and pin it to a release tag or digest. |
 | `OSPREY_RUNTIME` | npm launcher | `docker` or `podman`. |
 | `OSPREY_CAMERA_MAC` | `compose.physical.yaml` | Passed to `--expected-camera-mac`. |
 | `OSPREY_GITHUB_REPOSITORY`, `OSPREY_RELEASE_API_URL` | `scripts/osprey-update.sh --latest` | Where to look up the newest release. |
 
-`osprey/handoff.sh` has more `OSPREY_*` overrides, listed in its header. It is
+`scripts/handoff.sh` has more `OSPREY_*` overrides, listed in its header. It is
 a maintainer tool for moving a camera between controllers, not part of a
 normal install.
 
