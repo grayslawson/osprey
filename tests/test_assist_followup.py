@@ -18,7 +18,7 @@ SIZE = (1280, 720)
 
 def followup_rig(tmp_path: Path, mode: str = "act", **follow: Any) -> Rig:
     rig = Rig(tmp_path, mode="off", world={"night": False, "glare": None},
-              capabilities={"followup": {"mode": mode, **follow}, "patrol": {"mode": "off"}, "quality": {"mode": "off"}},
+              capabilities={"followup": {"mode": mode, "labels": ["person", "car", "package"], **follow}, "patrol": {"mode": "off"}, "quality": {"mode": "off"}},
               frigate={"camera_map": {"default": "ptz"}, "detect_size": {"ptz": list(SIZE)}})
     goto(rig, "Gate")
     return rig
@@ -249,3 +249,8 @@ def test_end_to_end_through_a_broker(tmp_path: Path) -> None:
     finally:
         feed.stop()
         rig.close()
+
+
+def test_followup_labels_default_to_person_only() -> None:
+    from osprey.assist.config import FollowupConfig
+    assert FollowupConfig().labels == ("person",)

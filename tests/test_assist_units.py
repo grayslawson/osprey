@@ -38,7 +38,7 @@ def test_defaults_are_off_and_safe() -> None:
 @pytest.mark.parametrize("raw", [
     {"nope": 1}, {"osprey": {"url": "ftp://x"}}, {"listen": {"port": 0}}, {"capabilities": {"magic": {}}},
     {"capabilities": {"quality": {"mode": "reckless"}}}, {"capabilities": {"quality": {"levers": ["wdr"]}}},
-    {"capabilities": {"quality": {"levers": ["touch_focus"]}}}, {"tasks": {"quality.nope": {}}},
+    {"tasks": {"quality.nope": {}}},
     {"tasks": {"quality.diagnose": {"mode": "model", "provider": "x", "model": "m"}}},
     {"guardrails": {"quiet_hours": ["25:00-26:00"]}}, {"storage": {"frames_days": 0}}, {"providers": {"p": {"kind": "chat"}}},
     {"capabilities": {"quality": {"problems": ["rust"]}}}, {"privacy": {"debug_prompts": "yes"}},

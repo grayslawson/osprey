@@ -263,7 +263,9 @@ class Notifier:
         self._lock = threading.Lock()
         self._retained: dict[str, bytes] = {}
         self._ident = f"osprey_{cfg.device}_assist"
-        self._selects: list[tuple[str, str]] = [("quality", "Quality mode"), ("survey", "Survey mode")]  # (capability, name)
+        self._selects: list[tuple[str, str]] = [
+            ("quality", "Quality mode"), ("patrol", "Smart patrol mode"), ("followup", "Follow-up mode"),
+            ("presets", "Self-tuning presets mode"), ("survey", "Survey mode")]  # (capability, name)
         self._active = False
 
     # -- lifecycle

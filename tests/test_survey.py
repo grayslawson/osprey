@@ -149,7 +149,7 @@ def test_a_survey_builds_a_labelled_map_with_proposals(rig: SRig) -> None:
         by.setdefault(r["label"], []).append(r)
     for label in ("sky", "foliage", "driveway", "street", "wall_eaves", "path", "fence_line"):
         assert label in by, label
-    grid = sm.LabelGrid.from_png(rig.svc.db.read_file(run["id"], "labels.png") or b"", smap["extent"][0], smap["extent"][3])
+    grid = sm.LabelGrid.from_png(rig.svc.db.map_file(smap, "labels.png") or b"", smap["extent"][0], smap["extent"][3])
     assert grid.at(80, -35) == "driveway" and grid.at(0, 40) == "sky" and grid.at(-170, 10) == "foliage"
     assert grid.at(-88, -4) == "door"            # found by the closer look
     props = rig.svc.db.proposals(camera="default")
@@ -176,7 +176,7 @@ def test_zoom_ins_are_what_find_the_small_door_and_survey_max_zoom_ins_bounds_th
             run = r.run()
             smap = r.svc.db.latest_map("default", "day")
             assert smap is not None and run["status"] == "ready"
-            grid = sm.LabelGrid.from_png(r.svc.db.read_file(run["id"], "labels.png") or b"", smap["extent"][0], smap["extent"][3])
+            grid = sm.LabelGrid.from_png(r.svc.db.map_file(smap, "labels.png") or b"", smap["extent"][0], smap["extent"][3])
             return grid.at(-88, -4), run["moves"]
         finally:
             r.close()
@@ -481,7 +481,7 @@ def test_a_second_survey_reports_what_moved(rig: SRig) -> None:
 
 
 def test_frigate_events_become_heat_on_the_right_part_of_the_map(tmp_path: Path, models: StubModels) -> None:
-    from osprey.assist.survey_frigate import FrigateClient, refresh_heat
+    from osprey.assist.survey_frigate import heat_client, refresh_heat
     from survey_world import StubFrigate
     with StubFrigate() as frigate:
         rig = SRig(tmp_path, models=models, survey={"frigate": {"url": frigate.url, "camera": "front"}})
@@ -495,7 +495,7 @@ def test_frigate_events_become_heat_on_the_right_part_of_the_map(tmp_path: Path,
                 {"start_time": now - 99999, "label": "dog", "data": {"box": [0.1, 0.1, 0.1, 0.1]}}]
             fr = rig.cfg.survey.frigate
             assert fr is not None
-            out = refresh_heat(rig.svc.db, FrigateClient(fr), "default", GEO, fr, rig.clock())
+            out = refresh_heat(rig.svc.db, heat_client(fr), "default", GEO, fr, rig.clock())
             assert out["placed"] == 12 and out["skipped"] >= 1
             assert "cameras=front" in frigate.requests[0]
             heat = rig.svc.db.heat("default", 14)
@@ -515,11 +515,12 @@ def test_frigate_events_become_heat_on_the_right_part_of_the_map(tmp_path: Path,
 
 
 def test_an_unreachable_frigate_is_survivable(tmp_path: Path, models: StubModels) -> None:
-    from osprey.assist.survey_frigate import FrigateClient
+    from osprey.assist.survey_frigate import heat_client
+    from osprey.third_party.raptor_vision.frigate import FrigateError
     cfg = acfg.parse({"survey": {"frigate": {"url": "http://127.0.0.1:1"}}}).survey.frigate
     assert cfg is not None
-    with pytest.raises(ConnectionError):
-        FrigateClient(cfg, timeout=1).events(0)
+    with pytest.raises(FrigateError):
+        heat_client(cfg, timeout=1).events(after=0)
 
 
 def test_first_run_is_offered_and_auto_starts_it_in_a_quiet_window(tmp_path: Path, models: StubModels) -> None:
@@ -590,10 +591,41 @@ def test_retention_keeps_the_newest_maps_and_forgets_the_rest(tmp_path: Path, mo
         rig.clock.now += 7200
         second = rig.run()
         rig.clock.now += 7200
-        rig.svc.db.cleanup(keep_maps=1, frames_days=7)
-        assert rig.svc.db.read_file(first["id"], "panorama.jpg") is None
-        assert rig.svc.db.read_file(second["id"], "panorama.jpg") is not None
+        rig.svc.db.cleanup(frames_days=7)
+        assert rig.svc.db.map(first["map"]) is None
+        kept = rig.svc.db.map(second["map"])
+        assert kept is not None and rig.svc.db.map_file(kept, "panorama.jpg") is not None
+        assert [m["id"] for m in rig.svc.db.maps("default")] == [second["map"]]
         rig.engine.purge()
         assert rig.svc.db.maps("default") == [] and rig.svc.db.runs("default") == []
     finally:
         rig.close()
+
+
+def test_maps_an_older_osprey_kept_in_the_database_move_into_the_map_store(tmp_path: Path) -> None:
+    import json
+    import sqlite3
+    from osprey.assist.store import Store
+    from osprey.assist.survey_store import SurveyStore
+    store = Store(tmp_path / "state", clock=lambda: 1000.0)
+    try:
+        # the old layout: a survey_maps table and the pictures in the run folder
+        store._db.executescript("CREATE TABLE survey_maps(id INTEGER PRIMARY KEY, run_id INTEGER, camera TEXT, kind TEXT, ts REAL, body TEXT);")
+        run_dir = store.dir / "survey" / "7"
+        run_dir.mkdir(parents=True)
+        (run_dir / "panorama.jpg").write_bytes(b"jpeg")
+        (run_dir / "labels.png").write_bytes(b"png")
+        store._db.execute("INSERT INTO survey_maps VALUES(41, 7, 'default', 'day', 555.0, ?)", (json.dumps({"coverage": 0.9}),))
+        store._db.commit()
+        db = SurveyStore(store)
+        smap = db.map(41)                                   # the id proposals refer to survives
+        assert smap is not None and smap["run"] == 7 and smap["coverage"] == 0.9 and smap["ts"] == 555.0
+        assert db.map_file(smap, "panorama.jpg") == b"jpeg" and db.map_file(smap, "overlay.png") is None
+        assert not (run_dir / "panorama.jpg").exists()
+        latest = db.latest_map("default", "day")
+        assert latest is not None and latest["id"] == 41
+        with pytest.raises(sqlite3.OperationalError):
+            store._db.execute("SELECT 1 FROM survey_maps")
+        assert SurveyStore(store).map(41) is not None       # opening again changes nothing
+    finally:
+        store.close()

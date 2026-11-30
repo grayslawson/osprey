@@ -53,6 +53,8 @@ class DiagnoseContext:
     lever_ranges: dict[str, tuple[float, float, float]]
     recent: tuple[str, ...] = ()
     similar: tuple[str, ...] = ()
+    # (caption, jpeg) of the pictures of the closest past cases. Sent only where the picture itself may be sent.
+    example_frames: tuple[tuple[str, bytes], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,7 +129,7 @@ def _levers(ctx: DiagnoseContext) -> list[str]:
     return names
 
 
-def _diag_text(ctx: DiagnoseContext, redact: bool) -> str:
+def _diag_text(ctx: DiagnoseContext, redact: bool, examples: int = 0) -> str:
     lines = [f"camera: {'redacted' if redact else ctx.camera}", f"preset: {ctx.preset}",
              f"scene: {ctx.scene}", f"local time: {ctx.local_time}", "metrics: " + _metric_line(ctx.metrics),
              "z-scores vs baseline: " + " ".join(f"{k}={v:.2f}" for k, v in sorted(ctx.z.items()))]
@@ -140,6 +142,9 @@ def _diag_text(ctx: DiagnoseContext, redact: bool) -> str:
         lines += ["recent actions here:", *ctx.recent]
     if ctx.similar:
         lines += ["similar past cases (with owner verdicts):", *ctx.similar]
+    if examples:
+        lines.append("Image 1 is the current picture. The other images are past cases, in this order: "
+                     + "; ".join(f"image {i + 2} is {cap}" for i, (cap, _) in enumerate(ctx.example_frames[:examples])) + ".")
     return "\n".join(lines)
 
 
@@ -272,7 +277,8 @@ class Decider:
     def _ask_diag(self, ctx: DiagnoseContext, t: TaskConfig, p: ChatProvider | DecisionsProvider,
                   frame: bytes | None) -> ModelReply:
         assert t.model
-        text = _diag_text(ctx, self.redact)
+        shots = ([frame, *(img for _, img in ctx.example_frames)] if frame else [])
+        text = _diag_text(ctx, self.redact, len(shots) - 1 if shots else 0)
         levers = _levers(ctx)
         if isinstance(p, ChatProvider):
             schema = {**_DIAG_SCHEMA, "properties": {**_DIAG_SCHEMA["properties"]}}
@@ -280,8 +286,8 @@ class Decider:
                 **schema["properties"]["actions"]["items"],
                 "properties": {**schema["properties"]["actions"]["items"]["properties"],
                                "lever": {"type": "string", "enum": levers}}}}
-            return p.complete(t.model, _SYSTEM, text, [frame] if frame else [], schema)
-        state: list[str | bytes] = [text] + ([frame] if frame else [])
+            return p.complete(t.model, _SYSTEM, text, shots, schema)
+        state: list[str | bytes] = [text, *shots]
         questions = {
             "problem": {"type": "choice", "instructions": "Which image quality problem is most visible?",
                         "criteria": dict(_PROBLEM_HELP)},

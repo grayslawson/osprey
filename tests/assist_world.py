@@ -57,6 +57,8 @@ class World:
         self.glare = glare               # blob centre x, y and radius in the preset's own view
         self.exposure = exposure
         self.defocus = False
+        self.focus_drift = 0                  # every absolute move lands the autofocus this far from where it was
+        self.touch_delta: int | None = None   # a touch focus lands the autofocus this far from the stored focus (None: it does nothing)
         self.soften: Callable[[], bool] | None = None   # a test hook: the picture is soft whenever this says so
         self.perverse = False            # a world where lowering aeTargetPercent brightens the picture
         self.isp: dict[str, float] = {"aeTargetPercent": 50}
@@ -101,6 +103,8 @@ class World:
         return index
 
     def _move(self, position: Position, speed: int) -> bool:
+        if self.focus_drift:
+            position = Position(position.pan, position.tilt, position.zoom, position.focus + self.focus_drift)
         if position.zoom != self.camera.motion.position.zoom:
             self.defocus = False  # a zoom nudge re-triggers autofocus
         self.camera.motion.update(position, activity=0)
@@ -125,6 +129,10 @@ class World:
         return self.add_preset(name, self.camera.motion.position)
 
     def _isp(self, settings: dict[str, Any]) -> bool:
+        if "touchFocusX" in settings and self.touch_delta is not None:
+            here = self.camera.motion.position
+            self.camera.motion.update(Position(here.pan, here.tilt, here.zoom, here.focus + self.touch_delta), activity=0)
+            self.defocus = False
         self.isp.update(settings)
         self.isp_log.append(dict(settings))
         return True

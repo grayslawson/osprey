@@ -100,21 +100,23 @@ def test_start_sets_will_subscribes_and_goes_online() -> None:
 def test_discovery_payloads() -> None:
     _, ad, _, _ = make()
     cfgs = {t: json.loads(p) for t, p, r in ad.pubs if t.startswith("homeassistant/") and r}
-    assert len(cfgs) == 17
+    assert len(cfgs) == 20
     comps = sorted(t.split("/")[1] for t in cfgs)
-    assert comps == ["button"] * 4 + ["event", "image", "image", "select", "select"] + ["sensor"] * 7 + ["switch"]
+    assert comps == ["button"] * 4 + ["event", "image", "image"] + ["select"] * 5 + ["sensor"] * 7 + ["switch"]
     uids = set()
     for t, c in cfgs.items():
         assert c["availability_topic"] == f"{P}/availability"
         assert c["device"]["identifiers"] == ["osprey_cam1_assist"]
         assert t.endswith("/config") and c["unique_id"].startswith("osprey_cam1_assist_")
         uids.add(c["unique_id"])
-    assert len(uids) == 17
+    assert len(uids) == 20
     sw = cfgs["homeassistant/switch/osprey_cam1_assist/enabled/config"]
     assert sw["command_topic"] == f"{P}/command/enabled" and sw["state_topic"] == f"{P}/state/enabled"
     sel = cfgs["homeassistant/select/osprey_cam1_assist/quality_mode/config"]
     assert sel["options"] == ["off", "observe", "suggest", "act", "auto"]
     assert sel["command_topic"] == f"{P}/command/mode/quality"
+    for cap in ("patrol", "followup", "presets", "survey"):    # one select per capability level
+        assert cfgs[f"homeassistant/select/osprey_cam1_assist/{cap}_mode/config"]["command_topic"] == f"{P}/command/mode/{cap}"
     img = cfgs["homeassistant/image/osprey_cam1_assist/suggestion_before/config"]
     assert img["image_topic"] == f"{P}/image/before" and img["content_type"] == "image/jpeg"
     ev = cfgs["homeassistant/event/osprey_cam1_assist/suggestion/config"]
@@ -166,10 +168,11 @@ def test_switch_select_and_auto_refusal() -> None:
     ad.send("enabled", "OFF")
     ad.send("enabled", "maybe")
     ad.send("mode/quality", "suggest")
+    ad.send("mode/followup", "act")
     ad.send("mode/quality", "auto")
     ad.send("mode/quality", "bogus")
     ad.send("check", "PRESS")
-    assert rec.calls == [("enabled", False), ("mode", "quality", "suggest"), ("check",)]
+    assert rec.calls == [("enabled", False), ("mode", "quality", "suggest"), ("mode", "followup", "act"), ("check",)]
     _, ad2, rec2, _ = make(parse_notify({"device": "cam1", "allow_auto_from_mqtt": True}))
     ad2.send("mode/quality", "auto")
     assert rec2.calls == [("mode", "quality", "auto")]
@@ -334,7 +337,7 @@ def test_two_cameras_get_their_own_buttons_and_survey_sensor() -> None:
 def test_one_camera_keeps_the_original_entities() -> None:
     _, ad, _, _ = make(cameras=["only"])
     assert not any("camera/" in t for t in ad.subs)
-    assert len([t for t, _, r in ad.pubs if t.startswith("homeassistant/") and r]) == 17
+    assert len([t for t, _, r in ad.pubs if t.startswith("homeassistant/") and r]) == 20
 
 
 def test_a_camera_button_runs_that_cameras_action_only() -> None:

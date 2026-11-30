@@ -101,7 +101,7 @@ and press **Save zones**. Osprey then blacks that rectangle out of everything it
 
 What stays visible: **the camera, ONVIF and RTSP still carry the whole picture**, and Frigate records and
 detects on it. Osprey does not write masks to the camera (its firmware has no message Osprey knows for them,
-see [camera models](camera-models.md#privacy-zones)) or to Frigate. Use Frigate's own masks for detection.
+see [camera models](camera-models.md#privacy-zones)). Frigate gets a mask only when you say yes, below.
 
 A zone belongs to the preset it was drawn at and applies while the head is at that preset (within 2% of the
 travel). While the head moves, and any zone exists, the console shows nothing instead of a picture that might
@@ -110,6 +110,22 @@ encoded video cannot be edited. Without FFmpeg on the host a zone cannot be save
 be hidden is withheld.
 
 Zones are kept in `privacy.json` in the state directory.
+
+### Frigate masks (asked first, every time)
+
+With Assist and a Frigate writer set up, the card also offers each zone to Frigate as a privacy mask (a motion mask, so
+Frigate stops detecting there). Nothing is written until a person approves:
+
+- **Kestrel present** (`survey.frigate.offer_url`, `offer_token_file`, `camera` in Assist's config): Osprey posts the zones to
+  Kestrel's `POST /api/privacy-offers`; Kestrel keeps them as a proposal you approve in its own UI. A zone you delete is sent
+  as a retraction, which Kestrel offers as an approval-only removal of the mask.
+- **No Kestrel, Osprey is the writer** (`survey.frigate.writer: osprey` and `camera`): the card shows **Write to Frigate** and
+  **Not now**. Writing goes through the shared raptor-vision writer (config backup, version check, locked config untouched,
+  read-back). Deleting a zone asks the same way before the mask is removed. **Not now** is remembered until the zone changes.
+
+Two limits, shown on the card: a mask hides nothing in Frigate's recordings, and it is fixed to the picture, so on a moving
+camera it covers the same part of the picture at every preset. Osprey's own blackout stays and is what hides the area in Osprey.
+Moving, resizing or renaming a zone makes a new zone: the old mask is retracted and the new one offered.
 
 ## Backup and restore
 

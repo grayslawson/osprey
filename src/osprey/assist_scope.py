@@ -54,7 +54,7 @@ _ROUTES: Final[tuple[tuple[str, re.Pattern[str], str], ...]] = tuple(
     (method, re.compile(pattern), scope) for method, pattern, scope in (
         ("GET", r"/cameras", SCOPE_QUALITY),
         ("GET", r"/events", SCOPE_QUALITY),
-        ("GET", _CAMERA + r"/(state|snapshot\.jpg|presets|sentry)", SCOPE_QUALITY),
+        ("GET", _CAMERA + r"/(state|snapshot\.jpg|presets|sentry|privacy)", SCOPE_QUALITY),
         ("POST", _CAMERA + r"/(ptz/move|ptz/center|isp)", SCOPE_QUALITY),
         ("POST", _CAMERA + r"/presets/\d{1,6}/goto", SCOPE_QUALITY),
         ("POST", _CAMERA + r"/sentry/(hold|dwell)", SCOPE_QUALITY),
@@ -75,6 +75,8 @@ PROXY_ROUTES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         ("GET", r"/(status|settings|insights|decisions|decisions/\d{1,12}|frames/[A-Za-z0-9_.-]{1,80}\.jpg)"),
         ("GET", r"/survey/(status|maps|map|proposals|frigate\.json|(panorama\.jpg|overlay\.png|preview\.jpg)"
                 r"|proposals/\d{1,12}/preview\.jpg)"),
+        ("GET", r"/privacy"),
+        ("POST", r"/privacy/(sync|accept|reject)"),
         ("POST", r"/(settings|check|decisions/\d{1,12}/(approve|reject|snooze|undo))"),
         ("POST", r"/survey/(start|cancel|resume|apply|revert|proposals/\d{1,12}/(accept|reject|goto))"),
         ("DELETE", r"/data"),

@@ -127,6 +127,11 @@ class Frigate:
     heat_from: str = "frigate"
     heat_url: str | None = None
     heat_key_file: str | None = None
+    # Privacy zones drawn in the console are offered to the Frigate writer as privacy masks, always asking first. With
+    # offer_url set (Kestrel's address) they are posted to Kestrel, which asks in its own UI; otherwise, when Osprey is the
+    # writer, Osprey asks in the console. offer_token_file holds Kestrel's privacy_offers token.
+    offer_url: str | None = None
+    offer_token_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -184,7 +189,7 @@ class PatrolConfig:
 
 @dataclass(frozen=True)
 class FollowupConfig:
-    labels: tuple[str, ...] = ("person", "car", "package")
+    labels: tuple[str, ...] = ("person",)
     min_score: float = 0.7
     max_box_frac: float = 0.02       # the subject must fill less than this share of the frame
     max_away_sec: float = 20.0
@@ -313,7 +318,7 @@ def parse_survey(raw: Any) -> Survey:
     frigate: Frigate | None = None
     if r.get("frigate") is not None:
         f = _only(r["frigate"], {"url", "camera", "api_key_file", "lookback_days", "refresh_min", "half_life_days", "writer", "heat_from",
-                                        "heat_url", "heat_key_file"},
+                                        "heat_url", "heat_key_file", "offer_url", "offer_token_file"},
                   "survey.frigate")
         url = _text(f, "url", None, "survey.frigate")
         if not url or not url.startswith(("http://", "https://")):
@@ -329,12 +334,18 @@ def parse_survey(raw: Any) -> Survey:
         heat_url = _text(f, "heat_url", None, "survey.frigate")
         if heat_from == "kestrel" and not (heat_url and heat_url.startswith(("http://", "https://"))):
             raise ValueError('"survey.frigate.heat_from": "kestrel" needs "survey.frigate.heat_url", an http or https URL')
+        offer_url = _text(f, "offer_url", None, "survey.frigate")
+        if offer_url and not offer_url.startswith(("http://", "https://")):
+            raise ValueError('"survey.frigate.offer_url" must be an http or https URL')
+        if offer_url and not (f.get("offer_token_file") and f.get("camera")):
+            raise ValueError('"survey.frigate.offer_url" needs "offer_token_file" and "camera" (the camera\'s name in Frigate)')
         frigate = Frigate(url.rstrip("/"), _text(f, "camera", None, "survey.frigate"),
                           _text(f, "api_key_file", None, "survey.frigate"),
                           _num(f, "lookback_days", 14, 1, 365, "survey.frigate"),
                           _num(f, "refresh_min", 60, 5, 1440, "survey.frigate"),
                           _num(f, "half_life_days", 14, 1, 365, "survey.frigate"), str(writer),
-                          str(heat_from), heat_url.rstrip("/") if heat_url else None, _text(f, "heat_key_file", None, "survey.frigate"))
+                          str(heat_from), heat_url.rstrip("/") if heat_url else None, _text(f, "heat_key_file", None, "survey.frigate"),
+                          offer_url.rstrip("/") if offer_url else None, _text(f, "offer_token_file", None, "survey.frigate"))
     return Survey(
         _num(r, "overlap", 0.25, 0.15, 0.6, w), _num(r, "wide_zoom", 0.0, 0, 1, w), (tiles[0], tiles[1]),
         int(_num(r, "max_zoom_ins", 8, 0, 40, w)), _num(r, "zoom_in_max", 0.7, 0, 1, w),

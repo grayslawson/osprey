@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Card } from "./common.js";
 import { act } from "../actions.js";
-import { cameraPath, get, pageUrl, put } from "../api.js";
+import { cameraPath, get, pageUrl, post, put } from "../api.js";
 import { cam, snapshot } from "../store.js";
 
 const MIN = 0.02;
+const ASSIST = "api/v1/assist/privacy";
+const cq = (id) => `?camera=${encodeURIComponent(id)}`;
 const pct = (v) => `${(v * 100).toFixed(2)}%`;
 
 // Draw rectangles to black out. They belong to the saved preset the camera is at now.
@@ -58,11 +60,26 @@ export function PrivacyCard() {
       setDraft([...draft, { name: `Zone ${draft.length + 1}`, preset: here, x, y, w, h }]);
     }
   }
+  // Offering the zones to Frigate as masks is a separate, asked-for step. Without Assist (or a Frigate writer) it is not shown.
+  const [offer, setOffer] = useState(null);
+  async function loadOffer() {
+    try { setOffer(await get(ASSIST + cq(cam.value))); } catch (error) { setOffer(null); }
+  }
+  useEffect(() => { loadOffer(); }, [cam.value, tick]);
   async function save() {
     setSaving(true);
     const saved = await act(put(cameraPath(cam.value, "/privacy"), { zones: draft }), "Privacy zones saved.");
     setSaving(false);
-    if (saved) { setInfo(saved); setDraft(saved.zones); }
+    if (saved) {
+      setInfo(saved);
+      setDraft(saved.zones);
+      try { await post(ASSIST + "/sync", { camera: cam.value }); } catch (error) { /* offers are retried every minute */ }
+      loadOffer();
+    }
+  }
+  async function decide(what) {
+    const done = await act(post(`${ASSIST}/${what}`, { camera: cam.value }), what === "accept" ? "Masks written to Frigate." : "Not asked again for these zones.");
+    if (done) setOffer(done);
   }
 
   const live = drag && { x: Math.min(drag.x0, drag.x), y: Math.min(drag.y0, drag.y), w: Math.abs(drag.x - drag.x0), h: Math.abs(drag.y - drag.y0) };
@@ -93,6 +110,21 @@ export function PrivacyCard() {
                 </li>`)}
             </ul>`}
           <div><button class="primary" type="button" disabled=${saving || !changed} onClick=${save}>${saving ? "Saving…" : "Save zones"}</button></div>
+          ${offer && offer.mode !== "off" ? html`
+            <section aria-labelledby="privacy-frigate" class="stack">
+              <h3 id="privacy-frigate">Frigate masks</h3>
+              ${offer.mode === "kestrel"
+                ? html`<p>${offer.offered.length} zone${offer.offered.length === 1 ? "" : "s"} offered to Kestrel. Approve them in Kestrel; nothing changes in Frigate until you do.</p>`
+                : offer.pending
+                  ? html`<p role="status"><strong>${offer.pending.summary}.</strong></p>
+                      <p class="muted">${offer.warning}</p>
+                      <div class="row">
+                        <button type="button" class="primary" onClick=${() => decide("accept")}>Write to Frigate</button>
+                        <button type="button" onClick=${() => decide("reject")}>Not now</button>
+                      </div>`
+                  : html`<p class="muted">${offer.offered.length} zone${offer.offered.length === 1 ? "" : "s"} masked in Frigate. New or deleted zones are asked about here.</p>`}
+              ${offer.last_error ? html`<p class="alert tone-warn" role="alert">${offer.last_error}</p>` : null}
+            </section>` : null}
         </div>`}
     </${Card}>`;
 }
