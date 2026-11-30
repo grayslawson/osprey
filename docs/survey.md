@@ -223,7 +223,9 @@ The prior favours entry points and routes: door and gate 1.0, driveway 0.8, path
 0.5, fence line 0.45, yard 0.35, other 0.15, foliage 0.12, wall or eaves 0.1, sky and glare 0.
 With no Frigate, the weights renormalise over the other two terms.
 
-**Heat** comes from Frigate's event history when `survey.frigate.url` is set. Each event has a
+**Heat** comes from Frigate's event history when `survey.frigate.url` is set, or from Kestrel's Frigate-shaped event
+feed when `survey.frigate.heat_from` is `kestrel` and `heat_url` is Kestrel's address (`heat_key_file` is an optional
+bearer token). Use Kestrel when it is present; point at Frigate directly otherwise. Each event has a
 time, a label and a box in the frame. Assist looks up where the camera was at that time in its
 own position log, turns the box centre into pan and tilt using the field of view at that zoom,
 and adds a decaying weight (half-life `half_life_days`, 14) to that 10-degree block. The log
@@ -266,8 +268,18 @@ its friendly name), a zone it did not create, or a config that changed between t
 It creates zones named `rv_<preset>_<label>` only, saves a backup of Frigate's config to `frigate-backups/`
 in Assist's state directory, writes with Frigate's own config API, reads it back, and undoes the write itself if
 the read-back differs. The proposal shows what will change before you accept. **Apply all** and the `auto`
-level never write to Frigate; only accepting that one proposal does. Zones are per camera in Frigate, not per
-preset, so accept the set for the preset the camera rests at until Kestrel switches sets by preset.
+level never write to Frigate; only accepting that one proposal does.
+
+**One zone set per preset, switched by Osprey.** Frigate draws zones in frame coordinates, so a set is right only at its
+own preset. Accepting writes every preset's set (`rv_<preset>_<label>`), and Osprey then keeps only the set of the preset
+the camera is at turned on: each time the camera arrives at a preset (the preset-arrival event in `docs/assist.md`) it
+turns that preset's zones ON and every other set OFF, through Frigate 0.18's per-zone switch
+(`PUT /api/camera/<camera>/set/zone/<zone>`), reads Frigate back, and touches only `rv_` zones. A view with no set has
+no zones on. Frigate forgets the switch when it restarts, so Osprey re-checks every 30 seconds (this also covers a profile change). When a preset is
+moved or re-zoomed (the preset-changed event) Osprey proposes that preset's zones again from the saved map; nothing is
+rewritten until you accept. Frigate Profiles are not used for this: a profile is global (one at a time, shared with
+home and away modes) and can only override zones that already exist. With writer `kestrel`, Osprey switches nothing
+and Kestrel does it from the same events.
 Motion masks are not written by Osprey; Kestrel owns them.
 
 `GET /survey/frigate.json` returns `{camera, map, writer, note, presets: {<preset name>: {position:
@@ -353,7 +365,7 @@ Every key in the `survey` block of `osprey-assist.json`. Unknown keys are an err
 | `panorama_ppd` | `8` | Pixels per degree in the stitched panorama. 2 to 16. |
 | `fov` | none | `{pan_degrees, tilt_degrees, wide: [h, v], tele: [h, v]}` for an uncalibrated camera. |
 | `schedule` | off until a `survey.label` model and `survey.frigate` are set up, then weekly | `{"day": "11:00", "night": "02:00", "every_days": 7}`, or `null` for none. |
-| `frigate` | none | `{url, camera, api_key_file, lookback_days, refresh_min, half_life_days, writer}`. `writer` is `off`, `osprey` or `kestrel`. |
+| `frigate` | none | `{url, camera, api_key_file, lookback_days, refresh_min, half_life_days, writer, heat_from, heat_url, heat_key_file}`. `writer` is `off`, `osprey` or `kestrel`; `heat_from` is `frigate` or `kestrel`. |
 
 ## Structure
 

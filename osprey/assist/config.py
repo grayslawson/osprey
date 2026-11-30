@@ -122,6 +122,11 @@ class Frigate:
     # Who writes PTZ zones into Frigate: nobody ("off"), Osprey after you accept them in the console ("osprey"), or Kestrel,
     # which fetches them from Survey's API ("kestrel"). One writer per Frigate.
     writer: str = "off"
+    # Where the event heat comes from: Frigate itself, or Kestrel (which serves a Frigate-shaped GET /api/events). With
+    # "kestrel", heat_url is Kestrel's address; heat_key_file is an optional bearer token for it.
+    heat_from: str = "frigate"
+    heat_url: str | None = None
+    heat_key_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -307,7 +312,8 @@ def parse_survey(raw: Any) -> Survey:
                              _num(s, "every_days", 7, 1, 365, "survey.schedule"))
     frigate: Frigate | None = None
     if r.get("frigate") is not None:
-        f = _only(r["frigate"], {"url", "camera", "api_key_file", "lookback_days", "refresh_min", "half_life_days", "writer"},
+        f = _only(r["frigate"], {"url", "camera", "api_key_file", "lookback_days", "refresh_min", "half_life_days", "writer", "heat_from",
+                                        "heat_url", "heat_key_file"},
                   "survey.frigate")
         url = _text(f, "url", None, "survey.frigate")
         if not url or not url.startswith(("http://", "https://")):
@@ -317,11 +323,18 @@ def parse_survey(raw: Any) -> Survey:
             raise ValueError('"survey.frigate.writer" must be off, osprey or kestrel')
         if writer == "osprey" and not f.get("camera"):
             raise ValueError('"survey.frigate.writer": "osprey" needs "survey.frigate.camera", the camera\'s name in Frigate')
+        heat_from = f.get("heat_from", "frigate")
+        if heat_from not in ("frigate", "kestrel"):
+            raise ValueError('"survey.frigate.heat_from" must be frigate or kestrel')
+        heat_url = _text(f, "heat_url", None, "survey.frigate")
+        if heat_from == "kestrel" and not (heat_url and heat_url.startswith(("http://", "https://"))):
+            raise ValueError('"survey.frigate.heat_from": "kestrel" needs "survey.frigate.heat_url", an http or https URL')
         frigate = Frigate(url.rstrip("/"), _text(f, "camera", None, "survey.frigate"),
                           _text(f, "api_key_file", None, "survey.frigate"),
                           _num(f, "lookback_days", 14, 1, 365, "survey.frigate"),
                           _num(f, "refresh_min", 60, 5, 1440, "survey.frigate"),
-                          _num(f, "half_life_days", 14, 1, 365, "survey.frigate"), str(writer))
+                          _num(f, "half_life_days", 14, 1, 365, "survey.frigate"), str(writer),
+                          str(heat_from), heat_url.rstrip("/") if heat_url else None, _text(f, "heat_key_file", None, "survey.frigate"))
     return Survey(
         _num(r, "overlap", 0.25, 0.15, 0.6, w), _num(r, "wide_zoom", 0.0, 0, 1, w), (tiles[0], tiles[1]),
         int(_num(r, "max_zoom_ins", 8, 0, 40, w)), _num(r, "zoom_in_max", 0.7, 0, 1, w),

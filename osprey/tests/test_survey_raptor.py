@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 import assist.config as acfg
+from assist import zoneset
 from stub_models import HTTP_500, StubModels, chat_body
 from test_survey import SRig
 
@@ -103,6 +105,7 @@ class WritableFrigate:
     def __init__(self) -> None:
         self.cfg: dict[str, Any] = {"cameras": {"ptz": {"zones": {}}}}
         self.puts: list[dict[str, Any]] = []
+        self.toggles: list[tuple[str, str, str]] = []
         self._srv: ThreadingHTTPServer | None = None
         self.url = ""
 
@@ -133,6 +136,13 @@ class WritableFrigate:
 
             def do_PUT(self) -> None:  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path.startswith("/api/camera/"):   # PUT /api/camera/<cam>/set/zone/<zone> {"value": "ON"|"OFF"}
+                    _, _, _, cam, _, feature, zone = self.path.split("/")
+                    assert feature == "zone" and body["value"] in ("ON", "OFF")
+                    stub.toggles.append((cam, zone, body["value"]))
+                    stub.cfg["cameras"][cam]["zones"][zone]["enabled"] = body["value"] == "ON"
+                    self._send(b'{"success":true}')
+                    return
                 stub.puts.append(body)
                 for cam, section in body["config_data"]["cameras"].items():
                     zones = stub.cfg["cameras"][cam]["zones"]
@@ -232,3 +242,111 @@ def test_the_vendored_library_says_which_release_it_is() -> None:
     import re
     version = (Path(__file__).parent.parent / "third_party" / "raptor_vision" / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+
+
+def test_zone_sets_follow_the_preset_the_camera_arrives_at(tmp_path: Path, frigate: WritableFrigate) -> None:
+    with StubModels(chat_reply=_drawing) as models:
+        rig = _survey(tmp_path, models, {"url": frigate.url, "camera": "ptz", "writer": "osprey"})
+        try:
+            p = _frigate_proposal(rig, rig.run())
+            presets = list(p["suggestion"]["presets"])
+            assert len(presets) >= 2
+            rig.svc.accept(p["id"], "console")
+            zones = frigate.cfg["cameras"]["ptz"]["zones"]
+
+            def on(preset: str) -> set[str]:
+                return {n for n, z in zones.items() if z.get("enabled", True)} & {
+                    n for n in zones if n.startswith(f"rv_{zoneset.slug(preset)}_")}
+
+            first, second = presets[0], presets[1]
+
+            def arrive(preset: str) -> None:   # on_arrival without the thread: it stores the preset, then switches
+                rig.svc.db.s.put("zones_at:ptz", preset)
+                rig.svc.switch_zones("ptz")
+
+            arrive(first)
+            assert on(first) and not on(second)
+            frigate.toggles.clear()
+            arrive(first)
+            assert not frigate.toggles                       # already right: nothing is sent
+            arrive(second)
+            assert on(second) and not on(first)
+            zones[next(iter(on(second)))]["enabled"] = True
+            for n in zones:                                  # a Frigate restart turns every zone back on
+                zones[n]["enabled"] = True
+            rig.svc.switch_zones("ptz")
+            assert on(second) and not on(first)
+            zones["mine"] = {"coordinates": "0,0,1,0,1,1", "enabled": True}   # a user's zone is never touched
+            arrive(first)
+            assert zones["mine"]["enabled"] is True
+        finally:
+            rig.close()
+
+
+def test_arrival_events_switch_in_the_background(tmp_path: Path, frigate: WritableFrigate) -> None:
+    with StubModels(chat_reply=_drawing) as models:
+        rig = _survey(tmp_path, models, {"url": frigate.url, "camera": "ptz", "writer": "osprey"})
+        try:
+            p = _frigate_proposal(rig, rig.run())
+            first = next(iter(p["suggestion"]["presets"]))
+            rig.svc.accept(p["id"], "console")
+            rig.svc.on_arrival({"camera": "default", "frigate_camera": "ptz", "preset": first})
+            zones = frigate.cfg["cameras"]["ptz"]["zones"]
+
+            def done() -> bool:
+                return (any(z["enabled"] for n, z in zones.items() if n.startswith("rv_door_1_"))
+                        and not any(z["enabled"] for n, z in zones.items() if n.startswith("rv_door_3_")))
+            for _ in range(100):
+                if done():
+                    break
+                time.sleep(0.05)
+            assert done()
+            rig.svc.on_arrival({"camera": "default", "preset": first})            # no Frigate name: falls back to the configured one
+        finally:
+            rig.close()
+
+
+def test_the_set_is_asserted_again_after_a_frigate_restart_or_a_profile_change(tmp_path: Path, frigate: WritableFrigate) -> None:
+    """Both wipe Frigate's runtime zone switch (every zone is on again); the housekeeping pass puts the current set back."""
+    with StubModels(chat_reply=_drawing) as models:
+        rig = _survey(tmp_path, models, {"url": frigate.url, "camera": "ptz", "writer": "osprey"})
+        try:
+            p = _frigate_proposal(rig, rig.run())
+            first = next(iter(p["suggestion"]["presets"]))
+            rig.svc.accept(p["id"], "console")
+            rig.svc.db.s.put("zones_at:ptz", first)
+            zones = frigate.cfg["cameras"]["ptz"]["zones"]
+            for cause in ("restart", "profile change"):
+                for z in zones.values():
+                    z["enabled"] = True                      # what Frigate does on either
+                rig.svc._last_zones, rig.svc._last_heat = 0.0, rig.svc.e.clock()   # heat has its own pass
+                rig.svc._maintain("default", rig.svc.e.clock())
+                assert {n for n, z in zones.items() if z["enabled"]} == {n for n in zones if n.startswith("rv_door_1_")}, cause
+        finally:
+            rig.close()
+
+
+def test_a_moved_preset_gets_new_zones_proposed(tmp_path: Path, frigate: WritableFrigate) -> None:
+    with StubModels(chat_reply=_drawing) as models:
+        rig = _survey(tmp_path, models, {"url": frigate.url, "camera": "ptz", "writer": "osprey"})
+        try:
+            p = _frigate_proposal(rig, rig.run())
+            first = next(iter(p["suggestion"]["presets"]))
+            rig.svc.accept(p["id"], "console")
+            moved = {**p["suggestion"]["presets"][first]["position"]}
+            moved["pan"] = max(-1.0, moved["pan"] - 0.3)
+            pid = rig.svc.repropose_preset("default", first, moved)
+            new = rig.svc.db.proposal(pid)  # type: ignore[arg-type]
+            assert new is not None and new["status"] == "pending" and new["why"] == f"preset {first} changed"
+            assert set(new["suggestion"]["presets"]) == set(p["suggestion"]["presets"])
+        finally:
+            rig.close()
+
+
+def test_heat_can_come_from_kestrel() -> None:
+    from assist.survey_frigate import FrigateClient
+    cfg = acfg.parse({"survey": {"frigate": {"url": "http://f", "camera": "ptz", "heat_from": "kestrel", "heat_url": "http://k/"}}})
+    fr = cfg.survey.frigate
+    assert fr is not None and FrigateClient(fr).cfg.url == "http://k"
+    with pytest.raises(ValueError):
+        acfg.parse({"survey": {"frigate": {"url": "http://f", "heat_from": "kestrel"}}})
