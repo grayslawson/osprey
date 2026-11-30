@@ -27,11 +27,21 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   `GET /arrival` on Assist's API, each with a per-camera `seq`; a sibling `preset_changed` event for edited
   presets. Other software (Kestrel, automations) can switch per-preset settings on arrival.
 - New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
-  configurable Frigate MQTT login (read by the Frigate ingest that follows).
+  configurable Frigate MQTT login.
 - Lever ladders have rungs for `gain`, `shutter` and `icrSensitivity` under conservative limits.
 - Self-tuning presets (default `suggest`): a view with lasting glare gets a suggested re-aim of at most 3% as the last glare rung. Sharpness is measured before and after, and a softer preset is put back. Undo restores the position.
 - Oscillation guard: more than 3 automatic setting changes to a view in an hour freeze it to
   suggest, with a notice, until the scene changes.
+- Frigate MQTT ingest (`frigate/events`, `ptz_autotracker/active`), and a gate that also stands down while
+  Frigate's autotracker is tracking or stopped less than the tracking hold ago, or while a moving Frigate event
+  is in progress. The hold is the longer of Assist's and the patrol's `tracking_hold_sec`.
+- Smart patrol (`capabilities.patrol`, default `observe`): a per-context Thompson-sampling bandit moves dwell
+  time towards the patrol points where Frigate sees people and vehicles. `suggest` adds a daily card, `act`
+  applies a dwell override with a TTL. New `GET /patrol`; the `activity` and `visits` tables hold the evidence.
+- Subject follow-up (`capabilities.followup`, default `off`): zooms in on a small, still subject that Frigate
+  is not tracking, keeps a frame, returns to the preset, and yields to Frigate or a person mid-trip. Optional
+  `followup.grade` model task. New `GET /followup`.
+- Preset-arrival events now go out even when quality checks are off.
 
 ### Commands
 - One `osprey` dispatcher (`osprey/cli.py`) for every command, in the wheel, the

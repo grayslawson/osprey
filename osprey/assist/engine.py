@@ -16,9 +16,12 @@ from typing import Any, Final
 
 from . import metrics as metrics_mod
 from .client import Camera, OspreyError
-from .config import AssistConfig
+from .config import IMPLEMENTED, AssistConfig
 from .decide import Decider, DiagnoseContext, JudgeContext
 from .detect import Baselines, Detector
+from .frigate_events import FrigateEvents
+from .followup import Followup
+from .patrol import SmartPatrol
 from .levers import GUARDS, TARGET, Lever, build_levers, candidates, next_value, ranges
 from .signals import Signals
 from .store import Store
@@ -78,14 +81,17 @@ class _Cam:
     survey: bool = False   # a survey owns the camera: quality checks wait
     arrival_reason: str = "patrol"
     last_preset: str | None = None
+    sentry_hold: float = 0.0   # the patrol's own tracking_hold_sec, read from its config
 
 
 class Engine:
     def __init__(self, cfg: AssistConfig, store: Store, cameras: dict[str, Camera], decider: Decider,
                  *, notifier: Any = None, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep, signals: Signals | None = None) -> None:
+                 sleep: Callable[[float], None] = time.sleep, signals: Signals | None = None,
+                 frigate: FrigateEvents | None = None) -> None:
         self.cfg, self.store, self.decider, self.notifier = cfg, store, decider, notifier
         self.signals = signals
+        self.frigate = frigate
         self.clock, self.sleep = clock, sleep
         self.cams = {cid: _Cam(cid, cam) for cid, cam in cameras.items()}
         self.levers: dict[str, Lever] = build_levers(list(cfg.quality.levers), cfg.quality.limits)
@@ -95,6 +101,11 @@ class Engine:
         self._last_cleanup = 0.0
         self.version = ""
         self.survey = SurveyService(self)
+        self.patrol = SmartPatrol(self)
+        self.followup = Followup(self)
+        if frigate is not None:
+            frigate.listen(self.patrol.on_event)
+            frigate.listen(self.followup.on_event)
         self._arrival_cbs: list[Callable[[dict[str, Any]], None]] = []
         self._changed_cbs: list[Callable[[dict[str, Any]], None]] = []
         self.last_events: dict[str, dict[str, dict[str, Any]]] = {}   # camera -> {"arrival": ev, "changed": ev}
@@ -127,6 +138,7 @@ class Engine:
             with cs.lock:
                 try:
                     cs.camera.release()
+                    self.patrol.release(cs)
                     home = self.store.get(f"home:{cs.id}", {})
                     if home:
                         self._write_isp(cs, {k: v for k, v in home.items()})
@@ -135,11 +147,18 @@ class Engine:
 
     # --------------------------------------------------------------- loop
     def start(self) -> None:
+        if self.frigate is not None:
+            try:
+                self.frigate.start()
+            except Exception as exc:  # noqa: BLE001 - without the feed Assist still works on Osprey's own signals
+                log.warning("Frigate MQTT feed not started (%s)", type(exc).__name__)
         self._thread = threading.Thread(target=self._run, name="assist", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
+        if self.frigate is not None:
+            self.frigate.stop()
         if self._thread is not None:
             self._thread.join(timeout=5)
 
@@ -174,7 +193,7 @@ class Engine:
         contradicts it; otherwise it is reverted. No hold or dwell outlives the process (they expire).
         """
         for row in self.store.decisions(statuses=("applied",), limit=200):
-            if self.clock() - row["ts"] > 86400:
+            if row["capability"] != "patrol" and self.clock() - row["ts"] > 86400:
                 self._finish(row["id"], keep=True, reason="verified late, no contrary evidence")
 
     # ---------------------------------------------------------------- tick
@@ -187,8 +206,8 @@ class Engine:
             here = (state.get("ptz") or {}).get("position")
             if here:  # where the camera is, so a Frigate event can be placed on the survey map later
                 self.survey.db.log_position(cam_id, float(here["pan"]), float(here["tilt"]), float(here["zoom"]))
-            if self.mode() == "off":
-                return
+            sentry = cs.camera.sentry()
+            self._learn_hold(cs, sentry)
             signals = state.get("assist_signals") or {}
             ptz = state.get("ptz") or {}
             now = self.clock()
@@ -199,7 +218,9 @@ class Engine:
                 cs.last_scene, cs.scene_since = scene, now
                 cs.arrival_reason = "scene"
                 cs.arrival_at = now  # a new scene is like arriving again: profile, then check
-            sentry = cs.camera.sentry()
+            self.patrol.tick(cs, state, sentry, scene)
+            self.followup.tick(cs, state, sentry)
+            quality = self.mode() != "off"   # arrival events go out even when quality checks are off
             moves = (sentry.get("state") or {}).get("moves")
             if moves is not None and moves != cs.last_moves:
                 cs.last_moves, cs.arrival_at = int(moves), now
@@ -209,18 +230,20 @@ class Engine:
             if settled_at is not None and idle and now - settled_at >= self.cfg.quality.settle_sec \
                     and now - cs.scene_since >= 0:
                 cs.arrival_at = None
-                self._arrived(cs, state, sentry, scene)
+                self._arrived(cs, state, sentry, scene, quality)
                 return
-            if idle and now - cs.last_check >= self.cfg.quality.periodic_min * 60 \
+            if quality and idle and now - cs.last_check >= self.cfg.quality.periodic_min * 60 \
                     and not (sentry.get("state") or {}).get("enabled"):
                 self.check(cam_id, "periodic")
 
-    def _arrived(self, cs: _Cam, state: dict[str, Any], sentry: dict[str, Any], scene: str) -> None:
+    def _arrived(self, cs: _Cam, state: dict[str, Any], sentry: dict[str, Any], scene: str, quality: bool = True) -> None:
         preset = self._preset_name(state, sentry)
         self._emit(cs.id, "arrival", {"preset": preset, "previous": cs.last_preset, "scene": scene,
                                       "reason": cs.arrival_reason})
         cs.last_preset = preset
         cs.arrival_reason = "patrol"
+        if not quality:
+            return
         if self._gate(cs, state) is None:
             self._apply_profile(cs, preset, scene)
         self.verify_visit(cs.id, preset, scene)
@@ -245,8 +268,7 @@ class Engine:
         self._seq[cam_id] = seq = self._seq.get(cam_id, 0) + 1
         event = {"camera": cam_id, "ts": self.clock(), "seq": seq, **body}
         if kind == "arrival":
-            frigate = getattr(self.cfg.frigate, "camera_map", {}) if self.cfg.frigate else {}
-            event["frigate_camera"] = frigate.get(cam_id)
+            event["frigate_camera"] = self.frigate_camera(cam_id)
         self.last_events.setdefault(cam_id, {})[kind] = event
         for cb in list(self._arrival_cbs if kind == "arrival" else self._changed_cbs):
             try:
@@ -272,7 +294,7 @@ class Engine:
 
     # ---------------------------------------------------------------- gate
     def _gate(self, cs: _Cam, state: dict[str, Any], *, moves: bool = False, write: bool = False,
-              quiet: bool = True) -> str | None:
+              quiet: bool = True, ignore_events: frozenset[str] = frozenset()) -> str | None:
         """Why Assist must stand down right now, or None. Frigate and people always win.
 
         ``moves`` is a call that turns the camera, ``write`` a call that only changes a setting.
@@ -280,8 +302,12 @@ class Engine:
         """
         sig = state.get("assist_signals") or {}
         age = sig.get("auto_active_age_sec")
-        if age is not None and float(age) < self.cfg.guardrails.tracking_hold_sec:
+        hold = self.hold_sec(cs)
+        if age is not None and float(age) < hold:
             return "Frigate is tracking"
+        if self.frigate is not None and (fcam := self.frigate_camera(cs.id)):
+            if why := self.frigate.busy(fcam, hold, ignore_events):
+                return why
         if float(sig.get("manual_hold_remaining_sec") or 0) > 0:
             return "a person is controlling the camera"
         owner = sig.get("lease_owner")
@@ -295,6 +321,20 @@ class Engine:
             if write and self.cfg.guardrails.quiet_isp:
                 return "quiet hours"
         return None
+
+    def frigate_camera(self, cam_id: str) -> str | None:
+        return self.cfg.frigate.camera_map.get(cam_id) if self.cfg.frigate else None
+
+    def hold_sec(self, cs: _Cam) -> float:
+        """How long after Frigate's last move Assist keeps clear: the longer of its own setting and the patrol's."""
+        return max(self.cfg.guardrails.tracking_hold_sec, cs.sentry_hold)
+
+    @staticmethod
+    def _learn_hold(cs: _Cam, sentry: dict[str, Any]) -> None:
+        try:
+            cs.sentry_hold = float((sentry.get("config") or {}).get("tracking_hold_sec") or 0)
+        except (TypeError, ValueError):
+            pass
 
     def _quiet(self) -> bool:
         t = time.localtime(self.clock())
@@ -371,6 +411,8 @@ class Engine:
             raise Refused("not now: a survey is running")
         with cs.lock:
             state = cs.camera.state()
+            sentry = cs.camera.sentry()
+            self._learn_hold(cs, sentry)
             reason = self._gate(cs, state)
             if reason:
                 cs.reason = reason
@@ -378,7 +420,6 @@ class Engine:
                     raise Refused(f"not now: {reason}")
                 return None
             cs.reason = ""
-            sentry = cs.camera.sentry()
             scene = str((state.get("assist_signals") or {}).get("scene") or (state.get("ptz") or {}).get("scene") or "DAY").upper()
             preset = self._preset_name(state, sentry)
             frame = cs.camera.snapshot()
@@ -1007,8 +1048,11 @@ class Engine:
         with cs.lock:
             if not self.enabled:
                 raise Refused("Assist is switched off")
-            self._apply(cs, decision_id, principal)
-            self._learn_feedback(cs, row, "approve", "")
+            if row.get("capability") == "patrol":
+                self.patrol.approve(cs, row)
+            else:
+                self._apply(cs, decision_id, principal)
+                self._learn_feedback(cs, row, "approve", "")
         return self.store.decision(decision_id) or row
 
     def reject(self, decision_id: int, principal: str, reason: str = "", note: str = "") -> dict[str, Any]:
@@ -1016,7 +1060,8 @@ class Engine:
         cs = self.cams[row["camera"]]
         self.store.update_decision(decision_id, status="rejected", resolved_at=self.clock(), body={"reason": reason or "rejected"})
         self.store.add_feedback(decision_id, principal, "reject", reason, note)
-        self._learn_feedback(cs, row, "reject", reason)
+        if row.get("capability") != "patrol":
+            self._learn_feedback(cs, row, "reject", reason)
         out = self.store.decision(decision_id) or row
         self._notify(out, "rejected")
         return out
@@ -1081,11 +1126,14 @@ class Engine:
         return {
             "enabled": self.enabled, "version": self.version, "paused": not self.enabled, "cameras": cams,
             "capabilities": {c: {"mode": self.mode(c)} for c in self.cfg.modes},
-            "implemented": ["quality", "survey", "presets"], "survey": self.survey.status(first) if first else {}, "pending": self.store.count_decisions("pending"),
+            "implemented": list(IMPLEMENTED), "survey": self.survey.status(first) if first else {}, "pending": self.store.count_decisions("pending"),
             "budgets": self.budgets(first) if first else {},
             "models": {"calls_today": self.store.calls_today(), "left": self._model_left()},
             "structural_in_auto": self.cfg.guardrails.structural_in_auto,
             "ha": {"mqtt": bool(self.cfg.notify.mqtt)},
+            "frigate": self.frigate.status() if self.frigate else None,
+            "patrol": self.patrol.status(first) if first else {},
+            "followup": self.followup.status(first) if first else {},
             "reasons": {c.id: c.reason for c in self.cams.values() if c.reason},
             "per_camera": {c: self.survey.status(c) for c in cams} if len(cams) > 1 else {},
         }

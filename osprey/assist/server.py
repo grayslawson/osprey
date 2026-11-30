@@ -124,6 +124,10 @@ class _Handler(BaseHTTPRequestHandler):
                 if not engine.store.pin_exemplar(int(m.group(1)), m.group(2) == "pin", engine.cfg.storage.max_exemplars):
                     raise Refused("no such example, or the camera already has the most pinned examples it may")
                 self._json(200, {"ok": True})
+            elif method == "GET" and path == "/patrol":
+                self._json(200, engine.patrol.status(self._camera(engine, query)))
+            elif method == "GET" and path == "/followup":
+                self._json(200, engine.followup.status(self._camera(engine, query)))
             elif method == "GET" and path == "/decisions":
                 self._list(engine, query)
             elif method == "GET" and (m := _FRAME.fullmatch(path)):

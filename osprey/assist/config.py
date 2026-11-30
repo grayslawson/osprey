@@ -15,11 +15,11 @@ from .providers import ProviderConfig, parse_provider
 from .types import MODES, PROBLEMS
 
 DEFAULT_PATH: Final = "/var/lib/osprey-assist/osprey-assist.json"
-TASKS: Final = ("quality.diagnose", "quality.judge", "quality.glare", "quality.blur", "quality.action", "survey.label", "survey.change")
+TASKS: Final = ("followup.grade", "quality.diagnose", "quality.judge", "quality.glare", "quality.blur", "quality.action", "survey.label", "survey.change")
 SURVEY_TASKS: Final = ("survey.label", "survey.change")
 RETIRED_TASKS: Final = ("survey.interest",)  # accepted and ignored, so an old config still starts
 CAPABILITIES: Final = ("quality", "patrol", "followup", "presets", "survey")
-IMPLEMENTED: Final = ("quality", "survey", "presets")
+IMPLEMENTED: Final = ("quality", "survey", "presets", "patrol", "followup")
 
 
 def _only(raw: Any, allowed: set[str], where: str) -> dict[str, Any]:
@@ -169,6 +169,31 @@ class Privacy:
 
 
 @dataclass(frozen=True)
+class PatrolConfig:
+    labels: dict[str, float] = field(default_factory=lambda: {"person": 1.0, "car": 0.5, "dog": 0.3})
+    min_score: float = 0.5
+    min_dwell_sec: float = 10.0
+    half_life_days: float = 14.0
+    max_change_per_cycle: float = 0.5
+
+
+@dataclass(frozen=True)
+class FollowupConfig:
+    labels: tuple[str, ...] = ("person", "car", "package")
+    min_score: float = 0.7
+    max_box_frac: float = 0.02       # the subject must fill less than this share of the frame
+    max_away_sec: float = 20.0
+    settle_sec: float = 3.0
+    min_event_age_sec: float = 4.0   # Frigate must have had this long to start tracking it first
+    slow_frac_per_sec: float = 0.01  # centroid speed (share of the frame per second) that still counts as slow
+    target_box_frac: float = 0.25
+    zoom: float = 0.3                # first zoom step, a share of the zoom range, for a subject that needs 8x
+    max_zoom: float = 0.6
+    per_hour: int = 4
+    crop: float = 0.6                # a frame sent to a model is cropped to this central share first
+
+
+@dataclass(frozen=True)
 class FrigateIngest:
     """Frigate's MQTT feed: events, and whether its autotracker is tracking. Needs its own broker login."""
 
@@ -190,13 +215,15 @@ class AssistConfig:
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
     tasks: dict[str, TaskConfig] = field(default_factory=lambda: {name: TaskConfig() for name in TASKS})
     quality: Quality = field(default_factory=Quality)
-    modes: dict[str, str] = field(default_factory=lambda: {"quality": "suggest", "patrol": "off",
+    modes: dict[str, str] = field(default_factory=lambda: {"quality": "suggest", "patrol": "observe",
                                                           "followup": "off", "presets": "suggest", "survey": "suggest"})
     guardrails: Guardrails = field(default_factory=Guardrails)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     privacy: Privacy = field(default_factory=Privacy)
     survey: Survey = field(default_factory=Survey)
     frigate: FrigateIngest | None = None
+    patrol: PatrolConfig = field(default_factory=PatrolConfig)
+    followup: FollowupConfig = field(default_factory=FollowupConfig)
 
     @property
     def state_dir(self) -> Path:
@@ -308,6 +335,37 @@ def parse_survey(raw: Any) -> Survey:
         fov, sched, frigate, "schedule" in r)
 
 
+_FOLLOWUP_KEYS = {"mode", "labels", "min_score", "max_box_frac", "max_away_sec", "settle_sec", "min_event_age_sec",
+                  "slow_frac_per_sec", "target_box_frac", "zoom", "max_zoom", "per_hour", "crop"}
+
+
+def parse_followup(raw: Any) -> FollowupConfig:
+    b = _only(raw, _FOLLOWUP_KEYS, "capabilities.followup")
+    w = "capabilities.followup"
+    labels = b.get("labels", list(FollowupConfig.labels))
+    if not isinstance(labels, list) or not labels or not all(isinstance(x, str) and x for x in labels):
+        raise ValueError('"capabilities.followup.labels" must be a list of Frigate labels')
+    return FollowupConfig(tuple(labels), _num(b, "min_score", 0.7, 0, 1, w), _num(b, "max_box_frac", 0.02, 0.0005, 0.5, w),
+                          _num(b, "max_away_sec", 20, 5, 60, w), _num(b, "settle_sec", 3, 0, 20, w),
+                          _num(b, "min_event_age_sec", 4, 0, 120, w), _num(b, "slow_frac_per_sec", 0.01, 0, 1, w),
+                          _num(b, "target_box_frac", 0.25, 0.05, 0.8, w), _num(b, "zoom", 0.3, 0.05, 1, w),
+                          _num(b, "max_zoom", 0.6, 0.05, 1, w), int(_num(b, "per_hour", 4, 1, 60, w)),
+                          _num(b, "crop", 0.6, 0.2, 1, w))
+
+
+def parse_patrol(raw: Any) -> PatrolConfig:
+    b = _only(raw, {"mode", "labels", "min_score", "min_dwell_sec", "half_life_days", "max_change_per_cycle"}, "capabilities.patrol")
+    w = "capabilities.patrol"
+    labels = b.get("labels", PatrolConfig().labels)
+    if not isinstance(labels, dict) or not labels or not all(
+            isinstance(k, str) and k and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 10
+            for k, v in labels.items()):
+        raise ValueError('"capabilities.patrol.labels" maps a Frigate label to a weight above 0, up to 10')
+    return PatrolConfig({k: float(v) for k, v in labels.items()}, _num(b, "min_score", 0.5, 0, 1, w),
+                        _num(b, "min_dwell_sec", 10, 1, 600, w), _num(b, "half_life_days", 14, 0.5, 365, w),
+                        _num(b, "max_change_per_cycle", 0.5, 0, 0.9, w))
+
+
 def parse_frigate(raw: Any, notify: NotifyConfig, cameras: tuple[str, ...]) -> FrigateIngest | None:
     if raw is None:
         return None
@@ -393,10 +451,17 @@ def parse(raw: Any) -> AssistConfig:
     unknown = set(caps) - set(CAPABILITIES)
     if unknown:
         raise ValueError(f'unknown capability: {", ".join(sorted(unknown))}')
-    modes = {"quality": "suggest", "patrol": "off", "followup": "off", "presets": "suggest", "survey": "suggest"}
+    modes = {"quality": "suggest", "patrol": "observe", "followup": "off", "presets": "suggest", "survey": "suggest"}
     for cap, body in caps.items():
         if cap == "quality":
             modes[cap] = _mode(body.get("mode", "suggest") if isinstance(body, dict) else None, "capabilities.quality.mode")
+        elif cap == "followup":
+            b = _only(body, _FOLLOWUP_KEYS, "capabilities.followup")
+            modes[cap] = _mode(b.get("mode", "off"), "capabilities.followup.mode")
+        elif cap == "patrol":
+            b = _only(body, {"mode", "labels", "min_score", "min_dwell_sec", "half_life_days", "max_change_per_cycle"},
+                      "capabilities.patrol")
+            modes[cap] = _mode(b.get("mode", "observe"), "capabilities.patrol.mode")
         else:
             b = _only(body, {"mode"}, f"capabilities.{cap}")
             modes[cap] = _mode(b.get("mode", "off"), f"capabilities.{cap}.mode")
@@ -442,13 +507,15 @@ def parse(raw: Any) -> AssistConfig:
     )
     pv = _only(top.get("privacy"), {"redact_names", "debug_prompts"}, "privacy")
     privacy = Privacy(_flag(pv, "redact_names", False, "privacy"), _flag(pv, "debug_prompts", False, "privacy"))
-    for name in SURVEY_TASKS:
+    for name in (*SURVEY_TASKS, "followup.grade"):
         task = tasks[name]
         if task.mode != "rules" and not task.send_frames:
             raise ValueError(f'task "{name}" needs "send_frames": true: a model cannot judge a picture it is not sent')
     notify = parse_notify(top.get("notify"))
+    patrol = parse_patrol(caps.get("patrol"))
+    followup = parse_followup(caps.get("followup"))
     return AssistConfig(enabled, link, listen, storage, providers, tasks, quality, modes, guardrails,
-                        notify, privacy, parse_survey(top.get("survey")), parse_frigate(top.get("frigate"), notify, link.cameras))
+                        notify, privacy, parse_survey(top.get("survey")), parse_frigate(top.get("frigate"), notify, link.cameras), patrol, followup)
 
 
 def load(path: str | os.PathLike[str] | None = None) -> AssistConfig:

@@ -8,8 +8,8 @@ controller does not depend on it.
 
 It ships in the same image and wheel as Osprey. This release covers picture
 quality. [Survey](survey.md) maps the whole scene and proposes presets and a patrol.
-Smart patrol and follow-up on small subjects come later, and their autonomy settings are
-accepted but do nothing yet. Self-tuning presets work in a first form: see below.
+[Smart patrol](#smart-patrol) shifts dwell time towards the points where Frigate
+sees things. [Follow-up](#subject-follow-up) zooms in on small, still subjects. Self-tuning presets work in a first form: see below.
 
 ## What it does
 
@@ -352,7 +352,8 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `capabilities.survey.mode` | `suggest` | The autonomy level for [Survey](survey.md). |
 | `survey.*` | see [Survey](survey.md#settings) | Grid, budgets, schedule and Frigate. |
 | `capabilities.presets.mode` | `suggest` | The autonomy level for [self-tuning presets](#self-tuning-presets). |
-| `capabilities.patrol`, `followup` | `off` | Accepted, not implemented yet. |
+| `capabilities.patrol.*` | `observe` | See [Smart patrol](#smart-patrol). |
+| `capabilities.followup.*` | `off` | See [Subject follow-up](#subject-follow-up). |
 | `guardrails.*` | see above | `moves_per_hour`, `isp_writes_per_hour`, `trials_per_hour`, `probe_sessions_per_night`, `max_probe_offsets`, `max_offset_frac`, `preset_changes_per_day`, `structural_in_auto`, `tracking_hold_sec`, `pending_expire_hours`, `quiet_hours`, `quiet_isp`. |
 | `providers`, `tasks` | none, rules | See Models. |
 | `notify.*` | MQTT on | `mqtt`, `mqtt_frames`, `ha_discovery`, `ha_discovery_metrics`, `discovery_prefix`, `base_topic`, `device`, `broker`, `allow_auto_from_mqtt`, `ntfy`. |
@@ -373,6 +374,91 @@ for a dim daytime picture) and `touch_focus` are off until you list them under `
 preset focus.
 
 Set `OSPREY_ASSIST_CONFIG` to use a config file somewhere else.
+
+## Frigate events and the gate
+
+Add a `frigate` block and Assist listens to Frigate over MQTT. Give it a login of its own on the
+broker (read access to `frigate/#` is enough); it never reuses the login Frigate or Home Assistant use.
+
+```json
+{"frigate": {"mqtt": {"host": "broker.example", "username": "osprey_assist", "password_file": "/run/secrets/assist-mqtt"},
+             "camera_map": {"default": "driveway_ptz"}}}
+```
+
+`host`, `port` and `tls` default to `notify.broker`; the login does not. Other keys: `mqtt.topic_prefix`
+(`frigate`), `detect_size`, `gate_on_events` (`true`), `event_fresh_sec` (`30`), `active_max_sec` (`600`).
+
+Assist reads `frigate/events` and `frigate/<camera>/ptz_autotracker/active`, and stays still
+(no moves, no setting changes) while:
+
+- Osprey saw a Frigate move less than the **tracking hold** ago. The hold is the longer of
+  `guardrails.tracking_hold_sec` and the patrol's own `tracking_hold_sec`, so Assist and the patrol yield for the
+  same time;
+- Frigate's autotracker is tracking, or stopped less than the hold ago (Frigate returns the camera to its
+  preset on its own timer);
+- a Frigate event on the camera is in progress, was updated in the last `event_fresh_sec`, and is not
+  stationary (a parked car does not count);
+- a person is controlling the camera, another producer holds the lease, or it is a quiet hour.
+
+If the feed is down Assist falls back to Osprey's own signals. `GET /status` shows the feed under `frigate`.
+A missed "off" cannot hold Assist back for longer than `active_max_sec`.
+
+## Smart patrol
+
+Smart patrol learns which patrol points earn their time and lets the busy ones stay a little longer. It
+uses no model and needs the `frigate` block above, because it counts Frigate events.
+
+How it works: each patrol point is an option, and its payoff is weighted Frigate events per minute spent
+there, kept separately for day or night, for each four hour block of the day, and for weekday or weekend, and
+faded with a 14 day half-life. Each cycle it draws a plausible rate for every point (Thompson sampling) and
+splits the cycle's dwell time by those rates. The cycle keeps its configured length, every point is still
+visited every cycle and keeps at least `min_dwell_sec`, and no point moves more than `max_change_per_cycle`
+(50%) from its configured dwell. An event counts for the point the camera was parked at when it began; events
+during travel, while Frigate's autotracker holds the camera (see the tracking hold above), while a person holds
+it or during a hold are counted against no point.
+
+| Level | What happens |
+|---|---|
+| `observe` (default) | The schedule it would use is logged (`GET /patrol`, last 100 cycles). Nothing is sent to the camera. |
+| `suggest` | As `observe`, plus one card a day, "Patrol schedule for the next day". Approving it runs the schedule as in `act` for 24 hours. A day with changes under 10% makes no card. |
+| `act`, `auto` | Each cycle's schedule goes to the patrol as a dwell override that expires after two cycles, so it ends by itself if Assist stops. |
+
+Settings under `capabilities.patrol`: `mode`, `labels` (Frigate label to weight, default person 1.0, car 0.5,
+dog 0.3), `min_score` (0.5), `min_dwell_sec` (10), `half_life_days` (14), `max_change_per_cycle` (0.5).
+Turning Assist off, or the kill switch, clears the override. The configured patrol is never edited.
+
+## Subject follow-up
+
+When Frigate sees a small, still subject (a parked car, a package, a person standing far off), follow-up
+turns the camera to it, zooms in, keeps one frame, and goes back to the preset it left. It is **off by
+default** and needs the `frigate` block, including `detect_size` for the Frigate camera, so it can tell how
+big the box is.
+
+It follows up only when all of these hold; it never takes a subject away from Frigate's autotracker:
+
+- the label is in `labels` (default person, car, package) and the score is at least `min_score` (0.7);
+- the box fills less than `max_box_frac` of the frame (0.02);
+- the subject is stationary in Frigate, or moves slower than `slow_frac_per_sec` (0.01 of the frame per second);
+- Frigate has had `min_event_age_sec` (4) to start tracking it, and Frigate's autotracker is not tracking and
+  stopped more than the tracking hold ago (the gate above, so it also covers a subject Frigate tracked and then
+  lost); no other moving Frigate event is on the camera;
+- the camera is at a saved preset to return to, nothing else holds it, and the budgets allow it: `per_hour`
+  follow-ups (4) and two moves from `guardrails.moves_per_hour` each.
+
+It aims at the box centre (`POST /ptz/center`) and zooms by a share of the zoom range sized for the box
+(`zoom` 0.3 for a subject that needs about 8 times magnification, never more than `max_zoom`), waits
+`settle_sec`, saves the frame under the follow-up retention (`storage.followup_frames_days`, 3), and goes back.
+The whole trip is meant to fit in `max_away_sec` (20). If Frigate or a person takes the camera on the way,
+Assist abandons the trip without returning and leaves the return to Frigate's own `return_preset`.
+
+Optionally the task `followup.grade` asks a vision model (the middle of the frame only, `crop`) whether the
+frame is good enough to identify the subject. A poor grade makes the next trip for that preset and label zoom
+closer and makes the size limit for that label stricter; a good one loosens it. Without a model there is no
+grade. Frames reach a model only with the same two opt-ins as every other task.
+
+`observe` and `suggest` write "would follow up" to the log (`GET /followup`); a trip is over in seconds, so
+`suggest` has nothing to wait for. `act` and `auto` do it. Not yet checked on a real camera: how far the zoom
+step really magnifies on your lens.
 
 ## Preset events
 
