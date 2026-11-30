@@ -72,6 +72,29 @@ if [ ! -e "$CERT" ] && [ -e /data/osprey/cuckoo.pem ]; then
   CERT=/data/osprey/cuckoo.pem
 fi
 
+# Optional Assist: the image-quality helper (docs/assist.md) as a second process.
+# Osprey opens its token door; Assist reads /data/assist/osprey-assist.json, which
+# assist-config.py builds from the options, the Supervisor's MQTT broker and the
+# user's /config/osprey-assist.json.
+if [ "$(get_option assist)" = "true" ]; then
+  export OSPREY_ASSIST_TOKEN_FILE=/data/osprey/assist-token
+  install -d -o osprey -g osprey -m 0700 /data/assist
+  if python3 /opt/osprey/assist-config.py "$OPTIONS" /data/assist /data/osprey; then
+    chown -R osprey:osprey /data/assist
+    (
+      # Assist needs the token Osprey writes on its first start; retry until it exists.
+      while :; do
+        [ -s /data/osprey/assist-token ] && /usr/bin/setpriv --reuid=osprey --regid=osprey --init-groups \
+          env OSPREY_ASSIST_CONFIG=/data/assist/osprey-assist.json \
+          python3 -m assist.cli run
+        sleep 10
+      done
+    ) &
+  else
+    echo "Osprey: Assist is on but its config could not be built; starting without it" >&2
+  fi
+fi
+
 set -- /usr/bin/setpriv --reuid=osprey --regid=osprey --init-groups \
   python3 /opt/osprey/osprey/main.py \
   --cert "$CERT" \

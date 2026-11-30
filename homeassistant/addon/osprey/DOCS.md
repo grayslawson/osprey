@@ -40,6 +40,23 @@ not change.
 | `onvif_username`, `onvif_password` | Optional. ONVIF login. Leave the password empty and a new install generates one. |
 | `rtsp_username`, `rtsp_password` | Optional. RTSP login. Leave the password empty and a new install generates one. |
 | `security` | `auto` (default), `secure` or `legacy`. `auto` makes a new install secure and leaves an existing one as it was. |
+| `assist` | Off by default. Runs [Osprey Assist](https://github.com/grayslawson/osprey/blob/main/docs/assist.md), the image-quality helper, next to the controller. See below. |
+
+## Assist
+
+Turn on `assist` and restart. Assist starts with rules only, asks before every
+change and sends nothing off your network. The console gets an **Assist**,
+**Insights** and **Survey** tab, and, if you have the Mosquitto broker app,
+Home Assistant gets an Osprey Assist device (switch, approve and reject buttons,
+before and after pictures). Assist finds the broker through the Supervisor, so
+there is nothing to enter.
+
+To set models, budgets or anything else, create `osprey-assist.json` in this
+app's config folder (`/addon_configs/<id>_osprey/`, reachable from the File
+editor or Samba apps). Its keys are in
+[docs/assist.md](https://github.com/grayslawson/osprey/blob/main/docs/assist.md);
+they win over the app's defaults, key by key. Assist keeps its data in `/data/assist`.
+If the file is invalid, the log says so and the app starts without Assist.
 
 ## Console access
 
@@ -79,7 +96,7 @@ endpoint.
 ## Data
 
 The certificate the camera trusts, presets and patrols are kept in
-`/data/osprey`.
+`/data/osprey`. Assist's frames and learning, when it is on, are in `/data/assist`.
 
 ## Known limitations
 

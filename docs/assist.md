@@ -59,6 +59,9 @@ accepts them and ignores them, and Osprey refuses them from Assist's token.
    osprey assist run
    ```
 
+In the Home Assistant app, switch on the `assist` option instead of steps 1 to 3;
+see the app's documentation.
+
 With nothing else set, Assist uses rules only, asks before every change, and sends
 nothing off your network. The console gets an **Assist** tab once Osprey can
 reach it.
