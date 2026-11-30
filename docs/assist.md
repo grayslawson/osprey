@@ -311,12 +311,21 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `providers`, `tasks` | none, rules | See Models. |
 | `notify.*` | MQTT on | `mqtt`, `mqtt_frames`, `ha_discovery`, `discovery_prefix`, `base_topic`, `device`, `broker`, `allow_auto_from_mqtt`, `ntfy`. |
 | `storage.*` | see Data | `dir`, `frame_store_px`, `frames_days`, `followup_frames_days`, `samples_days`, `decisions_days`, `max_frames_mb`. |
+| `frigate.*` | none | `camera_map` (Osprey camera to Frigate camera; used in preset events) and Frigate's MQTT login. |
 | `privacy.*` | off | `redact_names`, `debug_prompts` (accepted, not implemented yet: the prompts live in the shared `raptor-vision` library). |
 
 Default levers: `aeTargetPercent`, `brightness`, `contrast`, `sharpness`,
 `denoise`, `hdr`, `zoom_nudge` and `night_view`.
 
 Set `OSPREY_ASSIST_CONFIG` to use a config file somewhere else.
+
+## Preset events
+
+When the camera settles at a preset, Assist announces it: `Engine.on_arrival`, MQTT
+`<base_topic>/<device>/assist/<camera>/preset_arrival`, and `GET /arrival` on Assist's API (last event per camera).
+Fields: `camera`, `frigate_camera`, `preset`, `previous`, `scene`, `reason` (`patrol`, `manual`, `scene`), `ts`
+and `seq`, which rises by one per camera so a poller can spot a missed event. `preset_changed` (`preset`, `reason`,
+`seq`) is sent when a preset's pose is edited.
 
 ## Core hooks
 

@@ -66,6 +66,8 @@ class _Cam:
     last_arrival_check: dict[str, float] = field(default_factory=dict)
     reason: str = ""
     survey: bool = False   # a survey owns the camera: quality checks wait
+    arrival_reason: str = "patrol"
+    last_preset: str | None = None
 
 
 class Engine:
@@ -83,6 +85,10 @@ class Engine:
         self._last_cleanup = 0.0
         self.version = ""
         self.survey = SurveyService(self)
+        self._arrival_cbs: list[Callable[[dict[str, Any]], None]] = []
+        self._changed_cbs: list[Callable[[dict[str, Any]], None]] = []
+        self.last_events: dict[str, dict[str, dict[str, Any]]] = {}   # camera -> {"arrival": ev, "changed": ev}
+        self._seq: dict[str, int] = {}
 
     # ------------------------------------------------------------ settings
     @property
@@ -181,11 +187,13 @@ class Engine:
                 cs.last_scene, cs.scene_since = scene, now
             elif scene != cs.last_scene:
                 cs.last_scene, cs.scene_since = scene, now
+                cs.arrival_reason = "scene"
                 cs.arrival_at = now  # a new scene is like arriving again: profile, then check
             sentry = cs.camera.sentry()
             moves = (sentry.get("state") or {}).get("moves")
             if moves is not None and moves != cs.last_moves:
                 cs.last_moves, cs.arrival_at = int(moves), now
+                cs.arrival_reason = "patrol" if (sentry.get("state") or {}).get("point") else "manual"
             idle = ptz.get("status") == "IDLE"
             settled_at = cs.arrival_at
             if settled_at is not None and idle and now - settled_at >= self.cfg.quality.settle_sec \
@@ -199,6 +207,10 @@ class Engine:
 
     def _arrived(self, cs: _Cam, state: dict[str, Any], sentry: dict[str, Any], scene: str) -> None:
         preset = self._preset_name(state, sentry)
+        self._emit(cs.id, "arrival", {"preset": preset, "previous": cs.last_preset, "scene": scene,
+                                      "reason": cs.arrival_reason})
+        cs.last_preset = preset
+        cs.arrival_reason = "patrol"
         if self._gate(cs, state) is None:
             self._apply_profile(cs, preset, scene)
         self.verify_visit(cs.id, preset, scene)
@@ -206,6 +218,36 @@ class Engine:
         if self.clock() - last >= ARRIVAL_GAP_SEC:
             cs.last_arrival_check[preset] = self.clock()
             self.check(cs.id, "arrival")
+
+    # ------------------------------------------------- arrival / change events
+    def on_arrival(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        """Call ``callback(event)`` each time the camera settles at a preset. Events carry a per-camera ``seq``."""
+        self._arrival_cbs.append(callback)
+
+    def on_preset_changed(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        """Call ``callback(event)`` when a preset's pose or zoom was edited (by Assist or an operator)."""
+        self._changed_cbs.append(callback)
+
+    def emit_preset_changed(self, cam_id: str, preset: str, reason: str) -> None:
+        self._emit(cam_id, "changed", {"preset": preset, "reason": reason})
+
+    def _emit(self, cam_id: str, kind: str, body: dict[str, Any]) -> None:
+        self._seq[cam_id] = seq = self._seq.get(cam_id, 0) + 1
+        event = {"camera": cam_id, "ts": self.clock(), "seq": seq, **body}
+        if kind == "arrival":
+            frigate = getattr(self.cfg.frigate, "camera_map", {}) if self.cfg.frigate else {}
+            event["frigate_camera"] = frigate.get(cam_id)
+        self.last_events.setdefault(cam_id, {})[kind] = event
+        for cb in list(self._arrival_cbs if kind == "arrival" else self._changed_cbs):
+            try:
+                cb(event)
+            except Exception:  # noqa: BLE001 - a subscriber must not stop the engine
+                log.exception("assist: %s subscriber failed", kind)
+        if self.notifier is not None:
+            try:
+                self.notifier.publish_event(cam_id, "preset_arrival" if kind == "arrival" else "preset_changed", event)
+            except Exception:  # noqa: BLE001
+                log.exception("assist: event publish failed")
 
     def _preset_name(self, state: dict[str, Any], sentry: dict[str, Any]) -> str:
         point = (sentry.get("state") or {}).get("point")
