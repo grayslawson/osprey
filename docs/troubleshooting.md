@@ -126,11 +126,24 @@ Work through these in order. Each rules out one layer.
    zone that covers the whole frame, as [sentry](sentry.md) explains.
 7. Frigate has a stale preset list. It reads presets once. After you add
    `home`, restart Frigate or save its ONVIF settings again.
-8. Moves are refused. Look for `PTZ move refused:` in Osprey's log. It is
+8. Frigate tracks the wrong thing, or the camera swings back and forth.
+   `autotracking.track` should list `person` only: Frigate locks onto the first
+   listed label in the zone, so a parked car can hold the camera. Keep
+   `sentry.tracking_hold_sec` at its default of 120 or more, so the patrol does
+   not leave before Frigate's `return_preset` move.
+9. Moves are refused. Look for `PTZ move refused:` in Osprey's log. It is
    rate limited to once every 30 seconds per reason.
 
 To see every ONVIF call and who made it, set `"onvif": {"log_calls": true}` in
 `osprey.json` and restart. Turn it off afterwards, because it is noisy.
+
+## The image is soft at a preset
+
+The G5's autofocus only hill-climbs a few steps from the focus the preset
+stored, and the camera ignores `focusPosition`. Go to the preset, wait for
+autofocus to settle on a sharp image, then save over the preset
+(`PUT /api/v1/cameras/{cam}/presets/{token}`, or the console's update button) to
+store that focus. Check night views separately.
 
 ## Frigate gets 401 or cannot connect after an upgrade
 

@@ -116,7 +116,7 @@ current value, and `points` replaces the whole list.
 | `enabled` | boolean | `false` | Whether the patrol runs. |
 | `interval_sec` | number | `45` | Seconds between moves, at least 1. |
 | `speed` | integer | `1000` | G5 speed, 1 to 10000. |
-| `tracking_hold_sec` | number | `15` | How long the patrol waits after the last autotracking command, at least 1. |
+| `tracking_hold_sec` | number | `120` | How long the patrol waits after the last autotracking command, at least 1. |
 | `points` | array | `[]` | The tour, as `{"name", "dwell_sec"?}` entries. |
 
 Enabling a patrol does not move the camera at once. The first move comes one

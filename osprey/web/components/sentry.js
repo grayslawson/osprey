@@ -11,7 +11,7 @@ import { cam, sentry, snapshot, toast } from "../store.js";
 const POLL_MS = 5000; // the app's poll cadence, the same as actions.js
 const DEFAULT_MAX_SPEED = 1000; // G5 ceiling when the state document omits it
 const DEFAULT_INTERVAL_SEC = 45;
-const DEFAULT_TRACKING_HOLD_SEC = 15;
+const DEFAULT_TRACKING_HOLD_SEC = 120;
 
 const STATE_TONE = {
   disabled: "muted",

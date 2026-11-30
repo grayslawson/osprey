@@ -59,7 +59,7 @@ keep it in your own config file instead (see
     "enabled": true,
     "interval_sec": 45,
     "speed": 1000,
-    "tracking_hold_sec": 15,
+    "tracking_hold_sec": 120,
     "cameras": {
       "AABBCCDDEEFF": {
         "points": [
@@ -78,7 +78,7 @@ keep it in your own config file instead (see
 | `enabled` | `false` | Master switch, inherited by each camera. |
 | `interval_sec` | `45` | Seconds between moves. At least 1. |
 | `speed` | `1000` | Patrol speed on the G5 scale, 1 to 10000. Values above 1000 are unmeasured on hardware. |
-| `tracking_hold_sec` | `15` | Seconds after the last autotracking command before the patrol moves again. At least 1. |
+| `tracking_hold_sec` | `120` | Seconds after the last autotracking command before the patrol moves again. At least 1. See [Tracking and focus](#tracking-and-focus-lessons-from-a-real-install). |
 | `cameras` | `{}` | Per-camera settings, keyed by camera MAC. |
 
 A camera entry must list `points` and may override `enabled`,
@@ -162,6 +162,30 @@ Frigate's `return_preset` sends the camera to a preset when it loses the
 object. On a patrolling camera that preset replaces the current patrol
 position, and the patrol then moves on to its next point. `tracking_hold_sec`
 keeps the two from fighting right after tracking ends.
+
+## Tracking and focus: lessons from a real install
+
+These come from tuning a G5 PTZ that patrols while Frigate autotracks.
+
+- **Autotrack `person` only.** Frigate locks onto the first tracked label that
+  enters the zone and has no label priority. With `car` in
+  `autotracking.track`, every patrol move makes a parked car look like a new
+  object, so Frigate chases it for a minute or more and a person cannot take
+  over. Cars and animals are still detected and recorded; they just do not move
+  the camera.
+- **Keep `tracking_hold_sec` well above Frigate's own tail.** Frigate treats a
+  still target as tracked long after its last move and returns the camera to
+  `return_preset` about 10 seconds after tracking ends. With a short hold the
+  patrol leaves first and Frigate then pulls the camera back. The default is
+  120 seconds. Lower it only if the camera should resume patrolling quickly
+  after a target.
+- **Set each preset's focus by saving it.** The G5's autofocus only
+  hill-climbs a few steps from the focus the preset stored, and the camera
+  ignores `focusPosition` in ISP settings. A preset saved with a soft focus
+  therefore stays soft. Move to the preset, wait for autofocus to settle on a
+  sharp image, then save over it with `PUT /api/v1/cameras/{cam}/presets/{token}`
+  (the console's update-preset button). That stores the current focus. Check
+  the night view separately, because infrared shifts focus.
 
 ## Operator console
 
