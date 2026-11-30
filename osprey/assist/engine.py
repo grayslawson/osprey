@@ -39,6 +39,13 @@ PARK_TOLERANCE: Final = 0.012    # normalised distance that still counts as "at 
 # A guard metric must also move by at least this much before it counts as worse: small numbers jitter.
 GUARD_FLOOR: Final = {"noise": 0.5, "luma": 8.0, "clip_hi": 0.02, "clip_lo": 0.02, "sharp": 10.0}
 STATUSES_OPEN: Final = ("pending", "applied")
+AF_SETTLE_SEC: Final = 6.0       # the camera's autofocus hill-climbs from the preset's stored focus: give it time before measuring
+AIM_SHARP_KEEP: Final = 0.9      # a re-aimed preset must stay at least this sharp, measured before and after
+AIM_MIN_SAMPLES: Final = 20      # lasting glare: at least this many samples in 14 days, spread over 3 days or more
+AIM_GLARE: Final = 0.02
+AIM_SHARE: Final = 0.6
+AIM_WARNING: Final = ("Frigate zones and masks drawn for this view will sit a little off after the re-aim. Frigate caches "
+                      "presets: restart it or re-save its ONVIF settings to see the new one. Undo puts the preset back.")
 FRIGATE_WARNING: Final = ("Frigate zones and masks drawn for the day view will sit a little off at night. "
                           "Frigate caches presets: restart it or re-save its ONVIF settings to see the new one.")
 
@@ -52,7 +59,7 @@ def _plan_moves(steps: list[dict[str, Any]]) -> bool:
 
     Quiet hours stop moves. They stop setting changes too, but only when ``guardrails.quiet_isp`` is set.
     """
-    return any(step.get("lever") in ("night_view", "zoom_nudge") for step in steps)
+    return any(step.get("lever") in ("night_view", "zoom_nudge", "preset_aim") for step in steps)
 
 
 @dataclass
@@ -465,6 +472,8 @@ class Engine:
         blocked = set(self.store.blocked_levers(cs.id, preset, scene, problem))
         if preset.casefold() in night_presets or preset == "(free)":
             blocked.add("night_view")  # a night view of a night view, or a view with no patrol point
+        if problem == "glare" and not self._aim_wanted(cs, preset, scene):
+            blocked.add("preset_aim")
         steps = candidates(problem, scene, self.levers, frozenset(blocked))
         shadow = self._shadow(cs)
         usable: list[Action] = []
@@ -479,6 +488,15 @@ class Engine:
             return float(-(st["good"] + 1) / (st["good"] + st["bad"] + 2))
 
         return tuple(sorted(usable, key=rank)) if len(usable) > 1 else tuple(usable)
+
+    def _aim_wanted(self, cs: _Cam, preset: str, scene: str) -> bool:
+        """Self-tuning presets: only a glare that has been there for days, in a view that is a real preset, earns a re-aim."""
+        if preset == "(free)" or self.mode("presets") == "off":
+            return False
+        rows = self.store.samples_since(cs.id, preset, scene, self.clock() - 14 * 86400)
+        if len(rows) < AIM_MIN_SAMPLES or rows[-1][0] - rows[0][0] < 3 * 86400:
+            return False
+        return sum(1 for _, m in rows if float(m.get("glare", 0.0)) >= AIM_GLARE) / len(rows) >= AIM_SHARE
 
     def _context(self, cs: _Cam, preset: str, scene: str, metrics: Metrics, z: dict[str, float],
                  findings: list[Finding], night_presets: set[str]) -> DiagnoseContext:
@@ -496,6 +514,8 @@ class Engine:
     # ------------------------------------------------------------- propose
     def _propose(self, cs: _Cam, state: dict[str, Any], diag: Diagnosis, preset: str, scene: str, trigger: str,
                  metrics: Metrics, frame: bytes, mode: str) -> int | None:
+        if diag.actions and diag.actions[0].lever == "preset_aim":
+            mode = self.mode("presets")  # a re-aim answers to its own autonomy level
         if not diag.actions or diag.ask_human and mode != "observe":
             return self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "observed",
                                 reason="no safe action was found" if not diag.actions else "the model asked for a person")
@@ -551,15 +571,17 @@ class Engine:
         before_name = self.store.save_frame(self._fit(frame)) if frame else None
         after_name = self.store.save_frame(self._fit(after[0])) if after else None
         plan = plan or self._plan(cs, diag, preset, scene)
+        aim = any(s.get("lever") == "preset_aim" for s in plan["steps"])
         body: dict[str, Any] = {
             "summary": self._summary(diag, preset, scene), "change": plan["change"], "expect": plan["expect"],
-            "warning": FRIGATE_WARNING if structural else None, "plan": plan, "reason": reason,
+            "warning": (AIM_WARNING if aim else FRIGATE_WARNING) if structural else None, "plan": plan, "reason": reason,
             "metrics": metrics.as_dict(), "glare_map": list(metrics.glare_map) or None,
             "model_json": {"problem": diag.problem, "confidence": diag.confidence, "source": diag.source,
                            "evidence": diag.evidence, "disagree": diag.disagree},
             "outcome": None, "after_metrics": after[1].as_dict() if after else None,
         }
-        row = {"camera": cs.id, "preset": preset, "scene": scene, "trigger": trigger, "problem": diag.problem,
+        row = {"camera": cs.id, "capability": "presets" if aim else "quality", "preset": preset, "scene": scene,
+               "trigger": trigger, "problem": diag.problem,
                "confidence": diag.confidence, "source": diag.source, "status": status, "structural": structural,
                "expires_at": self._expiry() if status == "pending" else None, "before_frame": before_name,
                "after_frame": after_name}
@@ -587,6 +609,10 @@ class Engine:
             elif act.lever == "night_view":
                 steps.append({"lever": "night_view", "name": f"{preset}Night", "point": preset})
                 words.append(f"a new night view, {preset}Night")
+            elif act.lever == "preset_aim":
+                steps.append({"lever": "preset_aim", "point": preset})
+                words.append("a small re-aim of the preset (3% of the range at most) to take the lasting glare out of frame; "
+                             "sharpness is measured before and after")
             else:
                 steps.append({"lever": act.lever, "change": act.change})
                 words.append(act.lever)
@@ -624,14 +650,21 @@ class Engine:
         self.store.spend(cs.id, "trial")
         after: tuple[bytes, Metrics] | None = None
         try:
-            if steps[0]["lever"] == "night_view":
-                found = self._search_night_view(cs, preset, metrics)
+            if steps[0]["lever"] in ("night_view", "preset_aim"):
+                aim = steps[0]["lever"] == "preset_aim"
+                found = self._search_night_view(cs, preset, metrics, aim=aim)
                 if found is None:
-                    return self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "observed",
-                                        structural=True, reason="no nearby view cut the glare enough")
+                    return self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "observed", structural=True,
+                                        reason="no nearby aim cut the glare without softening the picture" if aim
+                                        else "no nearby view cut the glare enough")
                 offset, after = found
-                plan = {**plan, "steps": [{**steps[0], "pan": offset[0], "tilt": offset[1]}],
-                        "change": f"New night view {preset}Night: pan {offset[0] * 100:+.1f}%, tilt {offset[1] * 100:+.1f}%"}
+                if aim:
+                    plan = {**plan, "steps": [{**steps[0], "pan": offset[0], "tilt": offset[1], "sharp_before": metrics.sharp,
+                                               "sharp_after": after[1].sharp}],
+                            "change": f"Re-aim {preset}: pan {offset[0] * 100:+.1f}%, tilt {offset[1] * 100:+.1f}%"}
+                else:
+                    plan = {**plan, "steps": [{**steps[0], "pan": offset[0], "tilt": offset[1]}],
+                            "change": f"New night view {preset}Night: pan {offset[0] * 100:+.1f}%, tilt {offset[1] * 100:+.1f}%"}
             else:
                 after = self._try_steps(cs, steps)
         finally:
@@ -674,8 +707,12 @@ class Engine:
         self.sleep(self.cfg.quality.settle_sec)
 
     # --------------------------------------------------- night view search
-    def _search_night_view(self, cs: _Cam, preset: str, before: Metrics) -> tuple[tuple[float, float], tuple[bytes, Metrics]] | None:
+    def _search_night_view(self, cs: _Cam, preset: str, before: Metrics, *, aim: bool = False,
+                           ) -> tuple[tuple[float, float], tuple[bytes, Metrics]] | None:
         """Probe small offsets around a preset and keep the smallest that cuts glare by half.
+
+        For a re-aim (``aim``) the offset is at most 3%, the camera gets time to refocus before it is measured, and the
+        picture must stay at least 90% as sharp as it was at the preset.
 
         shortcut: the 85% overlap rule is enforced by capping the offset, not by measuring the
         shift between frames; revisit with phase correlation if a model ever needs it.
@@ -687,7 +724,7 @@ class Engine:
             raise Refused(f"{preset} is not a saved preset")
         self.store.spend(cs.id, "probe")
         g = self.cfg.guardrails
-        steps = [0.01, 0.02, 0.03, 0.04]
+        steps = [0.015, 0.03] if aim else [0.01, 0.02, 0.03, 0.04]
         offsets: list[tuple[float, float]] = []
         for size in steps:
             if size <= g.max_offset_frac + 1e-9:
@@ -702,9 +739,11 @@ class Engine:
                     raise Refused(reason)  # Frigate or a person arrived: leave the camera where they put it
                 cs.camera.hold(HOLD_SEC, "assist-night-probe")
                 self._go(cs, token, offset)
+                if aim:
+                    self.sleep(AF_SETTLE_SEC)
                 frame = cs.camera.snapshot()
                 m = metrics_mod.compute(frame)
-                if m.glare <= before.glare * 0.5 and m.sharp >= before.sharp * 0.7:
+                if m.glare <= before.glare * 0.5 and m.sharp >= before.sharp * (AIM_SHARP_KEEP if aim else 0.7):
                     self._go(cs, token, (0.0, 0.0))
                     return offset, (frame, m)
             self._go(cs, token, (0.0, 0.0))
@@ -743,6 +782,8 @@ class Engine:
             self._hold(cs, "assist-apply")
             if steps and steps[0]["lever"] == "night_view":
                 applied = self._apply_night_view(cs, row, steps[0])
+            elif steps and steps[0]["lever"] == "preset_aim":
+                applied = self._apply_aim(cs, row, steps[0])
             else:
                 applied = self._apply_isp(cs, steps, prior)
             self.sleep(self.cfg.quality.isp_settle_sec)
@@ -796,6 +837,44 @@ class Engine:
         cs.camera.set_night_view(str(step["point"]), name)
         cs.camera.goto(token)
         return {"night_view": name, "point": step["point"], "token": saved.get("token")}
+
+    def _apply_aim(self, cs: _Cam, row: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
+        """Move to the new aim, store it in the preset, and check the picture is still sharp. Otherwise put the preset back.
+
+        The camera refocuses from a preset's stored focus, and saving a preset stores the focus it has found, so this is
+        the one write that can cost a hand-tuned focus: the sharpness measured at the old aim and at the new one decides.
+        """
+        if not self._budget(cs, "preset"):
+            raise Refused("preset change budget used up for today")
+        token = self._token_for(cs, row["preset"])
+        if token is None:
+            raise Refused(f"{row['preset']} is no longer a saved preset")
+        old = next((p.get("position") for p in cs.camera.presets() if int(p["token"]) == token), None)
+        if not old:
+            raise Refused("cannot read the preset's position, so it cannot be put back")
+        self._go(cs, token, (0.0, 0.0))
+        self.sleep(AF_SETTLE_SEC)
+        sharp_before = metrics_mod.compute(cs.camera.snapshot()).sharp
+        self._go(cs, token, (float(step["pan"]), float(step["tilt"])))
+        self.sleep(AF_SETTLE_SEC)
+        self.store.spend(cs.id, "preset")
+        cs.camera.update_preset(token)
+        cs.camera.goto(token)
+        self.sleep(self.cfg.quality.settle_sec + AF_SETTLE_SEC)
+        sharp_after = metrics_mod.compute(cs.camera.snapshot()).sharp
+        applied = {"aim": {"token": token, "old": old, "sharp_before": sharp_before, "sharp_after": sharp_after}}
+        if sharp_after < sharp_before * AIM_SHARP_KEEP:
+            self._restore_aim(cs, applied["aim"])
+            self.store.update_decision(row["id"], status="failed", resolved_at=self.clock(), body={
+                "reason": f"the picture got softer ({sharp_before:.0f} to {sharp_after:.0f}), so the preset was put back"})
+            raise Refused("the picture got softer after the re-aim, so the preset was put back")
+        return applied
+
+    def _restore_aim(self, cs: _Cam, aim: dict[str, Any]) -> None:
+        old = aim["old"]
+        cs.camera.move_absolute(pan=old.get("pan"), tilt=old.get("tilt"), zoom=old.get("zoom"))
+        self.sleep(self.cfg.quality.settle_sec + 1 + AF_SETTLE_SEC)
+        cs.camera.update_preset(int(aim["token"]))
 
     # -------------------------------------------------------------- verify
     @staticmethod
@@ -902,6 +981,11 @@ class Engine:
                 for k in applied["isp"]:
                     profile.pop(k, None)
                 self.store.set_profile(cs.id, row["preset"], row["scene"], profile)
+            if applied.get("aim"):
+                try:
+                    self._restore_aim(cs, applied["aim"])
+                except OspreyError as exc:
+                    raise Refused(f"cannot put the preset back: {exc.code}") from None
             if applied.get("night_view"):
                 try:
                     cs.camera.set_night_view(str(applied["point"]), None)
@@ -996,7 +1080,7 @@ class Engine:
         return {
             "enabled": self.enabled, "version": self.version, "paused": not self.enabled, "cameras": cams,
             "capabilities": {c: {"mode": self.mode(c)} for c in self.cfg.modes},
-            "implemented": ["quality", "survey"], "survey": self.survey.status(first) if first else {}, "pending": self.store.count_decisions("pending"),
+            "implemented": ["quality", "survey", "presets"], "survey": self.survey.status(first) if first else {}, "pending": self.store.count_decisions("pending"),
             "budgets": self.budgets(first) if first else {},
             "models": {"calls_today": self.store.calls_today(), "left": self._model_left()},
             "structural_in_auto": self.cfg.guardrails.structural_in_auto,

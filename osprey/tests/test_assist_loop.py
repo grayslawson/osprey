@@ -23,6 +23,8 @@ def make_cfg(tmp: Path, **over: Any) -> acfg.AssistConfig:
     for key, value in over.items():
         if key == "quality":
             raw["capabilities"]["quality"].update(value)
+        elif key == "capabilities":
+            raw["capabilities"].update(value)
         else:
             raw[key] = value
     return acfg.parse(raw)
@@ -32,7 +34,7 @@ class Rig:
     def __init__(self, tmp: Path, *, mode: str = "suggest", world: dict[str, Any] | None = None, **over: Any) -> None:
         self.clock = Clock()
         self.world = World(tmp, self.clock, **(world or {}))
-        self.cfg = make_cfg(tmp, quality={"mode": mode}, **over)
+        self.cfg = make_cfg(tmp, **{**over, "quality": {"mode": mode, **over.get("quality", {})}})
         self.store = Store(self.cfg.state_dir, clock=self.clock)
         self.engine = Engine(self.cfg, self.store, {"default": self.world.client}, Decider(self.cfg.tasks, {}, self.store.log_call),
                              clock=self.clock, sleep=self.clock.sleep)
@@ -436,3 +438,84 @@ def test_the_preset_is_where_the_camera_points_not_the_patrols_last_stop(rig: Ri
     state["ptz"]["position"] = {"pan": -0.5, "tilt": -0.5, "zoom": 0.0}  # type: ignore[index]
     assert rig.engine._preset_name(state, patrol_at_yard) == "(free)"
     assert rig.engine._preset_name({"ptz": {"position": pos}}, patrol_at_yard) == "Yard"  # no preset list to compare with
+
+
+def lasting_glare(rig: Rig, preset: str = "Gate", scene: str = "DAY") -> None:
+    """A week of samples that all show the glare, as a view that has had it for days would."""
+    for _ in range(30):
+        rig.store.add_sample("default", preset, scene, "periodic", {"glare": 0.09, "sharp": 40.0})
+        rig.clock.now += 4 * 3600
+
+
+def aim_rig(tmp: Path, mode: str = "suggest", **over: Any) -> Rig:
+    rig = Rig(tmp, mode="suggest", world={"night": False}, quality={"levers": ["preset_aim"]},
+              capabilities={"presets": {"mode": mode}}, **over)
+    goto(rig, "Gate")
+    rig.warm()
+    lasting_glare(rig)
+    return rig
+
+
+def aim_suggestion(rig: Rig) -> int | None:
+    for _ in range(3):
+        found = rig.engine.check("default", "arrival")
+        rig.clock.now += 700
+        if found:
+            return found
+    return None
+
+
+def test_a_lasting_day_glare_suggests_a_small_reaim_and_leaves_the_preset_alone_until_approved(tmp_path: Path) -> None:
+    rig = aim_rig(tmp_path)
+    try:
+        before = rig.cam.presets[2].position
+        found = aim_suggestion(rig)
+        row = rig.store.decision(found) if found else None
+        assert row is not None and row["status"] == "pending" and row["capability"] == "presets" and row["structural"]
+        step = row["plan"]["steps"][0]
+        assert step["lever"] == "preset_aim" and abs(step["pan"]) <= 0.03 and abs(step["tilt"]) <= 0.03
+        assert step["sharp_after"] >= 0.9 * step["sharp_before"] and "Frigate zones" in row["warning"]
+        assert rig.cam.presets[2].position == before  # a suggestion changes nothing
+        out = rig.engine.approve(found, "console")  # type: ignore[arg-type]
+        assert out["status"] in ("applied", "kept") and rig.cam.presets[2].position != before
+        assert rig.world.preset_names().count("Gate") == 1  # the same slot was saved over, no twin
+        undone = rig.engine.undo(found, "console")  # type: ignore[arg-type]
+        assert undone["status"] == "undone"
+        assert abs(rig.cam.presets[2].position.pan - before.pan) < 5 and abs(rig.cam.presets[2].position.tilt - before.tilt) < 5
+    finally:
+        rig.close()
+
+
+def test_no_reaim_without_lasting_glare_or_with_self_tuning_off(tmp_path: Path) -> None:
+    rig = aim_rig(tmp_path, mode="off")
+    try:
+        found = aim_suggestion(rig)  # the glare is seen, but with self-tuning off nothing can be done about it
+        assert found is not None and rig.store.decision(found)["status"] == "observed"  # type: ignore[index]
+        rig.store._run("DELETE FROM decisions")
+        rig.engine.set_mode("presets", "suggest")
+        rig.store._run("DELETE FROM samples")  # a view with no history has no lasting glare
+        found = aim_suggestion(rig)
+        assert found is not None and rig.store.decision(found)["status"] == "observed"  # type: ignore[index]
+        rig.store._run("DELETE FROM decisions")
+        lasting_glare(rig)
+        found = aim_suggestion(rig)
+        assert found is not None and rig.store.decision(found)["status"] == "pending"  # type: ignore[index]
+    finally:
+        rig.close()
+
+
+def test_a_reaim_that_softens_the_picture_is_put_back(tmp_path: Path) -> None:
+    rig = aim_rig(tmp_path)
+    try:
+        found = aim_suggestion(rig)
+        assert found is not None
+        before = rig.cam.presets[2].position
+        row = rig.store.decision(found)
+        rig.world.soften = lambda: rig.cam.presets[2].position != before  # soft once the preset has been saved over
+        with pytest.raises(Refused):
+            rig.engine.approve(found, "console")
+        assert rig.store.decision(found)["status"] == "failed"  # type: ignore[index]
+        assert abs(rig.cam.presets[2].position.pan - before.pan) < 5
+        assert row is not None
+    finally:
+        rig.close()

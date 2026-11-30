@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,7 @@ class World:
         self.glare = glare               # blob centre x, y and radius in the preset's own view
         self.exposure = exposure
         self.defocus = False
+        self.soften: Callable[[], bool] | None = None   # a test hook: the picture is soft whenever this says so
         self.perverse = False            # a world where lowering aeTargetPercent brightens the picture
         self.isp: dict[str, float] = {"aeTargetPercent": 50}
         self.isp_log: list[dict[str, Any]] = []
@@ -117,6 +119,9 @@ class World:
         return False
 
     def _set_preset(self, name: str, index: int | None) -> int | None:
+        if index is not None and index in self.camera.presets:  # saving over a preset keeps its slot, as the camera does
+            self.camera.presets[index] = Preset(index, name, self.camera.motion.position)
+            return index
         return self.add_preset(name, self.camera.motion.position)
 
     def _isp(self, settings: dict[str, Any]) -> bool:
@@ -144,7 +149,7 @@ class World:
         ae = float(self.isp.get("aeTargetPercent", 50))
         gain = self.exposure * ((100 - ae) / 50 if self.perverse else ae / 50)
         img = scenes.expose(img, gain)
-        if self.defocus:
+        if self.defocus or (self.soften is not None and self.soften()):
             img = scenes.blur(img, 3.0)
         return scenes.jpeg(img)
 

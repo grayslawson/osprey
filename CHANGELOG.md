@@ -24,6 +24,7 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 - New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
   configurable Frigate MQTT login (read by the Frigate ingest that follows).
 - Lever ladders have rungs for `gain`, `shutter` and `icrSensitivity` under conservative limits.
+- Self-tuning presets (default `suggest`): a view with lasting glare gets a suggested re-aim of at most 3% as the last glare rung. Sharpness is measured before and after, and a softer preset is put back. Undo restores the position.
 - Oscillation guard: more than 3 automatic setting changes to a view in an hour freeze it to
   suggest, with a notice, until the scene changes.
 

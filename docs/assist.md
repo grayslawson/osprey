@@ -8,8 +8,8 @@ controller does not depend on it.
 
 It ships in the same image and wheel as Osprey. This release covers picture
 quality. [Survey](survey.md) maps the whole scene and proposes presets and a patrol.
-Smart patrol, follow-up on small subjects and self-tuning presets come later, and
-their autonomy settings are accepted but do nothing yet.
+Smart patrol and follow-up on small subjects come later, and their autonomy settings are
+accepted but do nothing yet. Self-tuning presets work in a first form: see below.
 
 ## What it does
 
@@ -88,6 +88,23 @@ rests it for seven days.
 A new night view that is reverted is removed from the patrol, and the saved
 preset is left in place, because the Assist token cannot delete presets. Delete it
 from the Presets tab if you do not want it.
+
+## Self-tuning presets
+
+`capabilities.presets.mode` (default `suggest`) lets Assist re-aim a preset. It is the last rung of the
+glare ladder, and it only appears for a view that has had glare for days (at least 20 samples over 3 days or
+more in the last 14, 60% of them glaring). Assist then probes up to eight aims within 3% of the pan and tilt
+range, keeps the smallest one that cuts the glare by half, and files a suggestion with before and after
+pictures. Nothing changes on the camera until you approve it (or until `auto`, which also allows structural
+changes).
+
+The camera refocuses from the focus a preset stored, and saving a preset stores the focus the camera has
+found, so a re-aim could cost a hand-tuned focus. Assist therefore measures sharpness at the old aim, at each
+probe (after giving the camera time to refocus) and again after saving; a probe that is less than 90% as
+sharp is not offered, and a saved preset that turns out less than 90% as sharp is put back to where it was
+and the suggestion fails. Undo also puts the position back. Frigate zones drawn for the old aim will sit a
+little off, which the suggestion says. Activity-based re-aiming (centring where people actually are) waits
+for Frigate event ingest.
 
 ## What it will not do
 
@@ -318,7 +335,8 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `capabilities.quality.min_gain`, `max_regress` | `0.10`, `0.10` | Better by this much to keep, worse by this much to revert. |
 | `capabilities.survey.mode` | `suggest` | The autonomy level for [Survey](survey.md). |
 | `survey.*` | see [Survey](survey.md#settings) | Grid, budgets, schedule and Frigate. |
-| `capabilities.patrol`, `followup`, `presets` | `off` | Accepted, not implemented yet. |
+| `capabilities.presets.mode` | `suggest` | The autonomy level for [self-tuning presets](#self-tuning-presets). |
+| `capabilities.patrol`, `followup` | `off` | Accepted, not implemented yet. |
 | `guardrails.*` | see above | `moves_per_hour`, `isp_writes_per_hour`, `trials_per_hour`, `probe_sessions_per_night`, `max_probe_offsets`, `max_offset_frac`, `preset_changes_per_day`, `structural_in_auto`, `tracking_hold_sec`, `pending_expire_hours`, `quiet_hours`, `quiet_isp`. |
 | `providers`, `tasks` | none, rules | See Models. |
 | `notify.*` | MQTT on | `mqtt`, `mqtt_frames`, `ha_discovery`, `discovery_prefix`, `base_topic`, `device`, `broker`, `allow_auto_from_mqtt`, `ntfy`. |
@@ -327,7 +345,7 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `privacy.*` | off | `redact_names`, and `debug_prompts`: write every prompt and model reply, without pictures, to `prompts.jsonl` in the state directory (5 MB, then one rolled copy). It covers Survey's labeller too. Off by default; the file holds preset names and scene text, so turn it on to debug and off again. |
 
 Default levers: `aeTargetPercent`, `brightness`, `contrast`, `sharpness`,
-`denoise`, `hdr`, `zoom_nudge`, `night_view`, `gain` and `shutter`.
+`denoise`, `hdr`, `zoom_nudge`, `night_view`, `gain`, `shutter` and `preset_aim` (the re-aim of a preset; it also needs `capabilities.presets.mode` above `off`).
 
 `gain` and `shutter` are the last rungs of their ladders (dark night picture, too bright
 picture, soft picture, noise), and their default limits are narrow: gain 0 to 30 in steps of
