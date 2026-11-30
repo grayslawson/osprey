@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -20,29 +18,10 @@ script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(script)
 
 
-def _supervisor(reply: dict[str, Any], seen: list[str]) -> HTTPServer:
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            seen.append(f"{self.path} {self.headers.get('Authorization')}")
-            body = json.dumps(reply).encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args: object) -> None:
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
 @pytest.fixture(autouse=True)
 def _no_user_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(script, "USER_FILE", tmp_path / "none.json")
-    monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
-
+    
 
 def _run(tmp_path: Path, options: dict[str, Any] | None = None) -> dict[str, Any]:
     opts = tmp_path / "options.json"
@@ -60,20 +39,16 @@ def test_defaults_point_at_this_apps_osprey_and_pass_assists_own_validation(tmp_
     assert cfg.enabled and cfg.osprey.url == "http://127.0.0.1:8123" and cfg.state_dir == tmp_path / "assist" / "data"
 
 
-def test_the_supervisors_broker_is_used_with_its_password_in_a_private_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[str] = []
-    server = _supervisor({"result": "ok", "data": {"host": "core-mosquitto", "port": 1884, "username": "addon", "password": "s3cret", "ssl": False}}, seen)
-    monkeypatch.setattr(script, "SUPERVISOR", f"http://127.0.0.1:{server.server_address[1]}")
-    monkeypatch.setenv("SUPERVISOR_TOKEN", "tok")
+def test_the_offered_broker_is_used_and_the_password_stays_in_its_file(tmp_path: Path) -> None:
+    state = tmp_path / "assist"
+    state.mkdir()
+    (state / "mqtt.json").write_text(json.dumps({"host": "core-mosquitto", "port": 1884, "username": "addon", "ssl": False}))
+    (state / "mqtt-password").write_text("s3cret")
     config = _run(tmp_path)
-    assert seen == ["/services/mqtt Bearer tok"]
     broker = config["notify"]["broker"]
     assert broker["host"] == "core-mosquitto" and broker["port"] == 1884 and broker["username"] == "addon"
-    assert "s3cret" not in json.dumps(config)
-    secret = Path(broker["password_file"])
-    assert secret.read_text() == "s3cret" and secret.stat().st_mode & 0o777 == 0o600
+    assert broker["password_file"] == str(state / "mqtt-password") and "s3cret" not in json.dumps(config)
     assert acfg.parse(config).notify.broker.host == "core-mosquitto"
-    server.shutdown()
 
 
 def test_the_users_file_wins_key_by_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

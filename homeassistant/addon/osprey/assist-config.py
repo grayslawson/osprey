@@ -2,7 +2,7 @@
 
 Run by run.sh as root before Assist starts, only when the ``assist`` option is on.
 Layers, lowest first: the app's own defaults, the MQTT broker the Supervisor
-offers (``services: mqtt:want``), then the user's ``/config/osprey-assist.json``
+offers (``services: mqtt:want``, fetched by run.sh), then the user's ``/config/osprey-assist.json``
 (the app's config folder), which wins key by key. Prints nothing secret.
 
 Usage: assist-config.py OPTIONS_JSON STATE_DIR OSPREY_STATE_DIR
@@ -13,12 +13,10 @@ from __future__ import annotations
 import json
 import os
 import sys
-import urllib.request
 from pathlib import Path
 from typing import Any
 
 USER_FILE = Path(os.environ.get("OSPREY_ASSIST_USER_CONFIG", "/config/osprey-assist.json"))
-SUPERVISOR = os.environ.get("OSPREY_SUPERVISOR_URL", "http://supervisor")
 
 
 def merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
@@ -28,14 +26,10 @@ def merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def supervisor_mqtt() -> dict[str, Any] | None:
-    token = os.environ.get("SUPERVISOR_TOKEN", "")
-    if not token:
-        return None
-    request = urllib.request.Request(f"{SUPERVISOR}/services/mqtt", headers={"Authorization": f"Bearer {token}"})
+def broker_offer(state: Path) -> dict[str, Any] | None:
+    """The broker run.sh fetched from the Supervisor (host, port, username, ssl; never the password)."""
     try:
-        with urllib.request.urlopen(request, timeout=5) as reply:  # noqa: S310 - the Supervisor's fixed address
-            data = json.load(reply).get("data")
+        data = json.loads((state / "mqtt.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None  # no broker offered: MQTT stays off, the console and the approvals there still work
     return data if isinstance(data, dict) and data.get("host") else None
@@ -48,14 +42,12 @@ def build(options: dict[str, Any], state: Path, osprey_state: Path) -> dict[str,
         "storage": {"dir": str(state / "data")},
         "osprey": {"url": f"http://127.0.0.1:{port}", "token_file": str(osprey_state / "assist-token")},
     }
-    broker = supervisor_mqtt()
+    broker = broker_offer(state)
     if broker:
         notify: dict[str, Any] = {"broker": {"host": str(broker["host"]), "port": int(broker.get("port") or 1883),
                                              "tls": bool(broker.get("ssl"))}}
-        if broker.get("username"):
-            secret = state / "mqtt-password"
-            secret.write_text(str(broker.get("password") or ""), encoding="utf-8")
-            secret.chmod(0o600)
+        secret = state / "mqtt-password"  # written by run.sh, 0600
+        if broker.get("username") and secret.is_file():
             notify["broker"].update(username=str(broker["username"]), password_file=str(secret))
         config["notify"] = notify
     else:

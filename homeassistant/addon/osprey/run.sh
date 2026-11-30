@@ -79,6 +79,26 @@ fi
 if [ "$(get_option assist)" = "true" ]; then
   export OSPREY_ASSIST_TOKEN_FILE=/data/osprey/assist-token
   install -d -o osprey -g osprey -m 0700 /data/assist
+  # The Supervisor's MQTT broker, if the Mosquitto app (or another) is installed. The password goes
+  # straight to a 0600 file; assist-config.py only ever sees the file's name.
+  if [ -n "${SUPERVISOR_TOKEN:-}" ]; then
+    (umask 077; python3 - /data/assist "${OSPREY_SUPERVISOR_URL:-http://supervisor}" <<'PY' || true
+import json, os, sys, urllib.request
+request = urllib.request.Request(sys.argv[2] + "/services/mqtt", headers={"Authorization": "Bearer " + os.environ["SUPERVISOR_TOKEN"]})
+try:
+    with urllib.request.urlopen(request, timeout=5) as reply:
+        data = json.load(reply).get("data") or {}
+except (OSError, ValueError):
+    sys.exit(0)
+if data.get("host"):
+    keep = {k: data[k] for k in ("host", "port", "username", "ssl") if k in data}
+    with open(sys.argv[1] + "/mqtt.json", "w", encoding="utf-8") as handle:
+        json.dump(keep, handle)
+    with open(sys.argv[1] + "/mqtt-password", "w", encoding="utf-8") as handle:
+        handle.write(str(data.get("password") or ""))
+PY
+    )
+  fi
   if python3 /opt/osprey/assist-config.py "$OPTIONS" /data/assist /data/osprey; then
     chown -R osprey:osprey /data/assist
     (
