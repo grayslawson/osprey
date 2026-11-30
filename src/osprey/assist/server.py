@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import backup
 from .engine import Engine, Refused
+from .privacy_offer import PrivacyRefused
 from .survey_run import Refused as SurveyRefused
 from .types import MODES
 
@@ -126,6 +127,16 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True})
             elif method == "GET" and path == "/patrol":
                 self._json(200, engine.patrol.status(self._camera(engine, query)))
+            elif method == "GET" and path == "/privacy":
+                self._json(200, engine.privacy.status(self._camera(engine, query)))
+            elif method == "POST" and path in ("/privacy/sync", "/privacy/accept", "/privacy/reject"):
+                cam = self._camera(engine, query, self._body())
+                try:
+                    out = {"/privacy/sync": lambda: engine.privacy.sync(cam), "/privacy/reject": lambda: engine.privacy.reject(cam),
+                           "/privacy/accept": lambda: engine.privacy.accept(cam, principal)}[path]()
+                except PrivacyRefused as exc:
+                    raise Refused(str(exc)) from None
+                self._json(200, out)
             elif method == "GET" and path == "/followup":
                 self._json(200, engine.followup.status(self._camera(engine, query)))
             elif method == "GET" and path == "/decisions":
@@ -210,9 +221,9 @@ class _Handler(BaseHTTPRequestHandler):
             if path == "/survey/map":
                 self._json(200, {**smap, "proposals": db.proposals(map_id=smap["id"])})
             elif path == "/survey/panorama.jpg":
-                self._send(200, db.read_file(smap["run"], "panorama.jpg") or b"", "image/jpeg")
+                self._send(200, db.map_file(smap, "panorama.jpg") or b"", "image/jpeg")
             elif path == "/survey/overlay.png":
-                self._send(200, db.read_file(smap["run"], "overlay.png") or b"", "image/png")
+                self._send(200, db.map_file(smap, "overlay.png") or b"", "image/png")
             elif path == "/survey/frigate.json":
                 found = [p for p in db.proposals(map_id=smap["id"]) if p["type"] == "frigate"]
                 self._json(200, {**found[-1]["suggestion"], "writer": found[-1]["writer"]} if found else {})

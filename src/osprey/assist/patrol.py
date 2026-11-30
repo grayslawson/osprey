@@ -29,6 +29,7 @@ log = logging.getLogger("osprey.assist.patrol")
 PRIOR_MIN: Final = 3.0              # minutes of exposure the shared prior is worth
 MIN_CYCLE_SEC: Final = 60.0
 SUGGEST_EVERY_SEC: Final = 86400.0
+KEEP_SEC: Final = 7 * 86400.0       # a rejected card keeps the points it would have shortened at full dwell this long
 SUGGEST_MIN_CHANGE: Final = 0.10    # no card for a schedule that is within 10 % of the configured one
 NOT_AT_A_POINT: Final = ("tracking", "assist", "disabled", "error", "camera_busy", "busy")
 LOG_KEEP: Final = 100
@@ -39,11 +40,15 @@ def context(ts: float, scene: str) -> tuple[str, int, bool]:
     return (scene.upper(), t.tm_hour // 4, t.tm_wday >= 5)
 
 
-def allocate(base: dict[str, float], shares: dict[str, float], min_dwell: float, max_change: float) -> dict[str, float]:
-    """Spread the cycle's total dwell by ``shares``; every point within +-max_change of its configured dwell."""
+def allocate(base: dict[str, float], shares: dict[str, float], min_dwell: float, max_change: float,
+             keep: dict[str, float] | None = None) -> dict[str, float]:
+    """Spread the cycle's total dwell by ``shares``; every point within +-max_change of its configured dwell.
+
+    ``keep`` raises the lower bound of a point (a rejected card's "keep this point longer"); at most its configured dwell.
+    """
     total = sum(base.values())
     floor = {k: min(min_dwell, v) for k, v in base.items()}
-    lo = {k: max(floor[k], v * (1 - max_change)) for k, v in base.items()}
+    lo = {k: max(floor[k], v * (1 - max_change), min(base[k], (keep or {}).get(k, 0.0))) for k, v in base.items()}
     hi = {k: v * (1 + max_change) for k, v in base.items()}
     flex = total - sum(floor.values())
     want = {k: floor[k] + shares[k] * flex for k in base}
@@ -196,7 +201,9 @@ class SmartPatrol:
         visits = [(r["point"], r["start"], r["end"]) for r in store.visits(cam, since) if context(r["start"], r["scene"]) == ctx]
         post = posterior(list(base), events, visits, now, self.cfg.half_life_days)
         shares = thompson(post, self.rng)
-        dwell = allocate(base, shares, self.cfg.min_dwell_sec, self.cfg.max_change_per_cycle)
+        kept = self.engine.store.get(f"patrol_keep:{cam}") or {}
+        keep = kept.get("points", {}) if now < float(kept.get("until", 0)) else {}
+        dwell = allocate(base, shares, self.cfg.min_dwell_sec, self.cfg.max_change_per_cycle, keep)
         return {"ts": now, "context": {"scene": ctx[0], "block": ctx[1], "weekend": ctx[2]}, "base": base, "dwell": dwell,
                 "posterior": {p: {"rate_per_min": round(a / b, 4), "events": round(a, 2), "minutes": round(b, 2)}
                               for p, (a, b) in post.items()}}
@@ -242,7 +249,7 @@ class SmartPatrol:
         lines = ", ".join(f"{p} {plan['base'][p]:g}s to {plan['dwell'][p]:g}s" for p in plan["base"] if abs(moved[p]) >= 0.02)
         body = {"summary": f"Patrol schedule for the next day: {lines}", "change": f"Dwell time: {lines}",
                 "expect": "More time where Frigate sees people and vehicles; the cycle length stays the same.",
-                "warning": None, "plan": {"steps": [], "kind": "patrol", "dwell": plan["dwell"]}, "reason": "",
+                "warning": None, "plan": {"steps": [], "kind": "patrol", "dwell": plan["dwell"], "base": plan["base"]}, "reason": "",
                 "metrics": None, "model_json": {"posterior": plan["posterior"], "context": plan["context"]},
                 "outcome": None, "after_metrics": None}
         row = {"camera": cs.id, "capability": "patrol", "preset": "(patrol)", "scene": plan["context"]["scene"],
@@ -265,6 +272,16 @@ class SmartPatrol:
             raise Refused(f"Osprey refused the dwell override: {exc.code}") from None
         eng.store.update_decision(row["id"], status="applied", resolved_at=eng.clock(), expires_at=None)
 
+    def reject(self, cs: _Cam, row: dict[str, Any]) -> None:
+        """Rejecting the daily card is the owner saying "not that": the points it would have shortened keep their configured
+        dwell for ``KEEP_SEC``. The points it would have lengthened may still grow; the rest of the learning is untouched."""
+        eng = self.engine
+        base = {str(k): float(v) for k, v in (row.get("plan") or {}).get("base", {}).items()}
+        dwell = {str(k): float(v) for k, v in (row.get("plan") or {}).get("dwell", {}).items()}
+        cut = {k: base[k] for k in base if dwell.get(k, base[k]) < base[k] - 0.05}
+        if cut:
+            eng.store.put(f"patrol_keep:{cs.id}", {"until": eng.clock() + KEEP_SEC, "points": cut})
+
     def release(self, cs: _Cam) -> None:
         """Kill switch: end any override and the day's approval."""
         self.engine.store.put(f"patrol_approved_until:{cs.id}", 0)
@@ -278,6 +295,7 @@ class SmartPatrol:
         store = self.engine.store
         return {"mode": self.mode(), "at": tr.at[0] if tr else None, "plan": tr.plan if tr else None,
                 "approved_until": store.get(f"patrol_approved_until:{cam}") or None,
+                "keep": store.get(f"patrol_keep:{cam}") or None,
                 "log": store.get(f"patrol_log:{cam}", [])[-10:]}
 
 

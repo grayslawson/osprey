@@ -25,7 +25,7 @@ SQUARE = ((0.1, 0.1), (0.5, 0.1), (0.5, 0.5), (0.1, 0.5))
 def test_zone_plan_apply_modify_rollback(tmp_path: Path) -> None:
     assert URL
     c = FrigateClient(URL)
-    w = Writer(c, allow_write=True)
+    w = Writer(c, allow_write=True, settle=20)
     before = c.config()["cameras"][CAM]["zones"]
     res = w.apply(w.plan([Change("zone", CAM, "rv_live", SQUARE, objects=("person",))]), backup_dir=tmp_path)
     assert "rv_live" in c.config()["cameras"][CAM]["zones"] and Path(res.backup_path).read_text()
@@ -40,7 +40,7 @@ def test_zone_plan_apply_modify_rollback(tmp_path: Path) -> None:
 def test_masks_need_approval_and_roll_back(tmp_path: Path) -> None:
     assert URL
     c = FrigateClient(URL)
-    w = Writer(c, allow_write=True)
+    w = Writer(c, allow_write=True, settle=20)
     cam = c.config()["cameras"][CAM]
     before = (dict(cam["motion"].get("mask") or {}), dict(cam["objects"].get("mask") or {}))
     plan = w.plan([Change("motion_mask", CAM, "rv_stamp", SQUARE), Change("object_mask", CAM, "rv_sky", SQUARE, privacy=True)])
@@ -57,7 +57,7 @@ def test_masks_need_approval_and_roll_back(tmp_path: Path) -> None:
 def test_preset_zone_sets_switch_at_runtime(tmp_path: Path) -> None:
     assert URL
     c = FrigateClient(URL)
-    w = Writer(c, allow_write=True)
+    w = Writer(c, allow_write=True, settle=20)
     a, b = zone_id("Front Door", "door"), zone_id("Driveway", "drive")
     sets = {"Front Door": [a], "Driveway": [b]}
     before = c.config()["cameras"][CAM]["zones"]
@@ -67,12 +67,12 @@ def test_preset_zone_sets_switch_at_runtime(tmp_path: Path) -> None:
         def on() -> dict[str, bool]:
             return {z: v.get("enabled", True) for z, v in c.config()["cameras"][CAM]["zones"].items() if z in (a, b)}
 
-        switch(c, CAM, sets, "Front Door")
+        switch(w, CAM, sets, "Front Door")
         assert on() == {a: True, b: False}
-        switch(c, CAM, sets, "Driveway")
+        switch(w, CAM, sets, "Driveway")
         assert on() == {a: False, b: True}
-        assert switch(c, CAM, sets, "Driveway") == {}  # already right: nothing sent
-        switch(c, CAM, sets, None)  # a preset with no set: every set off
+        assert switch(w, CAM, sets, "Driveway") == {}  # already right: nothing sent
+        switch(w, CAM, sets, None)  # a preset with no set: every set off
         assert on() == {a: False, b: False}
     finally:
         assert w.rollback(res.handle)

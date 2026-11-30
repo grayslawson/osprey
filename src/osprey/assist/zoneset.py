@@ -13,10 +13,9 @@ from __future__ import annotations
 import json
 import logging
 import re
-import time
 from typing import Any
 
-from ..third_party.raptor_vision.frigate import DEFAULT_PREFIX, FrigateClient, FrigateError
+from ..third_party.raptor_vision.frigate import DEFAULT_PREFIX, Writer
 
 log = logging.getLogger(__name__)
 
@@ -34,40 +33,22 @@ def sets_of(suggestion: dict[str, Any]) -> dict[str, list[str]]:
     return {p: [zone_id(p, z) for z in entry["zones"]] for p, entry in suggestion.get("presets", {}).items()}
 
 
-def _live(client: FrigateClient, camera: str) -> dict[str, bool]:
-    zones = ((client.config().get("cameras") or {}).get(camera) or {}).get("zones") or {}
-    return {n: bool(z.get("enabled", True)) for n, z in zones.items() if isinstance(z, dict)}
-
-
 SETTLE_SEC = 20.0   # measured on Frigate 0.18.3: OFF lands at once, ON takes about 6 s
 
 
-def switch(client: FrigateClient, camera: str, sets: dict[str, list[str]], active: str | None,
-           settle: float = SETTLE_SEC) -> dict[str, bool]:
-    """Turn the zones of ``active`` on and every other set off, changing only what differs. Returns what was changed.
+def switch(writer: Writer, camera: str, sets: dict[str, list[str]], active: str | None) -> dict[str, bool]:
+    """Turn the zones of ``active`` on and every other set off with the shared writer. Returns what was changed.
 
     A preset with no set (or ``None``) turns every set off: a view without zones beats the wrong zones.
-    Only ``rv_`` zones are touched.
+    Only zones the writer made (``rv_``) that exist in Frigate now are touched; ``Writer.select_zones`` reads back and restores on failure.
     """
-    want = {z: preset == active for preset, zones in sets.items() for z in zones if z.startswith(DEFAULT_PREFIX)}
-    live = _live(client, camera)
-    changed: dict[str, bool] = {}
-    for zone, on in want.items():
-        if zone in live and live[zone] != on:
-            client._send("PUT", f"/api/camera/{camera}/set/zone/{zone}", {}, {"value": "ON" if on else "OFF"})  # noqa: SLF001
-            changed[zone] = on
-    if changed:
-        end = time.monotonic() + settle
-        while True:   # Frigate applies the switch a moment later: read back until it lands
-            after = _live(client, camera)
-            bad = [z for z, on in changed.items() if after.get(z) != on]
-            if not bad or time.monotonic() >= end:
-                break
-            time.sleep(0.5)
-        if bad:
-            raise FrigateError("zone switch not confirmed: " + ", ".join(sorted(bad)))
-        log.info("zones for %s: %s on", camera, active)
-    return changed
+    live = writer.client.zone_states(camera)
+    want = {z: preset == active for preset, zones in sets.items() for z in zones if z.startswith(DEFAULT_PREFIX) and z in live}
+    if not any(live[z] != on for z, on in want.items()):
+        return {}
+    writer.select_zones(camera, on=[z for z, on in want.items() if on], off=[z for z, on in want.items() if not on])
+    log.info("zones for %s: %s on", camera, active)
+    return {z: on for z, on in want.items() if live[z] != on}
 
 
 def dumps(sets: dict[str, list[str]]) -> str:

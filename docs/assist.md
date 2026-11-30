@@ -106,8 +106,22 @@ found, so a re-aim could cost a hand-tuned focus. Assist therefore measures shar
 probe (after giving the camera time to refocus) and again after saving; a probe that is less than 90% as
 sharp is not offered, and a saved preset that turns out less than 90% as sharp is put back to where it was
 and the suggestion fails. Undo also puts the position back. Frigate zones drawn for the old aim will sit a
-little off, which the suggestion says. Activity-based re-aiming (centring where people actually are) waits
-for Frigate event ingest.
+little off, which the suggestion says.
+
+**Never a lower focus.** Before a re-aim is saved, the camera's focus at the new aim must be at least the focus the
+preset already stores (the preset list carries it as `focus`). If it is lower, or either value cannot be read, the camera
+goes back to the preset, nothing is saved and the suggestion fails. The same rule guards `touch_focus`.
+
+**Activity re-aim.** With the `frigate` block set up, Assist also remembers where in the picture Frigate sees people (moving
+`person` events, score 0.6 or more) while the camera stands at a preset. When at least 30 sightings in 14 days, spread over
+3 days or more, have a median more than 15% of the picture away from the middle, Assist files one suggestion a week for
+that preset: re-aim by up to 3% of the range towards them. It is always a card to approve, at every level, and it passes
+the same sharpness and focus checks. It needs `preset_aim` in `levers` (the default) and `capabilities.presets.mode` above `off`.
+
+**`touch_focus`** (off until listed under `levers`) aims the camera's autofocus at a point in the middle of the frame
+(`limits.touch_focus` `lo` to `hi`, 0.2 to 0.8) as the rung after the zoom nudge for a soft picture. A trial puts the camera
+back to the preset. When you approve, the preset is saved only if the picture is at least as sharp and the focus is not
+lower than the preset's; otherwise the preset is left alone. Undoing a saved touch focus does not lower the focus again.
 
 ## What it will not do
 
@@ -146,8 +160,8 @@ before and after, the exact change, what to expect and how sure Assist is. Press
 touch this view) or **Snooze** for a day. Suggestions expire after 72 hours.
 
 **Home Assistant.** With an MQTT broker, Assist adds a device under
-`osprey/<device>/assist/` with discovery. Entities: an on and off switch, a mode
-select, pending approvals, last decision, before and after images, **Approve
+`osprey/<device>/assist/` with discovery. Entities: an on and off switch, one mode
+select for each capability (quality, smart patrol, follow-up, self-tuning presets and Survey), pending approvals, last decision, before and after images, **Approve
 newest** and **Reject newest** buttons, a `Suggestion` event for automations, and
 model calls today. Selecting `auto` over MQTT is refused unless you set
 `notify.allow_auto_from_mqtt`. A command can only apply a suggestion that already
@@ -318,7 +332,8 @@ never logged.
 Every Approve and Reject becomes an example: the problem, the change, your reason and the picture
 measurements at the time. The next time Assist asks a model what is wrong at a view, it sends the
 closest examples (the same view first) as text, so the model sees what you accepted and refused.
-Pictures of examples are not sent. At most `storage.max_exemplars` (50) are kept per camera, the oldest
+The pictures of those examples go along too, but only to a model that may see the current picture (the provider's
+`allow_frames` and the task's `send_frames`, as for any frame) and only while the example's picture is still kept (pinned ones always are). At most `storage.max_exemplars` (50) are kept per camera, the oldest
 going first. Pin one to keep it and its picture for good: `POST /exemplars/<id>/pin` (and `/unpin`) on
 Assist's API, listed by `GET /exemplars`. Forgetting your data also forgets the examples.
 
@@ -327,7 +342,7 @@ Assist's API, listed by `GET /exemplars`. Forgetting your data also forgets the 
 The ISP settings have no read-back and their ranges differ by model. The step
 sizes and limits for `aeTargetPercent`, `brightness`, `contrast`, `sharpness`,
 `denoise` and `hdr` are cautious defaults, and the assumed starting values are
-guesses. `touch_focus`, `gain` and `shutter` are off until you give them limits
+guesses. `touch_focus` is off, and `gain` and `shutter` carry narrow limits that you can widen
 under `capabilities.quality.limits`. Run Assist in `observe`, then in `suggest`,
 on your camera before you trust `act`.
 
@@ -370,8 +385,8 @@ picture, soft picture, noise), and their default limits are narrow: gain 0 to 30
 `capabilities.quality.limits`. Their starting values are assumed, because the camera cannot
 be read back, and each plan says so. `icrSensitivity` (30 to 70, steps of 10, the last rung
 for a dim daytime picture) and `touch_focus` are off until you list them under `levers`;
-`touch_focus` is reserved and does nothing yet, because a re-focus can undo a hand-tuned
-preset focus.
+`touch_focus` aims the autofocus and never saves a lower focus than the preset has
+(see [self-tuning presets](#self-tuning-presets)).
 
 Set `OSPREY_ASSIST_CONFIG` to use a config file somewhere else.
 
@@ -425,6 +440,8 @@ it or during a hold are counted against no point.
 
 Settings under `capabilities.patrol`: `mode`, `labels` (Frigate label to weight, default person 1.0, car 0.5,
 dog 0.3), `min_score` (0.5), `min_dwell_sec` (10), `half_life_days` (14), `max_change_per_cycle` (0.5).
+Rejecting the daily card means "not that": the points it would have shortened keep their configured dwell for
+seven days (the `keep` floor in `GET /patrol`), and the points it would have lengthened may still grow.
 Turning Assist off, or the kill switch, clears the override. The configured patrol is never edited.
 
 ## Subject follow-up
@@ -436,7 +453,7 @@ big the box is.
 
 It follows up only when all of these hold; it never takes a subject away from Frigate's autotracker:
 
-- the label is in `labels` (default person, car, package) and the score is at least `min_score` (0.7);
+- the label is in `labels` (default person only; add `car`, `package` and others yourself) and the score is at least `min_score` (0.7);
 - the box fills less than `max_box_frac` of the frame (0.02);
 - the subject is stationary in Frigate, or moves slower than `slow_frac_per_sec` (0.01 of the frame per second);
 - Frigate has had `min_event_age_sec` (4) to start tracking it, and Frigate's autotracker is not tracking and

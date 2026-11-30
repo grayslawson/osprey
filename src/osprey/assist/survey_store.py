@@ -1,7 +1,10 @@
-"""Survey's records: runs, captures, maps, proposals, learned heat and a short position log.
+"""Survey's records: runs, captures, proposals, learned heat and a short position log, and the maps.
 
-SQLite rows live in the same database as the rest of Assist; pictures and map files live in
-``<state>/survey/<run id>/``. Retention is here too: raw captures expire sooner than maps.
+SQLite rows live in the same database as the rest of Assist; the raw captures live in ``<state>/survey/<run id>/``. The
+maps (a JSON record plus ``panorama.jpg``, ``labels.png`` and ``overlay.png``) are raptor-vision's ``MapStore`` under
+``<state>/survey-maps/``, which also keeps only the newest ``keep_maps`` of a camera and kind. A map's id here stays a
+number that is unique across cameras and kinds (proposals refer to it), kept in ``survey_map_ids``. Maps an older Osprey
+kept in the ``survey_maps`` table are moved into the store the first time this opens.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Final
 
+from ..third_party.raptor_vision.mapstore import MapStore
 from .store import Store
 
 _SCHEMA = """
@@ -19,8 +23,8 @@ CREATE TABLE IF NOT EXISTS survey_runs(id INTEGER PRIMARY KEY, camera TEXT, ts R
   trigger TEXT, updated REAL, body TEXT);
 CREATE TABLE IF NOT EXISTS survey_cells(run_id INTEGER, idx INTEGER, kind TEXT, ts REAL, frame TEXT, body TEXT,
   PRIMARY KEY(run_id, idx));
-CREATE TABLE IF NOT EXISTS survey_maps(id INTEGER PRIMARY KEY, run_id INTEGER, camera TEXT, kind TEXT, ts REAL,
-  body TEXT);
+CREATE TABLE IF NOT EXISTS survey_map_ids(id INTEGER PRIMARY KEY, camera TEXT, kind TEXT, ms_id INTEGER);
+CREATE INDEX IF NOT EXISTS survey_map_ids_at ON survey_map_ids(camera, kind, ms_id);
 CREATE TABLE IF NOT EXISTS survey_proposals(id INTEGER PRIMARY KEY, map_id INTEGER, camera TEXT, type TEXT,
   status TEXT, ts REAL, body TEXT);
 CREATE INDEX IF NOT EXISTS survey_proposals_status ON survey_proposals(status, camera);
@@ -31,14 +35,32 @@ CREATE INDEX IF NOT EXISTS survey_pos_ts ON survey_pos(camera, ts);
 """
 OPEN_STATUSES: Final = ("queued", "running", "paused", "analysing")
 POS_KEEP_DAYS: Final = 30
+MAP_FILES: Final = ("panorama.jpg", "labels.png", "overlay.png")
 
 
 class SurveyStore:
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, keep_maps: int = 4) -> None:
         self.s = store
         store._db.executescript(_SCHEMA)
         self.root = store.dir / "survey"
         self.root.mkdir(exist_ok=True, mode=0o700)
+        self.maps_store = MapStore(store.dir / "survey-maps", keep=keep_maps, clock=store.clock)
+        self._migrate_maps()
+
+    def _migrate_maps(self) -> None:
+        """Move the maps of the old ``survey_maps`` table (and their files in the run folders) into the map store, keeping ids."""
+        if self.s._run("SELECT name FROM sqlite_master WHERE type='table' AND name='survey_maps'").fetchone() is None:
+            return
+        for row in self.s._run("SELECT * FROM survey_maps ORDER BY id").fetchall():
+            run_dir = self.root / str(row["run_id"])
+            files = {n: (run_dir / n).read_bytes() for n in MAP_FILES if (run_dir / n).is_file()}
+            body = {"ts": row["ts"], "run": row["run_id"], **json.loads(row["body"])}
+            rec = self.maps_store.put(row["camera"], row["kind"], body, files)
+            self.s._run("INSERT OR REPLACE INTO survey_map_ids VALUES(?,?,?,?)", (row["id"], row["camera"], row["kind"], rec["id"]))
+            for n in files:
+                (run_dir / n).unlink(missing_ok=True)
+        with self.s._lock:
+            self.s._db.execute("DROP TABLE survey_maps")
 
     # ---------------------------------------------------------------- runs
     def add_run(self, camera: str, kind: str, trigger: str, body: dict[str, Any]) -> int:
@@ -131,34 +153,39 @@ class SurveyStore:
             return None
 
     def add_map(self, run_id: int, camera: str, kind: str, body: dict[str, Any]) -> int:
-        cur = self.s._run("INSERT INTO survey_maps(run_id,camera,kind,ts,body) VALUES(?,?,?,?,?)",
-                          (run_id, camera, kind, self.s.clock(), json.dumps(body)))
+        """Store a map with the pictures the run wrote (they move out of the run folder). Returns its id."""
+        run_dir = self.run_dir(run_id)
+        files = {n: (run_dir / n).read_bytes() for n in MAP_FILES if (run_dir / n).is_file()}
+        rec = self.maps_store.put(camera, kind, {"run": run_id, **body}, files)
+        for n in files:
+            (run_dir / n).unlink(missing_ok=True)
+        cur = self.s._run("INSERT INTO survey_map_ids(camera,kind,ms_id) VALUES(?,?,?)", (camera, kind, rec["id"]))
         return int(cur.lastrowid or 0)
 
-    @staticmethod
-    def _map_row(row: Any) -> dict[str, Any]:
-        return {"id": row["id"], "run": row["run_id"], "camera": row["camera"], "kind": row["kind"], "ts": row["ts"],
-                **json.loads(row["body"])}
+    def _gid(self, camera: str, kind: str, ms_id: int) -> int | None:
+        row = self.s._run("SELECT id FROM survey_map_ids WHERE camera=? AND kind=? AND ms_id=?", (camera, kind, ms_id)).fetchone()
+        return int(row["id"]) if row else None
+
+    def _with_id(self, rec: dict[str, Any] | None) -> dict[str, Any] | None:
+        """A map record with Osprey's map id in ``id`` and the store's own in ``ms``."""
+        if rec is None:
+            return None
+        gid = self._gid(rec["camera"], rec["kind"], int(rec["id"]))
+        return None if gid is None else {**rec, "id": gid, "ms": rec["id"]}
 
     def map(self, map_id: int) -> dict[str, Any] | None:
-        row = self.s._run("SELECT * FROM survey_maps WHERE id=?", (map_id,)).fetchone()
-        return self._map_row(row) if row else None
+        row = self.s._run("SELECT * FROM survey_map_ids WHERE id=?", (map_id,)).fetchone()
+        return self._with_id(self.maps_store.get(row["camera"], row["kind"], row["ms_id"])) if row else None
 
     def latest_map(self, camera: str, kind: str) -> dict[str, Any] | None:
-        row = self.s._run("SELECT * FROM survey_maps WHERE camera=? AND kind=? ORDER BY id DESC LIMIT 1",
-                          (camera, kind)).fetchone()
-        return self._map_row(row) if row else None
+        return self._with_id(self.maps_store.latest(camera, kind))
 
     def maps(self, camera: str, limit: int = 12) -> list[dict[str, Any]]:
-        rows = self.s._run("SELECT * FROM survey_maps WHERE camera=? ORDER BY id DESC LIMIT ?", (camera, limit)).fetchall()
-        return [self._map_row(r) for r in rows]
+        out = (self._with_id(r) for r in self.maps_store.list(camera))
+        return [m for m in out if m is not None][:limit]
 
-    def update_map(self, map_id: int, **body: Any) -> None:
-        with self.s._lock:
-            row = self.s._db.execute("SELECT body FROM survey_maps WHERE id=?", (map_id,)).fetchone()
-            if row is not None:
-                self.s._db.execute("UPDATE survey_maps SET body=? WHERE id=?",
-                                   (json.dumps({**json.loads(row["body"]), **body}), map_id))
+    def map_file(self, smap: dict[str, Any], name: str) -> bytes | None:
+        return self.maps_store.read_file({"camera": smap["camera"], "kind": smap["kind"], "id": smap["ms"]}, name)
 
     # ----------------------------------------------------------- proposals
     def add_proposal(self, map_id: int, camera: str, kind: str, body: dict[str, Any], status: str = "pending") -> int:
@@ -241,17 +268,21 @@ class SurveyStore:
         return (row["pan"], row["tilt"], row["zoom"]) if row is not None and ts - row["ts"] <= within else None
 
     # ----------------------------------------------------------- retention
-    def cleanup(self, *, keep_maps: int, frames_days: float) -> int:
-        """Drop the raw captures of old runs and the whole folder of maps beyond the newest ``keep_maps`` per kind."""
+    def cleanup(self, *, frames_days: float) -> int:
+        """Drop the raw captures of runs that no longer have a map, and old captures of those that do.
+
+        The maps themselves are pruned by the map store as new ones arrive (``keep_maps`` per camera and kind); ids of
+        pruned maps are forgotten here.
+        """
         now = self.s.clock()
         removed = 0
         keep_runs: set[int] = set()
-        for camera, kind in self.s._run("SELECT DISTINCT camera, kind FROM survey_maps").fetchall():
-            rows = self.s._run("SELECT id, run_id FROM survey_maps WHERE camera=? AND kind=? ORDER BY id DESC",
-                               (camera, kind)).fetchall()
-            keep_runs |= {r["run_id"] for r in rows[:keep_maps]}
-            for r in rows[keep_maps:]:
-                self.s._run("DELETE FROM survey_maps WHERE id=?", (r["id"],))
+        for row in self.s._run("SELECT id, camera, kind, ms_id FROM survey_map_ids").fetchall():
+            rec = self.maps_store.get(row["camera"], row["kind"], row["ms_id"])
+            if rec is None:
+                self.s._run("DELETE FROM survey_map_ids WHERE id=?", (row["id"],))
+            else:
+                keep_runs.add(int(rec["run"]))
         for open_run in self.runs(statuses=(*OPEN_STATUSES, "interrupted"), limit=50):
             keep_runs.add(open_run["id"])
         for path in self.root.iterdir():
@@ -274,7 +305,9 @@ class SurveyStore:
 
     def purge(self) -> None:
         with self.s._lock:
-            for table in ("survey_runs", "survey_cells", "survey_maps", "survey_proposals", "survey_heat", "survey_pos"):
+            for table in ("survey_runs", "survey_cells", "survey_map_ids", "survey_proposals", "survey_heat", "survey_pos"):
                 self.s._db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
         shutil.rmtree(self.root, ignore_errors=True)
         self.root.mkdir(exist_ok=True, mode=0o700)
+        for camera_dir in self.maps_store.root.iterdir():
+            shutil.rmtree(camera_dir, ignore_errors=True)

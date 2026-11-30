@@ -365,7 +365,7 @@ Every key in the `survey` block of `osprey-assist.json`. Unknown keys are an err
 | `panorama_ppd` | `8` | Pixels per degree in the stitched panorama. 2 to 16. |
 | `fov` | none | `{pan_degrees, tilt_degrees, wide: [h, v], tele: [h, v]}` for an uncalibrated camera. |
 | `schedule` | off until a `survey.label` model and `survey.frigate` are set up, then weekly | `{"day": "11:00", "night": "02:00", "every_days": 7}`, or `null` for none. |
-| `frigate` | none | `{url, camera, api_key_file, lookback_days, refresh_min, half_life_days, writer, heat_from, heat_url, heat_key_file}`. `writer` is `off`, `osprey` or `kestrel`; `heat_from` is `frigate` or `kestrel`. |
+| `frigate` | none | `{url, camera, api_key_file, lookback_days, refresh_min, half_life_days, writer, heat_from, heat_url, heat_key_file, offer_url, offer_token_file}`. `offer_url`, `offer_token_file` and `camera` send console privacy zones to Kestrel as privacy-mask offers (see the operator UI guide). `writer` is `off`, `osprey` or `kestrel`; `heat_from` is `frigate` or `kestrel`. |
 
 ## Structure
 

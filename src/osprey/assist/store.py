@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS exemplars(id INTEGER PRIMARY KEY, decision_id INTEGER
 CREATE TABLE IF NOT EXISTS activity(ts REAL, camera TEXT, event_id TEXT, label TEXT, score REAL, point TEXT, scene TEXT,
   weight REAL);
 CREATE INDEX IF NOT EXISTS activity_ts ON activity(camera, ts);
+CREATE TABLE IF NOT EXISTS people_xy(camera TEXT, preset TEXT, ts REAL, event_id TEXT, cx REAL, cy REAL);
+CREATE INDEX IF NOT EXISTS people_xy_at ON people_xy(camera, preset, ts);
 CREATE TABLE IF NOT EXISTS visits(camera TEXT, point TEXT, scene TEXT, start REAL, end REAL);
 CREATE INDEX IF NOT EXISTS visits_start ON visits(camera, start);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
@@ -307,6 +309,14 @@ class Store:
     def activity(self, camera: str, since: float) -> list[dict[str, Any]]:
         return [dict(r) for r in self._run("SELECT * FROM activity WHERE camera=? AND ts>=? ORDER BY ts", (camera, since))]
 
+    def add_people_xy(self, camera: str, preset: str, ts: float, event_id: str, cx: float, cy: float) -> None:
+        """Where in the picture (0..1) Frigate saw a person while the camera stood at ``preset``."""
+        self._run("INSERT INTO people_xy VALUES(?,?,?,?,?,?)", (camera, preset, ts, event_id, cx, cy))
+
+    def people_xy(self, camera: str, preset: str, since: float) -> list[tuple[float, float, float]]:
+        rows = self._run("SELECT ts, cx, cy FROM people_xy WHERE camera=? AND preset=? AND ts>=? ORDER BY ts", (camera, preset, since))
+        return [(r["ts"], r["cx"], r["cy"]) for r in rows]
+
     def add_visit(self, camera: str, point: str, scene: str, start: float, end: float) -> None:
         self._run("INSERT INTO visits VALUES(?,?,?,?,?)", (camera, point, scene, start, end))
 
@@ -409,6 +419,7 @@ class Store:
         self._run("DELETE FROM model_calls WHERE ts<?", (now - decisions_days * 86400,))
         self._run("DELETE FROM ledger WHERE ts<?", (now - 8 * 86400,))
         self._run("DELETE FROM activity WHERE ts<?", (now - samples_days * 86400,))
+        self._run("DELETE FROM people_xy WHERE ts<?", (now - samples_days * 86400,))
         self._run("DELETE FROM visits WHERE start<?", (now - samples_days * 86400,))
         free = self._run("PRAGMA freelist_count").fetchone()[0]
         total_pages = self._run("PRAGMA page_count").fetchone()[0]
@@ -420,7 +431,7 @@ class Store:
         """Forget everything: frames, the log and the learning."""
         with self._lock:
             for table in ("samples", "baselines", "decisions", "feedback", "exemplars", "levers", "profiles", "ledger",
-                          "model_calls", "activity", "visits"):
+                          "model_calls", "activity", "people_xy", "visits"):
                 self._db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
             self._db.execute("VACUUM")
         shutil.rmtree(self.frames_dir, ignore_errors=True)

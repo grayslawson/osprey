@@ -126,12 +126,18 @@ def _frame_prompt(frame: Frame, labels: Sequence[str], context: str) -> str:
 
 
 def parse_regions(data: dict[str, Any], source: str, min_conf: float = 0.3, labels: Sequence[str] = DEFAULT_LABELS,
-                  size: tuple[int, int] | None = None) -> list[Region]:
+                  size: tuple[int, int] | None = None, coords: str = "auto") -> list[Region]:
     """Validate a chat reply. Invalid regions are skipped silently; the caller sees fewer regions, not bad ones.
 
     Models often ignore "fractions": a polygon with a coordinate above 1.5 is read as 0..1000 (or as pixels of ``size``
     when above 1000). A missing confidence counts as 0.5.
+
+    ``coords`` settles the one ambiguous case, pixel coordinates on a picture of 1000 px or less (which look like 0..1000):
+    ``"auto"`` (default) guesses per-mille there; ``"permille"`` always reads 1.5..1000 as per-mille; ``"pixels"`` always
+    reads values above 1.5 as pixels of ``size`` (a region is skipped when ``size`` is missing or a point lies outside it).
     """
+    if coords not in ("auto", "permille", "pixels"):
+        raise ValueError(f"coords must be auto, permille or pixels, not {coords!r}")
     out: list[Region] = []
     raw = data.get("regions")
     if not isinstance(raw, list):
@@ -149,8 +155,9 @@ def parse_regions(data: dict[str, Any], source: str, min_conf: float = 0.3, labe
             continue
         top = max((max(abs(x), abs(y)) for x, y in xy), default=0.0)
         if top > 1.5:
-            sx, sy = (1000.0, 1000.0) if top <= 1000.5 else (float(size[0]), float(size[1])) if size else (0.0, 0.0)
-            if not sx:
+            per_mille = coords == "permille" or (coords == "auto" and top <= 1000.5)
+            sx, sy = (1000.0, 1000.0) if per_mille else (float(size[0]), float(size[1])) if size else (0.0, 0.0)
+            if not sx or (not per_mille and any(x > sx or y > sy for x, y in xy)):
                 continue
             xy = [(x / sx, y / sy) for x, y in xy]
         poly: Poly = [(clamp(x), clamp(y)) for x, y in xy]
@@ -246,7 +253,11 @@ class Labeller:
 
     def __init__(self, task: TaskConfig, provider: ChatProvider | DecisionsProvider | None, *, name: str = "label",
                  grid: tuple[int, int] | None = None, concurrency: int = 4, merge: bool = True, rules_floor: bool = True,
-                 strict: bool = False, vote: Sequence[str] = (), log: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 strict: bool = False, vote: Sequence[str] = (), coords: str = "auto",
+                 log: Callable[[dict[str, Any]], None] | None = None) -> None:
+        if coords not in ("auto", "permille", "pixels"):
+            raise ValueError(f"coords must be auto, permille or pixels, not {coords!r}")
+        self.coords = coords
         self.task, self.provider, self.name = task, provider, name
         self.concurrency, self.merge, self.rules_floor, self.strict, self._log = max(1, concurrency), merge, rules_floor, strict, log
         self.vote = tuple(vote)
@@ -293,7 +304,7 @@ class Labeller:
         assert isinstance(p, ChatProvider)
         return self._attempt(
             lambda: p.complete(model, _FRAME_SYSTEM, _frame_prompt(frame, labels, context), [shrink(frame.jpeg)], _schema(labels)),
-            lambda r: parse_regions(r.data, f"chat:{r.model}", self.task.min_confidence, labels, (frame.width, frame.height)),
+            lambda r: parse_regions(r.data, f"chat:{r.model}", self.task.min_confidence, labels, (frame.width, frame.height), self.coords),
             raise_errors=raise_errors, model=model)
 
     def _whole(self, frame: Frame, labels: tuple[str, ...], context: str) -> list[Region]:

@@ -146,11 +146,17 @@ class WritableFrigate:
                 stub.puts.append(body)
                 for cam, section in body["config_data"]["cameras"].items():
                     zones = stub.cfg["cameras"][cam]["zones"]
-                    for name, z in section["zones"].items():
+                    for name, z in section.get("zones", {}).items():
                         if z is None:
                             zones.pop(name, None)
                         else:
                             zones[name] = z
+                    masks = stub.cfg["cameras"][cam].setdefault("motion", {}).setdefault("mask", {})
+                    for name, m in ((section.get("motion") or {}).get("mask") or {}).items():
+                        if m is None:
+                            masks.pop(name, None)
+                        else:
+                            masks[name] = m
                 self._send(b"{}")
 
         self._srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
@@ -344,9 +350,9 @@ def test_a_moved_preset_gets_new_zones_proposed(tmp_path: Path, frigate: Writabl
 
 
 def test_heat_can_come_from_kestrel() -> None:
-    from osprey.assist.survey_frigate import FrigateClient
+    from osprey.assist.survey_frigate import heat_client
     cfg = acfg.parse({"survey": {"frigate": {"url": "http://f", "camera": "ptz", "heat_from": "kestrel", "heat_url": "http://k/"}}})
     fr = cfg.survey.frigate
-    assert fr is not None and FrigateClient(fr).cfg.url == "http://k"
+    assert fr is not None and heat_client(fr).base == "http://k"
     with pytest.raises(ValueError):
         acfg.parse({"survey": {"frigate": {"url": "http://f", "heat_from": "kestrel"}}})

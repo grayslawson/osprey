@@ -126,6 +126,33 @@ def test_rejecting_the_card_changes_nothing(tmp_path: Path) -> None:
         rig.close()
 
 
+def test_rejecting_the_card_keeps_the_shortened_points_at_their_configured_dwell(tmp_path: Path) -> None:
+    rig = patrol_rig(tmp_path, "suggest")
+    try:
+        seed(rig)
+        rig.engine.tick("default")
+        card = rig.engine.store.decisions(statuses=("pending",))[0]
+        cut = {p for p, d in card["plan"]["dwell"].items() if d < card["plan"]["base"][p]}
+        assert cut == {"BackPorch"}
+        rig.engine.reject(card["id"], "console", "not_a_problem")
+        assert set(rig.engine.patrol.status("default")["keep"]["points"]) == cut
+        base = card["plan"]["base"]["BackPorch"]
+        rig.engine.patrol.rng = random.Random(3)                                    # the draw that made the card
+        assert rig.engine.patrol.plan("default", card["plan"]["base"], "DAY")["dwell"]["BackPorch"] >= base   # no cut while the floor holds
+        rig.clock.now += 8 * 86400                                                 # a week on, the floor has lapsed
+        rig.engine.patrol.rng = random.Random(3)
+        rig.engine.store.add_activity("default", rig.clock() - 60, "x1", "person", 0.9, "Gate", "DAY", 1.0)
+        assert rig.engine.patrol.plan("default", card["plan"]["base"], "DAY")["dwell"]["BackPorch"] < base
+    finally:
+        rig.close()
+
+
+def test_the_keep_floor_in_allocate_never_exceeds_the_configured_dwell() -> None:
+    base = {"a": 60.0, "b": 60.0}
+    out = allocate(base, {"a": 0.9, "b": 0.1}, 10, 0.5, keep={"b": 500.0})
+    assert out["b"] == 60.0 and abs(sum(out.values()) - 120) < 0.2
+
+
 def test_events_are_counted_once_and_only_while_parked_and_clear_of_frigate(tmp_path: Path) -> None:
     rig = patrol_rig(tmp_path, "observe")
     try:

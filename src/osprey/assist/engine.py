@@ -7,6 +7,7 @@ gives up until the next trigger.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -19,9 +20,10 @@ from .client import Camera, OspreyError
 from .config import IMPLEMENTED, AssistConfig
 from .decide import Decider, DiagnoseContext, JudgeContext
 from .detect import Baselines, Detector
-from .frigate_events import FrigateEvents
-from .followup import Followup
+from .frigate_events import FrigateEvent, FrigateEvents
+from .followup import Followup, box_geometry
 from .patrol import SmartPatrol
+from .privacy_offer import PrivacyOffers
 from .levers import GUARDS, TARGET, Lever, build_levers, candidates, next_value, ranges
 from .signals import Signals
 from .store import Store
@@ -47,6 +49,9 @@ AIM_SHARP_KEEP: Final = 0.9      # a re-aimed preset must stay at least this sha
 AIM_MIN_SAMPLES: Final = 20      # lasting glare: at least this many samples in 14 days, spread over 3 days or more
 AIM_GLARE: Final = 0.02
 AIM_SHARE: Final = 0.6
+AIM_PEOPLE_MIN: Final = 30       # activity re-aim: at least this many person sightings at the preset in 14 days ...
+AIM_PEOPLE_DAYS: Final = 3       # ... spread over at least this many days
+AIM_OFF: Final = 0.15            # ... with the median further than this share of the picture from the middle
 AIM_WARNING: Final = ("Frigate zones and masks drawn for this view will sit a little off after the re-aim. Frigate caches "
                       "presets: restart it or re-save its ONVIF settings to see the new one. Undo puts the preset back.")
 FRIGATE_WARNING: Final = ("Frigate zones and masks drawn for the day view will sit a little off at night. "
@@ -62,7 +67,7 @@ def _plan_moves(steps: list[dict[str, Any]]) -> bool:
 
     Quiet hours stop moves. They stop setting changes too, but only when ``guardrails.quiet_isp`` is set.
     """
-    return any(step.get("lever") in ("night_view", "zoom_nudge", "preset_aim") for step in steps)
+    return any(step.get("lever") in ("night_view", "zoom_nudge", "preset_aim", "touch_focus") for step in steps)
 
 
 @dataclass
@@ -102,10 +107,12 @@ class Engine:
         self.version = ""
         self.survey = SurveyService(self)
         self.patrol = SmartPatrol(self)
+        self.privacy = PrivacyOffers(self)
         self.followup = Followup(self)
         if frigate is not None:
             frigate.listen(self.patrol.on_event)
             frigate.listen(self.followup.on_event)
+            frigate.listen(self.on_person)
         self._arrival_cbs: list[Callable[[dict[str, Any]], None]] = []
         self._changed_cbs: list[Callable[[dict[str, Any]], None]] = []
         self.last_events: dict[str, dict[str, dict[str, Any]]] = {}   # camera -> {"arrival": ev, "changed": ev}
@@ -179,6 +186,7 @@ class Engine:
         now = self.clock()
         self.expire_pending()
         self.survey.housekeeping()
+        self.privacy.tick(now)
         if now - self._last_cleanup > 3600:
             self._last_cleanup = now
             s = self.cfg.storage
@@ -449,7 +457,11 @@ class Engine:
             elif task is not None and task.mode != "rules":
                 ctx = self._context(cs, preset, scene, metrics, z, findings, night_presets)
                 diag = self.decider.diagnose(ctx, rules, frame)
-            if diag.problem in ("ok", "unknown") or diag.problem not in q.problems:
+            if diag.problem in ("ok", "unknown"):
+                diag = self._activity_aim(cs, preset, scene) or diag   # a picture with no fault may still be aimed off where people are
+                if diag.problem != "aim":
+                    return None
+            elif diag.problem not in q.problems:
                 return None
             if any(d["preset"] == preset and d["scene"] == scene
                    for d in self.store.decisions(statuses=STATUSES_OPEN, camera=cs.id, limit=50)):
@@ -531,6 +543,51 @@ class Engine:
 
         return tuple(sorted(usable, key=rank)) if len(usable) > 1 else tuple(usable)
 
+    def on_person(self, ev: FrigateEvent) -> None:
+        """Remember where in the picture people are seen while the camera stands at a preset (for the activity re-aim)."""
+        fr = self.cfg.frigate
+        if (fr is None or ev.label != "person" or ev.box is None or ev.stationary or ev.kind == "end" or ev.score < 0.6
+                or self.mode("presets") == "off"):
+            return
+        size = fr.detect_size.get(ev.camera)
+        if not size:
+            return
+        for cam, fcam in fr.camera_map.items():
+            tr = self.patrol.tracks.get(cam)
+            if fcam != ev.camera or tr is None or self.clock() - tr.at_ts >= 15 or tr.at[0] is None:
+                continue   # not parked at a preset right now, or Frigate has the head
+            key = f"xy_seen:{cam}"
+            seen: list[str] = self.store.get(key, [])
+            if ev.id in seen:
+                continue
+            self.store.put(key, [*seen[-200:], ev.id])
+            cx, cy, _ = box_geometry(ev.box, size)
+            self.store.add_people_xy(cam, tr.at[0], ev.ts, ev.id, cx, cy)
+
+    def _activity_aim(self, cs: _Cam, preset: str, scene: str) -> Diagnosis | None:
+        """Self-tuning presets, second reason: people are seen well off the middle of this view for days. Re-aim a little towards them.
+
+        Needs ``AIM_PEOPLE_MIN`` sightings over ``AIM_PEOPLE_DAYS`` or more, and a median that is off centre by more than
+        ``AIM_OFF``. The move is the same capped re-aim as for glare (3% of the range), which the focus and sharpness checks
+        guard when it is applied. At most one proposal per preset a week.
+        """
+        if preset == "(free)" or self.mode("presets") == "off" or "preset_aim" not in self.levers:
+            return None
+        if self.clock() - float(self.store.get(f"aim_activity_at:{cs.id}:{preset}", 0)) < 7 * 86400:
+            return None
+        pts = self.store.people_xy(cs.id, preset, self.clock() - 14 * 86400)
+        if len(pts) < AIM_PEOPLE_MIN or pts[-1][0] - pts[0][0] < AIM_PEOPLE_DAYS * 86400:
+            return None
+        xs, ys = sorted(p[1] for p in pts), sorted(p[2] for p in pts)
+        mx, my = xs[len(xs) // 2], ys[len(ys) // 2]
+        if abs(mx - 0.5) < AIM_OFF and abs(my - 0.5) < AIM_OFF:
+            return None
+        cap = self.levers["preset_aim"].hi
+        pan, tilt = (max(-cap, min(cap, (mx - 0.5) * 2 * cap)), max(-cap, min(cap, (0.5 - my) * 2 * cap)))
+        self.store.put(f"aim_activity_at:{cs.id}:{preset}", self.clock())
+        return Diagnosis("aim", 0.8, "activity", f"{len(pts)} people seen, typically {mx:.0%} across and {my:.0%} down the picture",
+                         (Action("preset_aim", 0.0, pan, tilt),))
+
     def _aim_wanted(self, cs: _Cam, preset: str, scene: str) -> bool:
         """Self-tuning presets: only a glare that has been there for days, in a view that is a real preset, earns a re-aim."""
         if preset == "(free)" or self.mode("presets") == "off":
@@ -543,15 +600,21 @@ class Engine:
     def _context(self, cs: _Cam, preset: str, scene: str, metrics: Metrics, z: dict[str, float],
                  findings: list[Finding], night_presets: set[str]) -> DiagnoseContext:
         cands = {p: self._ladder(cs, preset, scene, p, night_presets) for p in self.cfg.quality.problems}
-        similar: list[str] = [f"{ex['verdict']} ({ex['reason'] or 'ok'}): {ex['problem']} at {ex['preset']}, {ex['change']}"
-                              for ex in self.store.exemplars_near(cs.id, preset, metrics.as_dict(), 2)]
+        near = self.store.exemplars_near(cs.id, preset, metrics.as_dict(), 2)
+        similar: list[str] = [f"{ex['verdict']} ({ex['reason'] or 'ok'}): {ex['problem']} at {ex['preset']}, {ex['change']}" for ex in near]
+        shots: list[tuple[str, bytes]] = []
+        if self.decider.available("quality.diagnose"):   # a model that may not see pictures never gets example pictures
+            for ex in near:
+                jpeg = self.store.frame(ex["frame"]) if ex.get("frame") else None
+                if jpeg:
+                    shots.append((f"a {ex['problem']} case at {ex['preset']} that the owner {'accepted' if ex['verdict'] == 'approve' else 'rejected'}", jpeg))
         for p in self.cfg.quality.problems:
             for fb in self.store.feedback_for(cs.id, preset, p, 2):
                 similar.append(f"{fb['verdict']} ({fb['reason'] or 'ok'}): {p}, {fb['change']}")
         recent = tuple(f"{d['problem']}: {d.get('change', '')} -> {d['status']}"
                        for d in self.store.decisions(camera=cs.id, limit=3) if d["preset"] == preset)
         return DiagnoseContext(cs.id, preset, scene, time.strftime("%H:%M", time.localtime(self.clock())), metrics, z,
-                               tuple(findings), cands, ranges(self.levers), recent, tuple(similar[:4]))
+                               tuple(findings), cands, ranges(self.levers), recent, tuple(similar[:4]), tuple(shots))
 
     # ------------------------------------------------------------- propose
     def _propose(self, cs: _Cam, state: dict[str, Any], diag: Diagnosis, preset: str, scene: str, trigger: str,
@@ -571,7 +634,7 @@ class Engine:
         frozen = frozen_preset or frozen
         direct = mode == "auto" and (not structural or self.cfg.guardrails.structural_in_auto)
         direct = direct or (mode == "act" and not structural)
-        if frozen:
+        if frozen or diag.problem == "aim":   # a re-aim for activity is always a card to approve, whatever the level
             direct = False
         try:
             if direct:
@@ -648,13 +711,18 @@ class Engine:
             elif act.lever == "zoom_nudge":
                 steps.append({"lever": "zoom_nudge", "size": lever.default})
                 words.append("a small zoom nudge to refocus")
+            elif act.lever == "touch_focus":
+                x, y = (lever.clamp(0.5 if v is None else v) for v in (act.x, act.y))
+                steps.append({"lever": "touch_focus", "x": x, "y": y, "point": preset})
+                words.append(f"aim the autofocus at the point {x:.0%} across, {y:.0%} down; the preset's saved focus is only raised, never lowered")
             elif act.lever == "night_view":
                 steps.append({"lever": "night_view", "name": f"{preset}Night", "point": preset})
                 words.append(f"a new night view, {preset}Night")
             elif act.lever == "preset_aim":
                 steps.append({"lever": "preset_aim", "point": preset})
-                words.append("a small re-aim of the preset (3% of the range at most) to take the lasting glare out of frame; "
-                             "sharpness is measured before and after")
+                words.append("a small re-aim of the preset (3% of the range at most) " + (
+                    "towards where people are seen; " if diag.problem == "aim" else "to take the lasting glare out of frame; ")
+                    + "sharpness and focus are checked before it is saved")
             else:
                 steps.append({"lever": act.lever, "change": act.change})
                 words.append(act.lever)
@@ -694,6 +762,13 @@ class Engine:
         try:
             if steps[0]["lever"] in ("night_view", "preset_aim"):
                 aim = steps[0]["lever"] == "preset_aim"
+                if diag.problem == "aim":   # the offset comes from where people are, not from a search for less glare
+                    act = diag.actions[0]
+                    plan = {**plan, "steps": [{**steps[0], "pan": act.x, "tilt": act.y, "sharp_before": metrics.sharp}],
+                            "change": f"Re-aim {preset} towards where people are: pan {(act.x or 0) * 100:+.1f}%, tilt {(act.y or 0) * 100:+.1f}%"}
+                    row = self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "pending", structural=structural, plan=plan)
+                    self._notify(self.store.decision(row), "suggested")
+                    return row
                 found = self._search_night_view(cs, preset, metrics, aim=aim)
                 if found is None:
                     return self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "observed", structural=True,
@@ -731,13 +806,75 @@ class Engine:
         try:
             if any(s["lever"] == "zoom_nudge" for s in steps):
                 self._nudge(cs, float(next(s["size"] for s in steps if s["lever"] == "zoom_nudge")))
+            touch = next((s for s in steps if s["lever"] == "touch_focus"), None)
+            if touch is not None:
+                self._touch(cs, touch)
             self.sleep(self.cfg.quality.isp_settle_sec)
             frame = cs.camera.snapshot()
             return frame, metrics_mod.compute(frame)
         finally:
+            if any(s["lever"] == "touch_focus" for s in steps):
+                self._refocus_from_preset(cs, steps)
             if isp:
                 defaults = {k: self.levers[k].default for k in isp if k in self.levers}
                 self._write_isp(cs, {k: prior.get(k, defaults.get(k, v)) for k, v in isp.items()})
+
+    def _touch(self, cs: _Cam, step: dict[str, Any]) -> None:
+        """Aim the camera's autofocus at a point: ``touchFocusX/Y`` are 0..10000. It moves no preset."""
+        if not self._budget(cs, "move"):
+            raise Refused("move budget used up for this hour")
+        self.store.spend(cs.id, "move")
+        if cs.camera.isp({"touchFocusX": round(step["x"] * 10000), "touchFocusY": round(step["y"] * 10000)}) is False:
+            raise Refused("the camera refused the touch focus")
+        self.sleep(AF_SETTLE_SEC)
+
+    def _refocus_from_preset(self, cs: _Cam, steps: list[dict[str, Any]]) -> None:
+        """Go back to the preset: the camera refocuses from the focus the preset stores, so a trial leaves nothing behind."""
+        token = self._token_for(cs, str(next(s["point"] for s in steps if s["lever"] == "touch_focus")))
+        if token is not None:
+            with contextlib.suppress(OspreyError):
+                cs.camera.goto(token)
+
+    def _focus_known(self, cs: _Cam, token: int) -> tuple[int | None, int | None]:
+        """``(stored, live)`` motor focus: the preset's stored value and the one the camera has now. None when unreadable."""
+        def num(v: Any) -> int | None:
+            return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        stored = next((num(p.get("focus")) for p in cs.camera.presets() if int(p["token"]) == token), None)
+        live = num(((cs.camera.state().get("ptz") or {}).get("raw") or {}).get("focus"))
+        return stored, live
+
+    def _focus_not_lower(self, cs: _Cam, token: int) -> bool:
+        """May the preset be saved now? Only when both focus values are readable and the camera's is not below the stored one."""
+        stored, live = self._focus_known(cs, token)
+        return stored is not None and live is not None and live >= stored
+
+    def _apply_touch(self, cs: _Cam, row: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
+        """Touch-focus a point, and save the preset only when the picture is as sharp and the focus is not lower.
+
+        Otherwise the camera goes back to the preset and the stored focus is untouched, so the hand-tuned value can
+        only go up. Undoing a saved touch focus does not lower it again, by design.
+        """
+        token = self._token_for(cs, row["preset"])
+        if token is None:
+            raise Refused(f"{row['preset']} is no longer a saved preset")
+        self._go(cs, token, (0.0, 0.0))
+        self.sleep(AF_SETTLE_SEC)
+        sharp_before = metrics_mod.compute(cs.camera.snapshot()).sharp
+        self._touch(cs, step)
+        sharp_after = metrics_mod.compute(cs.camera.snapshot()).sharp
+        saved = False
+        if sharp_after >= sharp_before and self._focus_not_lower(cs, token) and self._budget(cs, "preset"):
+            self.store.spend(cs.id, "preset")
+            cs.camera.update_preset(token)
+            saved = True
+        if not saved:
+            cs.camera.goto(token)   # the stored focus is what the camera refocuses from
+        applied = {"touch_focus": {"token": token, "sharp_before": sharp_before, "sharp_after": sharp_after, "saved": saved}}
+        if not saved:
+            self.store.update_decision(row["id"], status="failed", resolved_at=self.clock(), body={
+                "reason": "the focus was not better and higher than the preset's, so nothing was saved"})
+            raise Refused("touch focus did not improve on the preset's focus, so the preset was left alone")
+        return applied
 
     def _nudge(self, cs: _Cam, size: float) -> None:
         if not self._budget(cs, "move"):
@@ -826,6 +963,8 @@ class Engine:
                 applied = self._apply_night_view(cs, row, steps[0])
             elif steps and steps[0]["lever"] == "preset_aim":
                 applied = self._apply_aim(cs, row, steps[0])
+            elif steps and steps[0]["lever"] == "touch_focus":
+                applied = self._apply_touch(cs, row, steps[0])
             else:
                 applied = self._apply_isp(cs, steps, prior)
             self.sleep(self.cfg.quality.isp_settle_sec)
@@ -899,6 +1038,11 @@ class Engine:
         sharp_before = metrics_mod.compute(cs.camera.snapshot()).sharp
         self._go(cs, token, (float(step["pan"]), float(step["tilt"])))
         self.sleep(AF_SETTLE_SEC)
+        if not self._focus_not_lower(cs, token):   # saving would store a focus below the one the preset has
+            cs.camera.goto(token)
+            self.store.update_decision(row["id"], status="failed", resolved_at=self.clock(), body={
+                "reason": "the camera's focus at the new aim is below the preset's, so nothing was saved"})
+            raise Refused("the focus at the new aim is lower than the preset's, so the preset was left alone")
         self.store.spend(cs.id, "preset")
         cs.camera.update_preset(token)
         cs.camera.goto(token)
@@ -1060,7 +1204,9 @@ class Engine:
         cs = self.cams[row["camera"]]
         self.store.update_decision(decision_id, status="rejected", resolved_at=self.clock(), body={"reason": reason or "rejected"})
         self.store.add_feedback(decision_id, principal, "reject", reason, note)
-        if row.get("capability") != "patrol":
+        if row.get("capability") == "patrol":
+            self.patrol.reject(cs, row)
+        else:
             self._learn_feedback(cs, row, "reject", reason)
         out = self.store.decision(decision_id) or row
         self._notify(out, "rejected")

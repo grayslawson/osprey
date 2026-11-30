@@ -333,6 +333,7 @@ def preset_list(camera: Camera | None, thumbs: Callable[[int], bool]) -> list[di
             "name": preset.name,
             "home": preset.name.strip().casefold() == "home",
             "position": _normalised(camera, preset.position),
+            "focus": preset.position.focus,   # stored motor focus: Assist never saves a lower one
             "thumbnail": thumbs(index),
         }
         for index, preset in sorted(camera.presets.items())

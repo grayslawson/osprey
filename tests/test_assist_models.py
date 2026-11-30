@@ -443,3 +443,15 @@ def test_debug_prompts_records_prompt_and_reply_without_pictures_or_the_key(env:
     assert lines[0]["prompt"] == {"model": "m", "system": "be brief", "text": "describe", "images": 1}
     assert lines[1]["prompt"]["state"] == ["note", "<image>"] and lines[0]["reply"] == {"x": 1}
     assert JPEG_B64 not in text and "sk-test-secret" not in text
+
+
+def test_example_pictures_go_only_where_the_current_picture_may_go(env: Env) -> None:
+    script(env, chat=chat_body(GOOD_CHAT))
+    ctx = dataclasses.replace(CTX, example_frames=(("a glare case the owner accepted", b"\xff\xd8EX1"), ("a blur case", b"\xff\xd8EX2")))
+    for prov_ok, task_ok, expect in [(True, True, 3), (True, False, 0), (False, True, 0)]:
+        env.stub.requests.clear()
+        env.decider("chat", prov={"allow_frames": prov_ok}, send_frames=task_ok).diagnose(ctx, RULES, JPEG)
+        parts = env.stub.requests[0]["json"]["messages"][1]["content"]
+        assert len([p for p in parts if p.get("type") == "image_url"]) == expect
+        text = parts[0]["text"]
+        assert ("image 2 is a glare case the owner accepted" in text) is bool(expect)

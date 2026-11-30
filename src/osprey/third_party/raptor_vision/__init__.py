@@ -11,7 +11,17 @@ from importlib import metadata
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .frigate import Change, FrigateClient, FrigateError, Writer, WriteRefused
+    from .frigate import (
+        Change,
+        FrigateClient,
+        FrigateError,
+        ProfileChange,
+        ProfileSettingChange,
+        Removal,
+        SettingChange,
+        Writer,
+        WriteRefused,
+    )
     from .interest import interest
     from .label import Labeller
     from .labels import LABELS
@@ -33,7 +43,8 @@ _EXPORTS = {
     "label": ("Labeller",),
     "interest": ("interest",),
     "mapstore": ("MapStore",),
-    "frigate": ("Change", "FrigateClient", "FrigateError", "Writer", "WriteRefused"),
+    "frigate": ("Change", "FrigateClient", "FrigateError", "ProfileChange", "ProfileSettingChange", "Removal", "SettingChange",
+               "Writer", "WriteRefused"),
 }
 _WHERE = {name: mod for mod, names in _EXPORTS.items() for name in names}
 __all__ = ["__version__", *sorted(_WHERE)]
