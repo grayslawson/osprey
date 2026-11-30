@@ -71,7 +71,7 @@ COPY pyunifiwire/src /opt/osprey/pyunifiwire/src
 COPY pyunifiwire/LICENSE /opt/osprey/pyunifiwire/LICENSE
 COPY LICENSE NOTICE /opt/osprey/
 COPY docker/entrypoint.sh /usr/local/bin/osprey-entrypoint
-COPY docker/osprey_health.py /usr/local/bin/osprey-healthcheck
+COPY osprey/healthcheck.py /usr/local/bin/osprey-healthcheck
 COPY scripts/osprey scripts/osprey-doctor.sh /opt/osprey/scripts/
 # a+rX: a checkout made under a strict umask must not yield an unreadable image.
 RUN chmod -R a+rX /opt/osprey \

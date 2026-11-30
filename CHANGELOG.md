@@ -15,6 +15,13 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 - New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
   configurable Frigate MQTT login (read by the Frigate ingest that follows).
 
+### Commands
+- One `osprey` dispatcher (`osprey/cli.py`) for every command, in the wheel, the
+  container, the Nix package and a checkout. New: `healthcheck`, `config validate`,
+  `cert show|ensure`, `setup`, `manage`, `custody`; `adopt` stays as an alias.
+- `STATE_DIRECTORY` and systemd `CREDENTIALS_DIRECTORY` are understood, so a unit
+  needs no extra flags for its state directory or secrets.
+
 ## [0.9.0b7] - 2026-11-24
 
 ### Controller

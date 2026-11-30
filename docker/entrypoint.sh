@@ -9,6 +9,11 @@
 #   protect-guard ...  check/create the UniFi firewall policy that keeps
 #                      Protect from adopting the physical camera
 #   assist [OPTS...]   the optional Assist helper: run, eval, replay, purge
+#   manage             same as adopt
+#   setup              run with the browser setup wizard open
+#   config validate    check the config file without starting anything
+#   custody ...        move a camera between controllers
+#   cert show|ensure   the control certificate's fingerprint, or create it
 #   healthcheck        exit 0 when GET /healthz on the ONVIF listener returns 200
 #   version            print the packaged Osprey version
 #   -<flag> ...        shorthand for `run -<flag> ...`
@@ -79,7 +84,9 @@ case "$1" in
     probe) shift; exec python3 /opt/osprey/osprey/probe.py "$@" ;;
     adopt) shift; exec python3 /opt/osprey/osprey/manage.py "$@" ;;
     protect-guard) shift; exec python3 /opt/osprey/osprey/protect_guard.py "$@" ;;
+    manage) shift; exec python3 /opt/osprey/osprey/manage.py "$@" ;;
     assist) shift; PYTHONPATH="/opt/osprey/osprey${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m assist.cli "$@" ;;
+    setup|config|custody|cert) exec python3 /opt/osprey/osprey/cli.py "$@" ;;
     healthcheck) shift; exec python3 /usr/local/bin/osprey-healthcheck "$@" ;;
     version) cat /opt/osprey/VERSION ;;
     *) exec "$@" ;;

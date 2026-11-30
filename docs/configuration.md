@@ -203,6 +203,31 @@ Prefer the `_FILE` forms. See [authentication](authentication.md) and
 a maintainer tool for moving a camera between controllers, not part of a
 normal install.
 
+## Commands
+
+`osprey` with no command, or with a leading `--flag`, runs the controller. Other
+commands (`osprey help` lists them):
+
+| Command | Does |
+|---|---|
+| `run`, `setup` | Run the controller; `setup` opens the browser setup wizard. |
+| `doctor` | Read-only deployment diagnostics. |
+| `healthcheck` | Exit 0 when `/healthz` answers (the container health check). |
+| `version` | Print the version. |
+| `config validate [--config FILE]` | Check a config file the way the controller will, starting nothing. |
+| `cert show\|ensure [--cert FILE]` | Print the control certificate's subject, expiry and SHA-256 fingerprint (never the key), or create it. |
+| `manage` (`adopt`), `custody`, `probe`, `protect-guard`, `assist` | The tools described in their own guides. |
+
+**State directory.** `OSPREY_STATE_DIR`, else systemd's `STATE_DIRECTORY`. When
+set, the default config file is `osprey.json` and the certificate `osprey.pem`
+in it (a pre-0.9 `cuckoo.*` beside them is still used). An explicit `--config`,
+`--cert`, `OSPREY_CONFIG_FILE` or `OSPREY_CERT_FILE` wins.
+
+**Secrets.** Each secret is a file named by a `*_FILE` variable. When the
+variable is unset, a file of the same name in systemd's `CREDENTIALS_DIRECTORY`
+(`LoadCredential=`) is used: `admin-password`, `onvif-password`, `rtsp-password`,
+`unifi-api-key`, `assist-token`.
+
 ## Flags
 
 `osprey --help` lists every flag. Those without a config key:

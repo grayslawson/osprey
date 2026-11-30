@@ -47,7 +47,7 @@ stdenvNoCC.mkDerivation {
 
     # unifiwire.certs shells out to openssl; the operator preview uses ffmpeg.
     makeWrapper ${pythonEnv.interpreter} $out/bin/osprey \
-      --add-flags $share/osprey/main.py \
+      --add-flags $share/osprey/cli.py \
       --set PYTHONPATH $share/pyunifiwire/src \
       --set PYTHONDONTWRITEBYTECODE 1 \
       --prefix PATH : ${lib.makeBinPath [ openssl ffmpeg-headless ]}

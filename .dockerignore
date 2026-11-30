@@ -6,7 +6,6 @@
 !docker/
 !docker/Dockerfile
 !docker/entrypoint.sh
-!docker/osprey_health.py
 !osprey/
 !osprey/**
 !pyunifiwire/

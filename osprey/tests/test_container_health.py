@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 spec = importlib.util.spec_from_file_location(
-    "osprey_health", Path(__file__).resolve().parents[2] / "docker" / "osprey_health.py"
+    "osprey_health", Path(__file__).resolve().parents[1] / "healthcheck.py"
 )
 assert spec and spec.loader
 health = importlib.util.module_from_spec(spec)
