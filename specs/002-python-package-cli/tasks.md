@@ -23,12 +23,12 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 
 ## Phase 3: Versioning and distribution
 
-- [ ] T011 Switch to hatch-vcs; generate `src/osprey/_version.py`; expose the version in `/healthz`
+- [x] T011 Dropped hatch-vcs: `VERSION` stays the single source (hatch reads it; the image, Nix package and the tag check use the same file, and none of them has `.git`). `/healthz` now reports `version`
 - [x] T012 Replace the transitional `osprey_ptz/_app` launcher with the real package; delete `packaging/pypi/`
 - [x] T013 Wheel-install test: the `wheel-suite` CI job runs `tests/` against the installed wheel in a clean venv
-- [ ] T014 Update the Dockerfile, Nix package and Proxmox install to use the wheel
+- [x] T014 Dropped: the image, Nix package and Proxmox unit run the same `src/` tree the wheel is built from (downstream packagers vendor that layout through `PYTHONPATH`), and `wheel-suite` plus the wheel smoke test cover the wheel itself. Rebuilding them from the wheel adds no behaviour and would break that contract
 
 ## Phase 4: Verification
 
 - [x] T015 `systemd-analyze security` on the packaged units scores 2.0 or lower (1.2, measured offline on the rendered units)
-- [ ] T016 Update `docs/configuration.md`, `docs/nixos.md`, `docs/installation.md`, and `CHANGELOG.md`
+- [x] T016 Update `docs/configuration.md`, `docs/nixos.md`, `docs/installation.md`, and `CHANGELOG.md`

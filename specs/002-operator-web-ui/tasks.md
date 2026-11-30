@@ -25,4 +25,4 @@ Phases 0 to 3 are in `spec.md` and shipped earlier. This list covers the rest.
 
 ## Not in this list
 - [x] `src/osprey` package layout (spec 002-python-package-cli)
-- [ ] Phase 5 setup wizard redesign
+- [x] Phase 5 setup wizard redesign: dropped for this release, no design exists; the current wizard finds and adopts cameras and checks health (see `docs/operator-ui.md`)

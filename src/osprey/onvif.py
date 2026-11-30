@@ -41,6 +41,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from . import arbitration
 from . import discovery
+from .version import get_version
 from . import identity as device_identity
 from . import ptz
 from .media import BANDWIDTH_WINDOW
@@ -1324,6 +1325,7 @@ class Services:
             return HTTPStatus.SERVICE_UNAVAILABLE, {"status": "waiting", "camera": False}
         body: dict[str, object] = {
             "status": "ok",
+            "version": get_version(),
             "camera": True,
             "camera_connected": self.backend.camera_connected(),
             "adopted": camera.adopted,
