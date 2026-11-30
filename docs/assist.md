@@ -101,6 +101,9 @@ from the Presets tab if you do not want it.
 - It keeps at most one open suggestion or unverified change per view.
 - A lever that flips direction twice in six hours is frozen, and Assist asks you
   instead.
+- More than 3 automatic setting changes to one view in an hour freezes that view:
+  Assist drops to suggest for it, files its next suggestion with a notice, and
+  thaws the view when the scene changes (day to night or back).
 - It never edits `sentry.json`. A night view goes through the same API call the
   console uses.
 - `quiet_hours` (for example `["22:00-06:00"]`) stops moves. Setting changes
@@ -315,7 +318,16 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `privacy.*` | off | `redact_names`, `debug_prompts` (accepted, not implemented yet: the prompts live in the shared `raptor-vision` library). |
 
 Default levers: `aeTargetPercent`, `brightness`, `contrast`, `sharpness`,
-`denoise`, `hdr`, `zoom_nudge` and `night_view`.
+`denoise`, `hdr`, `zoom_nudge`, `night_view`, `gain` and `shutter`.
+
+`gain` and `shutter` are the last rungs of their ladders (dark night picture, too bright
+picture, soft picture, noise), and their default limits are narrow: gain 0 to 30 in steps of
+5, shutter 60 to 480 in steps of 60. The camera accepts far more; widen them under
+`capabilities.quality.limits`. Their starting values are assumed, because the camera cannot
+be read back, and each plan says so. `icrSensitivity` (30 to 70, steps of 10, the last rung
+for a dim daytime picture) and `touch_focus` are off until you list them under `levers`;
+`touch_focus` is reserved and does nothing yet, because a re-focus can undo a hand-tuned
+preset focus.
 
 Set `OSPREY_ASSIST_CONFIG` to use a config file somewhere else.
 

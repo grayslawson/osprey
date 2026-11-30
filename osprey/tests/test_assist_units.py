@@ -38,7 +38,7 @@ def test_defaults_are_off_and_safe() -> None:
 @pytest.mark.parametrize("raw", [
     {"nope": 1}, {"osprey": {"url": "ftp://x"}}, {"listen": {"port": 0}}, {"capabilities": {"magic": {}}},
     {"capabilities": {"quality": {"mode": "reckless"}}}, {"capabilities": {"quality": {"levers": ["wdr"]}}},
-    {"capabilities": {"quality": {"levers": ["gain"]}}}, {"tasks": {"quality.nope": {}}},
+    {"capabilities": {"quality": {"levers": ["touch_focus"]}}}, {"tasks": {"quality.nope": {}}},
     {"tasks": {"quality.diagnose": {"mode": "model", "provider": "x", "model": "m"}}},
     {"guardrails": {"quiet_hours": ["25:00-26:00"]}}, {"storage": {"frames_days": 0}}, {"providers": {"p": {"kind": "chat"}}},
     {"capabilities": {"quality": {"problems": ["rust"]}}}, {"privacy": {"debug_prompts": "yes"}},
@@ -76,6 +76,18 @@ def test_ladders_follow_the_scene_and_skip_what_is_off_or_cooling() -> None:
     assert [a.lever for a in lv.candidates("glare", "NIGHT", levers, frozenset({"night_view"}))] == ["aeTargetPercent", "hdr"]
     assert [a.lever for a in lv.candidates("blur", "DAY", levers)] == ["zoom_nudge", "sharpness"]  # touch_focus is opt-in
     assert lv.candidates("noise", "DAY", levers) == ()
+
+
+def test_gain_shutter_and_icr_rungs_are_conservative_and_come_last() -> None:
+    levers = lv.build_levers(["aeTargetPercent", "brightness", "contrast", "denoise", "gain", "shutter", "icrSensitivity"], {})
+    def names(problem: str, scene: str) -> list[str]:
+        return [a.lever for a in lv.candidates(problem, scene, levers)]
+
+    assert names("under", "NIGHT")[-2:] == ["gain", "shutter"] and names("under", "DAY")[-1] == "icrSensitivity"
+    assert names("over", "DAY")[-1] == "shutter" and names("noise", "NIGHT")[-1] == "gain"
+    assert (lv.DEFAULT_LEVERS["gain"].hi, lv.DEFAULT_LEVERS["shutter"].lo, lv.DEFAULT_LEVERS["icrSensitivity"].lo) == (30, 60, 30)
+    assert lv.next_value(lv.DEFAULT_LEVERS["gain"], {"gain": 30}, 5) is None  # stops at the conservative cap
+    assert "gain" in acfg.parse({}).quality.levers and "icrSensitivity" not in acfg.parse({}).quality.levers
 
 
 def test_values_are_stepped_clamped_and_stop_at_the_limit() -> None:

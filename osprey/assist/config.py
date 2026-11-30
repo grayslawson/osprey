@@ -82,7 +82,7 @@ class Quality:
     mode: str = "suggest"
     problems: tuple[str, ...] = ("glare", "blur", "under", "over", "noise")
     levers: tuple[str, ...] = ("aeTargetPercent", "brightness", "contrast", "sharpness", "denoise", "hdr",
-                               "zoom_nudge", "night_view")
+                               "zoom_nudge", "night_view", "gain", "shutter")
     limits: dict[str, dict[str, float]] = field(default_factory=dict)
     periodic_min: float = 10
     settle_sec: float = 3
