@@ -72,7 +72,7 @@ _MOVES: Final = re.compile(_CAMERA + r"/(ptz/move|ptz/center|presets|presets/\d{
 # What the console may forward to Assist (``/api/v1/assist/...``). Nothing else is proxied.
 PROXY_ROUTES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
     (method, re.compile(pattern)) for method, pattern in (
-        ("GET", r"/(status|settings|decisions|decisions/\d{1,12}|frames/[A-Za-z0-9_.-]{1,80}\.jpg)"),
+        ("GET", r"/(status|settings|insights|decisions|decisions/\d{1,12}|frames/[A-Za-z0-9_.-]{1,80}\.jpg)"),
         ("GET", r"/survey/(status|maps|map|proposals|frigate\.json|(panorama\.jpg|overlay\.png|preview\.jpg)"
                 r"|proposals/\d{1,12}/preview\.jpg)"),
         ("POST", r"/(settings|check|decisions/\d{1,12}/(approve|reject|snooze|undo))"),
@@ -80,7 +80,7 @@ PROXY_ROUTES: Final[tuple[tuple[str, re.Pattern[str]], ...]] = tuple(
         ("DELETE", r"/data"),
     )
 )
-PROXY_QUERY: Final = frozenset({"status", "limit", "before", "camera", "capability", "kind", "pan", "tilt", "zoom", "map"})
+PROXY_QUERY: Final = frozenset({"status", "limit", "before", "camera", "capability", "days", "kind", "pan", "tilt", "zoom", "map"})
 PROXY_MAX_BYTES: Final = 8 * 1024 * 1024
 PROXY_TIMEOUT_SEC: Final = 15.0
 

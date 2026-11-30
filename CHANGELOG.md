@@ -8,6 +8,11 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 
 ## [Unreleased]
 
+### Console
+- Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
+  share of the samples, model calls and cost by task and day, and suggestion
+  outcomes. Backed by `GET /insights` on Assist.
+
 ### Assist
 - A preset-arrival event: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival`, and
   `GET /arrival` on Assist's API, each with a per-camera `seq`; a sibling `preset_changed` event for edited
