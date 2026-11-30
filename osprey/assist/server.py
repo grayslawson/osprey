@@ -104,6 +104,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._survey(engine, method, path, query, principal)
             elif method == "GET" and path in ("/status", "/settings"):
                 self._json(200, engine.status())
+            elif method == "GET" and path == "/arrival":
+                self._json(200, {"cameras": {c: engine.last_events.get(c, {}) for c in engine.cams}})
             elif method == "GET" and path == "/decisions":
                 self._list(engine, query)
             elif method == "GET" and (m := _FRAME.fullmatch(path)):

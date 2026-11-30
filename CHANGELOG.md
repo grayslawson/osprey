@@ -6,6 +6,15 @@ of the GitHub release. See cliff.toml and CONTRIBUTING.md. The sections for
 0.9.0b1 to 0.9.0b3 were written by hand, before the notes came from git-cliff,
 and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff output.
 
+## [Unreleased]
+
+### Assist
+- A preset-arrival event: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival`, and
+  `GET /arrival` on Assist's API, each with a per-camera `seq`; a sibling `preset_changed` event for edited
+  presets. Other software (Kestrel, automations) can switch per-preset settings on arrival.
+- New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
+  configurable Frigate MQTT login (read by the Frigate ingest that follows).
+
 ## [0.9.0b7] - 2026-11-24
 
 ### Controller

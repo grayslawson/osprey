@@ -308,6 +308,10 @@ class Notifier:
                 self._retained[topic] = data
         self._send(topic, data, retain)
 
+    def publish_event(self, camera: str, name: str, event: dict[str, Any]) -> None:
+        """A non-retained event for other software (Kestrel, automations): ``<base>/<device>/assist/<camera>/<name>``."""
+        self._pub(f"{self.p}/{camera}/{name}", event)
+
     # -- discovery
     def _device(self) -> dict[str, Any]:
         return {"identifiers": [self._ident], "name": f"Osprey Assist ({self.cfg.device})",

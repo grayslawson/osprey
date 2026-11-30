@@ -10,7 +10,7 @@ from typing import Any, Final
 
 from .decide import TaskConfig, parse_task
 from .levers import DEFAULT_LEVERS, build_levers
-from .notify import NotifyConfig, parse_notify
+from .notify import BrokerConfig, NotifyConfig, parse_notify
 from .providers import ProviderConfig, parse_provider
 from .types import MODES, PROBLEMS
 
@@ -166,6 +166,19 @@ class Privacy:
 
 
 @dataclass(frozen=True)
+class FrigateIngest:
+    """Frigate's MQTT feed: events, and whether its autotracker is tracking. Needs its own broker login."""
+
+    broker: BrokerConfig = field(default_factory=BrokerConfig)
+    topic_prefix: str = "frigate"
+    camera_map: dict[str, str] = field(default_factory=dict)      # Osprey camera id -> Frigate camera name
+    detect_size: dict[str, tuple[int, int]] = field(default_factory=dict)  # Frigate camera -> detect width, height
+    gate_on_events: bool = True      # a moving Frigate event on the camera holds Assist's moves back
+    event_fresh_sec: float = 30      # an event not updated in this long no longer counts as in progress
+    active_max_sec: float = 600      # a missed OFF cannot hold Assist back longer than this
+
+
+@dataclass(frozen=True)
 class AssistConfig:
     enabled: bool = False
     osprey: OspreyLink = field(default_factory=OspreyLink)
@@ -180,6 +193,7 @@ class AssistConfig:
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     privacy: Privacy = field(default_factory=Privacy)
     survey: Survey = field(default_factory=Survey)
+    frigate: FrigateIngest | None = None
 
     @property
     def state_dir(self) -> Path:
@@ -291,9 +305,41 @@ def parse_survey(raw: Any) -> Survey:
         fov, sched, frigate)
 
 
+def parse_frigate(raw: Any, notify: NotifyConfig, cameras: tuple[str, ...]) -> FrigateIngest | None:
+    if raw is None:
+        return None
+    f = _only(raw, {"mqtt", "camera_map", "detect_size", "gate_on_events", "event_fresh_sec", "active_max_sec"}, "frigate")
+    m = _only(f.get("mqtt"), {"host", "port", "username", "password_file", "tls", "topic_prefix"}, "frigate.mqtt")
+    base = notify.broker   # same broker as notifications unless told otherwise; never the same login
+    port = int(_num(m, "port", base.port, 1, 65535, "frigate.mqtt"))
+    prefix = _text(m, "topic_prefix", "frigate", "frigate.mqtt") or "frigate"
+    if prefix.strip("/") != prefix or any(c in prefix for c in "+#"):
+        raise ValueError('"frigate.mqtt.topic_prefix" must be a plain topic prefix such as "frigate"')
+    broker = BrokerConfig(_text(m, "host", base.host, "frigate.mqtt") or base.host, port,
+                          _text(m, "username", None, "frigate.mqtt"), _text(m, "password_file", None, "frigate.mqtt"),
+                          _flag(m, "tls", base.tls, "frigate.mqtt"))
+    cmap = f.get("camera_map", {})
+    if not isinstance(cmap, dict) or not all(isinstance(k, str) and isinstance(v, str) and v and not any(c in v for c in "+#/")
+                                             for k, v in cmap.items()):
+        raise ValueError('"frigate.camera_map" maps an Osprey camera id to a Frigate camera name')
+    if not cmap:
+        raise ValueError('"frigate.camera_map" is needed: say which Frigate camera this Osprey camera is')
+    unknown = set(cmap) - set(cameras)
+    if unknown:
+        raise ValueError(f'"frigate.camera_map" names cameras not in "osprey.cameras": {", ".join(sorted(unknown))}')
+    sizes: dict[str, tuple[int, int]] = {}
+    for name, size in (f.get("detect_size") or {}).items():
+        if not (isinstance(size, list) and len(size) == 2 and all(isinstance(v, int) and not isinstance(v, bool) and v > 0
+                                                                   for v in size)):
+            raise ValueError('"frigate.detect_size" maps a Frigate camera to [width, height]')
+        sizes[str(name)] = (size[0], size[1])
+    return FrigateIngest(broker, prefix, dict(cmap), sizes, _flag(f, "gate_on_events", True, "frigate"),
+                         _num(f, "event_fresh_sec", 30, 1, 3600, "frigate"), _num(f, "active_max_sec", 600, 10, 86400, "frigate"))
+
+
 def parse(raw: Any) -> AssistConfig:
     top = _only(raw, {"enabled", "osprey", "listen", "storage", "providers", "tasks", "capabilities",
-                      "guardrails", "notify", "privacy", "survey"}, "config")
+                      "guardrails", "notify", "privacy", "survey", "frigate"}, "config")
     enabled = _flag(top, "enabled", False, "config")
     o = _only(top.get("osprey"), {"url", "token_file", "cameras"}, "osprey")
     url = _text(o, "url", OspreyLink.url, "osprey") or OspreyLink.url
@@ -394,8 +440,9 @@ def parse(raw: Any) -> AssistConfig:
         task = tasks[name]
         if task.mode != "rules" and not task.send_frames:
             raise ValueError(f'task "{name}" needs "send_frames": true: a model cannot judge a picture it is not sent')
+    notify = parse_notify(top.get("notify"))
     return AssistConfig(enabled, link, listen, storage, providers, tasks, quality, modes, guardrails,
-                        parse_notify(top.get("notify")), privacy, parse_survey(top.get("survey")))
+                        notify, privacy, parse_survey(top.get("survey")), parse_frigate(top.get("frigate"), notify, link.cameras))
 
 
 def load(path: str | os.PathLike[str] | None = None) -> AssistConfig:
