@@ -59,6 +59,7 @@ class SentrySnapshot:
     hold_remaining_sec: float = 0.0
     hold_reason: str = ""
     dwell_override: dict[str, float] = field(default_factory=dict)
+    dwell_remaining_sec: float = 0.0
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -72,6 +73,7 @@ class SentrySnapshot:
             "hold_remaining_sec": round(self.hold_remaining_sec, 1),
             "hold_reason": self.hold_reason,
             "dwell_override": dict(self.dwell_override),
+            "dwell_remaining_sec": round(self.dwell_remaining_sec, 1),
         }
 
 
@@ -213,6 +215,7 @@ class SentryPatrol:
                 self._last_error, self._moves,
                 max(0.0, self._hold_until - time.monotonic()), self._hold_reason,
                 dict(self._dwell_override) if time.monotonic() < self._dwell_until else {},
+                max(0.0, self._dwell_until - time.monotonic()),
             )
 
     def _night_now(self, clock: float) -> bool:

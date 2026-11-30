@@ -23,6 +23,7 @@ from .types import MODES
 
 log = logging.getLogger("osprey.assist.http")
 MAX_BODY: Final = 4096
+_EXEMPLAR = re.compile(r"/exemplars/(\d{1,12})/(pin|unpin)")
 _DECISION = re.compile(r"/decisions/(\d{1,12})(?:/(approve|reject|snooze|undo))?")
 _FRAME = re.compile(r"/frames/([0-9]{8}f?_[0-9a-f]{8})\.jpg")
 _REASONS: Final = ("not_a_problem", "wrong_fix", "looks_worse", "dont_touch")
@@ -115,6 +116,12 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(200, engine.store.insights(camera, min(30.0, max(0.25, days))))
             elif method == "GET" and path == "/arrival":
                 self._json(200, {"cameras": {c: engine.last_events.get(c, {}) for c in engine.cams}})
+            elif path == "/exemplars" and method == "GET":
+                self._json(200, {"exemplars": engine.store.exemplars(query.get("camera") or next(iter(engine.cams)))})
+            elif (m := _EXEMPLAR.fullmatch(path)) and method == "POST":
+                if not engine.store.pin_exemplar(int(m.group(1)), m.group(2) == "pin", engine.cfg.storage.max_exemplars):
+                    raise Refused("no such example, or the camera already has the most pinned examples it may")
+                self._json(200, {"ok": True})
             elif method == "GET" and path == "/decisions":
                 self._list(engine, query)
             elif method == "GET" and (m := _FRAME.fullmatch(path)):

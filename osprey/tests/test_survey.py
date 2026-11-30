@@ -14,7 +14,7 @@ from PIL import Image
 import assist.config as acfg
 from assist import survey_map as sm
 from assist import survey_plan as sp
-from assist.decide import Decider
+from assist.decide import Decider, TaskConfig
 from assist.engine import Engine
 from assist.providers import build_provider
 from assist.store import Store
@@ -516,6 +516,24 @@ def test_first_run_waits_for_the_owner_below_auto(tmp_path: Path, models: StubMo
     try:
         rig.svc.housekeeping()
         assert rig.svc.db.runs("default") == [] and rig.svc.status("default")["first_run"] is True
+    finally:
+        rig.close()
+
+
+def test_the_weekly_schedule_is_off_until_a_label_model_and_frigate_are_set_up(tmp_path: Path, models: StubModels) -> None:
+    rig = SRig(tmp_path, models=models, tasks={"survey.label": {"mode": "model", "provider": "stub", "model": "m", "send_frames": True}})
+    try:
+        base = {"url": "http://frigate.invalid"}
+        assert rig.svc.schedule() is None  # SRig turns it off explicitly; check the default below
+        rig.svc.cfg = acfg.parse({"survey": {}}).survey
+        assert rig.svc.schedule() is None  # a model, but no Frigate
+        rig.svc.cfg = acfg.parse({"survey": {"frigate": base}}).survey
+        assert rig.svc.schedule() == acfg.Schedule("11:00", "02:00", 7)  # both set up: the weekly default
+        rig.svc.cfg = acfg.parse({"survey": {"frigate": base, "schedule": None}}).survey
+        assert rig.svc.schedule() is None  # an explicit null still wins
+        rig.svc.e.cfg.tasks["survey.label"] = TaskConfig()  # no model: rules only
+        rig.svc.cfg = acfg.parse({"survey": {"frigate": base}}).survey
+        assert rig.svc.schedule() is None
     finally:
         rig.close()
 

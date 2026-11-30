@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import json
 from pathlib import Path
 from typing import Any
 
@@ -424,3 +425,21 @@ def test_judge_both_and_fallback(env: Env) -> None:
         script(env, chat=bad)
         assert env.decider("chat", "quality.judge").judge(JCTX, None, None, RV) == RV
     assert env.calls[-1]["ok"] is False
+
+
+def test_debug_prompts_records_prompt_and_reply_without_pictures_or_the_key(env: Env) -> None:
+    from assist.providers import debug_prompts
+
+    script(env, chat=chat_body({"x": 1}), dec=decisions_body({"q": choice("a", 0.9)}))
+    out = env.tmp / "prompts.jsonl"
+    chat, dec = env.provider("chat"), env.provider("decisions")
+    debug_prompts(chat, out)
+    debug_prompts(dec, out)
+    chat.complete("m", "be brief", "describe", [JPEG], None)  # type: ignore[union-attr]
+    dec.decide("m", ["note", JPEG], {"q": {}})  # type: ignore[union-attr]
+    text = out.read_text()
+    lines = [json.loads(line) for line in text.splitlines()]
+    assert [x["task"] for x in lines] == ["chat", "decide"]
+    assert lines[0]["prompt"] == {"model": "m", "system": "be brief", "text": "describe", "images": 1}
+    assert lines[1]["prompt"]["state"] == ["note", "<image>"] and lines[0]["reply"] == {"x": 1}
+    assert JPEG_B64 not in text and "sk-test-secret" not in text

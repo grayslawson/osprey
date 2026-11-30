@@ -29,6 +29,10 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   `cert show|ensure`, `setup`, `manage`, `custody`; `adopt` stays as an alias.
 - `STATE_DIRECTORY` and systemd `CREDENTIALS_DIRECTORY` are understood, so a unit
   needs no extra flags for its state directory or secrets.
+- Exemplars: approved and rejected decisions are kept (50 per camera, pinnable) and the closest ones go into model prompts; `GET /exemplars`, `POST /exemplars/<id>/pin`.
+- `privacy.debug_prompts` works: prompts and replies (no pictures) go to `prompts.jsonl`.
+- The Survey weekly schedule is off until a `survey.label` model and `survey.frigate` are configured (an explicit `schedule` still applies).
+- `survey.interest` is retired (it was never called); old configs naming it still load.
 
 ### Operator console
 - Live video for more than one viewer. The picture preview is one shared FFmpeg per camera (up to

@@ -151,8 +151,8 @@ Each task picks how it decides, in `tasks`:
 | `both` | Both run. If they name different problems, `on_disagree` says whether the rules win, the model wins, or nothing happens (`log`, the default). |
 
 The quality tasks are `quality.diagnose` (what is wrong, and which fix) and
-`quality.judge` (is the after picture better). Survey adds `survey.label`,
-`survey.interest` and `survey.change`; see [Survey](survey.md#model-tasks). A model answer that fails
+`quality.judge` (is the after picture better). Survey adds `survey.label`
+and `survey.change`; see [Survey](survey.md#model-tasks). A model answer that fails
 validation is logged and the rules decide, so a bad reply cannot change the
 camera.
 
@@ -276,9 +276,18 @@ Assist measures is the full-size one, so this only affects the stored copies.
 `osprey assist purge --yes` or **Forget everything** in the console deletes the
 frames, the log and what it learned. Your settings stay.
 
-Prompts are not logged. Names of presets are sent to a model unless you set
+Prompts are not logged unless you set `privacy.debug_prompts`. Names of presets are sent to a model unless you set
 `privacy.redact_names`. Keys come from a file or an environment variable and are
 never logged.
+
+## Learning from your answers
+
+Every Approve and Reject becomes an example: the problem, the change, your reason and the picture
+measurements at the time. The next time Assist asks a model what is wrong at a view, it sends the
+closest examples (the same view first) as text, so the model sees what you accepted and refused.
+Pictures of examples are not sent. At most `storage.max_exemplars` (50) are kept per camera, the oldest
+going first. Pin one to keep it and its picture for good: `POST /exemplars/<id>/pin` (and `/unpin`) on
+Assist's API, listed by `GET /exemplars`. Forgetting your data also forgets the examples.
 
 ## What was not verified on hardware
 
@@ -313,9 +322,9 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `guardrails.*` | see above | `moves_per_hour`, `isp_writes_per_hour`, `trials_per_hour`, `probe_sessions_per_night`, `max_probe_offsets`, `max_offset_frac`, `preset_changes_per_day`, `structural_in_auto`, `tracking_hold_sec`, `pending_expire_hours`, `quiet_hours`, `quiet_isp`. |
 | `providers`, `tasks` | none, rules | See Models. |
 | `notify.*` | MQTT on | `mqtt`, `mqtt_frames`, `ha_discovery`, `discovery_prefix`, `base_topic`, `device`, `broker`, `allow_auto_from_mqtt`, `ntfy`. |
-| `storage.*` | see Data | `dir`, `frame_store_px`, `frames_days`, `followup_frames_days`, `samples_days`, `decisions_days`, `max_frames_mb`. |
+| `storage.*` | see Data | `dir`, `frame_store_px`, `frames_days`, `followup_frames_days`, `samples_days`, `decisions_days`, `max_frames_mb`, `max_exemplars`. |
 | `frigate.*` | none | `camera_map` (Osprey camera to Frigate camera; used in preset events) and Frigate's MQTT login. |
-| `privacy.*` | off | `redact_names`, `debug_prompts` (accepted, not implemented yet: the prompts live in the shared `raptor-vision` library). |
+| `privacy.*` | off | `redact_names`, and `debug_prompts`: write every prompt and model reply, without pictures, to `prompts.jsonl` in the state directory (5 MB, then one rolled copy). It covers Survey's labeller too. Off by default; the file holds preset names and scene text, so turn it on to debug and off again. |
 
 Default levers: `aeTargetPercent`, `brightness`, `contrast`, `sharpness`,
 `denoise`, `hdr`, `zoom_nudge`, `night_view`, `gain` and `shutter`.
