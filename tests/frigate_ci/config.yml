@@ -1,0 +1,18 @@
+# Disposable Frigate for tests/test_frigate_live.py (CI job "frigate-live"). No hardware: CPU detector, a synthetic ffmpeg video.
+mqtt: {enabled: false}
+auth: {enabled: false}
+detectors: {cpu1: {type: cpu}}
+record: {enabled: false}
+cameras:
+  cam:
+    ffmpeg:
+      inputs:
+        - path: testsrc=size=1280x720:rate=5
+          input_args: -re -f lavfi
+          roles: [detect]
+    detect: {enabled: true, width: 1280, height: 720, fps: 5}
+    objects: {track: [person, car]}
+    zones:
+      porch_locked:
+        coordinates: 0.6,0.6,0.9,0.6,0.9,0.9,0.6,0.9
+        objects: [person]
