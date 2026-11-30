@@ -103,7 +103,7 @@ class Guardrails:
     max_offset_frac: float = 0.04
     preset_changes_per_day: int = 2
     structural_in_auto: bool = True
-    tracking_hold_sec: float = 15
+    tracking_hold_sec: float = 120
     pending_expire_hours: float = 72
     quiet_hours: tuple[str, ...] = ()
     quiet_isp: bool = False
@@ -385,7 +385,7 @@ def parse(raw: Any) -> AssistConfig:
         int(_num(gr, "trials_per_hour", 4, 0, 600, g)), int(_num(gr, "probe_sessions_per_night", 2, 0, 50, g)),
         int(_num(gr, "max_probe_offsets", 8, 1, 24, g)), _num(gr, "max_offset_frac", 0.04, 0.005, 0.10, g),
         int(_num(gr, "preset_changes_per_day", 2, 0, 50, g)), _flag(gr, "structural_in_auto", True, g),
-        _num(gr, "tracking_hold_sec", 15, 1, 3600, g), _num(gr, "pending_expire_hours", 72, 1, 8760, g),
+        _num(gr, "tracking_hold_sec", 120, 1, 3600, g), _num(gr, "pending_expire_hours", 72, 1, 8760, g),
         _hhmm(gr.get("quiet_hours", []), "guardrails.quiet_hours"), _flag(gr, "quiet_isp", False, g),
     )
     pv = _only(top.get("privacy"), {"redact_names", "debug_prompts"}, "privacy")

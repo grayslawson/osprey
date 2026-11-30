@@ -91,7 +91,7 @@ from the Presets tab if you do not want it.
 
 ## What it will not do
 
-- It does not move the camera while Frigate is tracking, while a person holds the
+- It does not move the camera while Frigate is tracking (or within `guardrails.tracking_hold_sec`, default 120 seconds, of its last move), while a person holds the
   camera, while another producer has the movement lease, or while the camera is
   moving. Osprey enforces the first two again on every move.
 - It keeps to budgets per camera: 6 moves and 6 setting changes an hour, 4 trials

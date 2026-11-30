@@ -2,5 +2,8 @@
 # requirements-ci.txt.
 #
 
+# Vendored upstream code (scripts/sync-raptor-vision.sh): fix it upstream, not here.
+exclude = ["osprey/third_party"]
+
 [lint]
 select = ["F", "B"]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Refresh osprey/third_party/raptor_vision from a raptor-vision release tag. Usage: scripts/sync-raptor-vision.sh v0.2.0
+# Refresh osprey/third_party/raptor_vision from a raptor-vision release tag. Usage: scripts/sync-raptor-vision.sh v0.3.0
 set -eu
 
 tag=${1:?usage: sync-raptor-vision.sh vX.Y.Z}
