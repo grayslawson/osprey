@@ -94,6 +94,8 @@ curl -s --cookie cookies.txt -H "X-CSRF-Token: $TOKEN" \
 | DELETE | `/api/v1/cameras/{cam}/sentry/hold` | End the hold now. |
 | POST | `/api/v1/cameras/{cam}/sentry/dwell` | `{"dwell_sec": {"gate": 60}, "ttl_sec": 1-86400}` overrides per point dwell for a while. |
 | DELETE | `/api/v1/cameras/{cam}/sentry/dwell` | Drop the override. |
+| GET | `/api/v1/backup?assist=skip` | Download one JSON bundle: every camera's presets (with `focus`), its patrol, and Assist's settings and learning. `assist=skip` leaves Assist out. No credentials or pictures. |
+| POST | `/api/v1/backup/restore` | `{"bundle", "dry_run"?}`. The bundle is checked in full first (`400 bad_backup`). Presets in the bundle overwrite the same slots; other presets stay. A snapshot of what is replaced goes to `<state>/backups/`. Any failure puts everything back (`409 restore_failed`, with a hint). |
 | GET, POST, DELETE | `/api/v1/assist/...` | The console's door to [Osprey Assist](#osprey-assist-routes). `404 no_assist` unless Assist is switched on. |
 
 ### `ptz/move`

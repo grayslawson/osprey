@@ -43,6 +43,8 @@ import arbitration
 import assist_scope
 import livews
 import privacy
+
+import backup
 from firmware import firmware_status
 from onboarding import Onboarding, OnboardingError
 import ptz
@@ -376,6 +378,9 @@ class WebApp:
         self.privacy_store: privacy.PrivacyStore | None = None
         self._zones: dict[str, list[privacy.Zone]] = {}
 
+        # Where a restore keeps the state it replaced. None refuses restores.
+        self.backup_dir: Path | None = None
+
     def close(self) -> None:
         self._stopping.set()
 
@@ -457,6 +462,14 @@ class WebApp:
         if path == "/sentry" and method == "GET":
             self._send_json(h, HTTPStatus.OK, self.sentry_overview())
             return
+        if path == "/backup" and method == "GET":
+            document = self.backup_export(request.query.get("assist") != ["skip"])
+            self._send_json(h, HTTPStatus.OK, document, headers=(
+                ("Content-Disposition", 'attachment; filename="osprey-backup.json"'),))
+            return
+        if path == "/backup/restore" and method == "POST":
+            self._send_json(h, HTTPStatus.OK, self.backup_restore(self._read_json(h, backup.MAX_BYTES)))
+            return
         if path == "/assist" or path.startswith("/assist/"):
             self._assist_proxy(request, path[len("/assist"):] or "/")
             return
@@ -527,6 +540,29 @@ class WebApp:
         except BlockingIOError:
             raise ApiError(HTTPStatus.CONFLICT, "ptz_busy", "another producer is moving the camera") from None
 
+    def _assist_fetch(self, method: str, rest: str, data: bytes | None,
+                      limit: int = assist_scope.PROXY_MAX_BYTES) -> tuple[int, str, bytes]:
+        """One authenticated call to Assist: (status, content type, body)."""
+        link = self.assist
+        if link is None:
+            raise ApiError(HTTPStatus.NOT_FOUND, "no_assist", "Osprey Assist is not set up")
+        upstream = urllib.request.Request(
+            link.url.rstrip("/") + rest, data=data, method=method,
+            headers={"Authorization": f"Bearer {link.token}", "X-Osprey-Principal": "console",
+                     "Content-Type": "application/json", "Accept": "application/json, image/jpeg, image/png"},
+        )
+        try:
+            with urllib.request.urlopen(upstream, timeout=assist_scope.PROXY_TIMEOUT_SEC) as reply:  # noqa: S310
+                status, kind, payload = reply.status, reply.headers.get("Content-Type", ""), reply.read(limit + 1)
+        except urllib.error.HTTPError as exc:
+            status, kind, payload = exc.code, exc.headers.get("Content-Type", ""), exc.read(limit + 1)
+        except (urllib.error.URLError, OSError, ValueError):
+            raise ApiError(HTTPStatus.BAD_GATEWAY, "assist_unreachable", "Osprey Assist did not answer",
+                           "Check that it is running and that assist.url is right.") from None
+        if len(payload) > limit:
+            raise ApiError(HTTPStatus.BAD_GATEWAY, "assist_too_large", "Osprey Assist sent too much data")
+        return status, kind, payload
+
     def _assist_proxy(self, request: _Request, rest: str) -> None:
         """Forward a console request to Assist, which trusts only this process."""
         h = request.handler
@@ -545,22 +581,8 @@ class WebApp:
             f"{quote(key)}={quote(value[0])}" for key, value in sorted(request.query.items())
             if key in assist_scope.PROXY_QUERY and value
         )
-        upstream = urllib.request.Request(
-            link.url.rstrip("/") + rest + (f"?{query}" if query else ""),
-            data=data if request.method in ("POST", "PUT") else None, method=request.method,
-            headers={"Authorization": f"Bearer {link.token}", "X-Osprey-Principal": "console",
-                     "Content-Type": "application/json", "Accept": "application/json, image/jpeg, image/png"},
-        )
-        try:
-            with urllib.request.urlopen(upstream, timeout=assist_scope.PROXY_TIMEOUT_SEC) as reply:  # noqa: S310
-                status, kind, payload = reply.status, reply.headers.get("Content-Type", ""), reply.read(assist_scope.PROXY_MAX_BYTES + 1)
-        except urllib.error.HTTPError as exc:
-            status, kind, payload = exc.code, exc.headers.get("Content-Type", ""), exc.read(assist_scope.PROXY_MAX_BYTES + 1)
-        except (urllib.error.URLError, OSError, ValueError):
-            raise ApiError(HTTPStatus.BAD_GATEWAY, "assist_unreachable", "Osprey Assist did not answer",
-                           "Check that it is running and that assist.url is right.") from None
-        if len(payload) > assist_scope.PROXY_MAX_BYTES:
-            raise ApiError(HTTPStatus.BAD_GATEWAY, "assist_too_large", "Osprey Assist sent too much data")
+        status, kind, payload = self._assist_fetch(request.method, rest + (f"?{query}" if query else ""),
+                                                   data if request.method in ("POST", "PUT") else None)
         media = next((m for m in ("image/jpeg", "image/png") if kind.startswith(m)), "application/json")
         try:
             code = HTTPStatus(status)
@@ -767,6 +789,121 @@ class WebApp:
             self._thumbs.clear()  # earlier thumbnails were taken before these zones
         self._emit_presets()
         return self.privacy_get(services)
+
+    # ----------------------------------------------------------------- backup
+
+    def _camera_part(self, services: "Services") -> backup.CameraPart | None:
+        camera = services.backend.camera()
+        if camera is None or not services.ptz_enabled:
+            return None
+        manager = services.backend.sentry()
+        return backup.CameraPart(
+            [p for p in camera.presets.values() if p.index != ptz.SCRATCH_INDEX],
+            manager.config(camera.mac) if manager is not None else None)
+
+    def _assist_json(self, method: str, rest: str, data: object = None) -> dict[str, object]:
+        status, _, payload = self._assist_fetch(
+            method, rest, json.dumps(data, separators=(",", ":")).encode() if data is not None else None,
+            backup.MAX_BYTES * 4)
+        try:
+            body = json.loads(payload)
+        except ValueError:
+            body = {}
+        if status != 200:
+            message = body.get("error", {}).get("message") if isinstance(body, dict) and isinstance(body.get("error"), dict) else None
+            raise ApiError(HTTPStatus.CONFLICT, "assist_refused", str(message or "Osprey Assist refused the backup"))
+        return body if isinstance(body, dict) else {}
+
+    def backup_export(self, with_assist: bool = True) -> dict[str, object]:
+        parts = {cid: part for cid, services in self._cameras() if (part := self._camera_part(services)) is not None}
+        assist = self._assist_json("GET", "/backup") if with_assist and self.assist is not None else None
+        return backup.bundle(parts, assist)
+
+    def backup_restore(self, data: object) -> dict[str, object]:
+        fields = self._fields(data, {"bundle", "dry_run"}, {"bundle"})
+        try:
+            wanted, assist = backup.parse(fields["bundle"])
+        except backup.BackupError as exc:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "bad_backup", str(exc)) from None
+        known = dict(self._cameras())
+        targets = {cid: (known[cid], part) for cid, part in wanted.items()
+                   if cid in known and self._camera_part(known[cid]) is not None}
+        skipped = sorted(set(wanted) - set(targets))
+        for cid, (services, part) in targets.items():
+            if part.sentry is not None and services.backend.sentry() is None:
+                raise ApiError(HTTPStatus.CONFLICT, "no_sentry", f"camera {cid}: this deployment has no idle patrol")
+        if assist is not None:
+            if self.assist is None:
+                raise ApiError(HTTPStatus.CONFLICT, "no_assist", "the backup holds Assist data but Assist is not set up")
+            self._assist_json("POST", "/restore", {"assist": assist, "dry_run": True})
+        plan: dict[str, object] = {
+            "ok": True, "dry_run": bool(fields.get("dry_run")), "skipped": skipped, "assist": assist is not None,
+            "cameras": {cid: {"presets": len(part.presets), "sentry": part.sentry is not None}
+                        for cid, (_, part) in targets.items()}}
+        if fields.get("dry_run"):
+            return plan
+        if self.backup_dir is None:
+            raise ApiError(HTTPStatus.CONFLICT, "no_state_dir", "restore needs a state directory to keep a snapshot in")
+        before = {cid: self._camera_part(services) or backup.CameraPart() for cid, (services, _) in targets.items()}
+        try:
+            snapshot = backup.write_snapshot(self.backup_dir, backup.bundle(before, None))
+        except OSError as exc:
+            raise ApiError(HTTPStatus.CONFLICT, "snapshot_failed", f"cannot keep a snapshot first: {exc}") from None
+        plan["snapshot"] = snapshot.name
+        done: list[str] = []
+        try:
+            for cid, (services, part) in targets.items():
+                token = arbitration.source.set(arbitration.MANUAL)
+                try:
+                    why = services.backend.restore_presets(part.presets)
+                    if why:
+                        raise ApiError(HTTPStatus.CONFLICT, "restore_failed", f"camera {cid}: {why}")
+                    done.append(cid)
+                    self._restore_sentry(services, part.sentry)
+                finally:
+                    arbitration.source.reset(token)
+            if assist is not None:
+                self._assist_json("POST", "/restore", {"assist": assist})
+        except ApiError as exc:
+            failed = self._undo_restore(done, targets, before)
+            hint = (f"Everything was put back. The earlier state is also in {snapshot.name}." if not failed
+                    else f"Could not put back: {', '.join(failed)}. The earlier state is in {snapshot.name}.")
+            raise ApiError(exc.status, "restore_failed", exc.message, hint) from None
+        self._emit_presets()
+        return plan
+
+    @staticmethod
+    def _restore_sentry(services: "Services", config: SentryConfig | None) -> None:
+        manager, camera = services.backend.sentry(), services.backend.camera()
+        if config is not None and manager is not None and camera is not None:
+            try:
+                manager.configure(camera.mac, config)
+            except ValueError as exc:
+                raise ApiError(HTTPStatus.CONFLICT, "restore_failed", f"patrol: {exc}") from None
+
+    def _undo_restore(self, done: list[str], targets: dict[str, tuple["Services", backup.CameraPart]],
+                      before: dict[str, backup.CameraPart]) -> list[str]:
+        """Put back each camera that was already restored. Returns the ones that would not go back."""
+        failed: list[str] = []
+        for cid in reversed(done):
+            services, part = targets[cid]
+            old = before[cid]
+            try:
+                manager, camera = services.backend.sentry(), services.backend.camera()
+                if old.presets and services.backend.restore_presets(old.presets):
+                    failed.append(cid)
+                    continue
+                for slot in {p.index for p in part.presets} - {p.index for p in old.presets}:
+                    services.backend.remove_preset(slot)
+                if part.sentry is not None and manager is not None and camera is not None:
+                    if old.sentry is not None:
+                        manager.configure(camera.mac, old.sentry)
+                    else:
+                        manager.remove(camera.mac)
+            except Exception:  # noqa: BLE001 - rollback must reach every camera
+                log.exception("could not undo restore for %s", cid)
+                failed.append(cid)
+        return failed
 
     # ----------------------------------------------------------------- sentry
 
@@ -1439,12 +1576,12 @@ class WebApp:
         h._web_body_read = True  # type: ignore[attr-defined]
         h._drain()
 
-    def _read_json(self, h: "_Handler") -> object:
+    def _read_json(self, h: "_Handler", limit: int = MAX_JSON_BYTES) -> object:
         try:
             length = int(h.headers.get("Content-Length", "0"))
         except ValueError:
             length = -1
-        if length < 0 or length > MAX_JSON_BYTES:
+        if length < 0 or length > limit:
             h.close_connection = True
             raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", "request body is too large")
         raw = h.rfile.read(length) if length else b""

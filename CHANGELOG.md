@@ -52,6 +52,10 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 - Privacy zones. Draw rectangles per preset in the Live tab; Osprey blacks them out of the console's picture,
   snapshots, preset thumbnails and the frames Assist reads. The camera, ONVIF and RTSP are not changed, and
   nothing is written to the camera's firmware or to Frigate.
+- Backup and restore in Settings, and `GET /api/v1/backup` and `POST /api/v1/backup/restore`. One
+  file holds every camera's presets with their focus values, the patrol, and Assist's settings and
+  learning. A restore is checked in full first, keeps a snapshot of what it replaces, and undoes
+  every change if any step fails.
 
 - Home Assistant: with two or more cameras, each camera gets its own Check and
   Start survey buttons and a survey status sensor. `notify.ha_discovery_metrics`

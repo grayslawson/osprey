@@ -44,7 +44,7 @@ import discovery
 import identity as device_identity
 import ptz
 from media import BANDWIDTH_WINDOW
-from model import PAN, TILT, ZOOM, Camera, Position, VideoTrack
+from model import PAN, TILT, ZOOM, Camera, Position, Preset, VideoTrack
 from frigate_config import Store
 from principals import (
     ANY_USER, ROLE_ADMIN, ROLE_EVENTS, ROLE_MEDIA, ROLE_PTZ, DigestVerifier, Principal,
@@ -570,6 +570,8 @@ class Backend:
     remove_preset: Callable[[int], bool] = lambda _i: False
     # The live frames of one track, by track name, for the browser's WebCodecs player.
     video_stream: Callable[[str], "media.Stream | None"] = lambda _t: None
+    # Write a set of presets (focus included) to the camera as one unit: None on success, else why not.
+    restore_presets: Callable[[list[Preset]], str | None] = lambda _p: "this backend cannot restore presets"
     # One ChangeIspSettings request on the control channel: True ack, False refused, None silent.
     change_isp: Callable[[dict[str, Any]], bool | None] = lambda _s: False
     refresh_position: Callable[[], bool] = lambda: False

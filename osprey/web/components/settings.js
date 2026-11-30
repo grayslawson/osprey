@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Card } from "./common.js";
+import { BackupCard } from "./backup.js";
 import { act, refreshState } from "../actions.js";
 import { cameraPath, put } from "../api.js";
 import { cam, session, snapshot } from "../store.js";
@@ -79,6 +80,10 @@ export function SettingsPage() {
 
       <${Card} id="frigate-title" title="Frigate">
         <${FrigateForm} frigate=${state ? state.frigate : null} />
+      </${Card}>
+
+      <${Card} id="backup-title" title="Backup and restore">
+        <${BackupCard} />
       </${Card}>
 
       <${Card} id="access-title" title="Access">
