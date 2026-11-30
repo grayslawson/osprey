@@ -35,6 +35,9 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   eight viewers), and an H.264 track is decoded in the browser with WebCodecs over a WebSocket
   (`/api/v1/cameras/{id}/live`), at full resolution and with nothing re-encoded. H.265 tracks and
   browsers without WebCodecs use the picture preview.
+- Privacy zones. Draw rectangles per preset in the Live tab; Osprey blacks them out of the console's picture,
+  snapshots, preset thumbnails and the frames Assist reads. The camera, ONVIF and RTSP are not changed, and
+  nothing is written to the camera's firmware or to Frigate.
 
 ## [0.9.0b7] - 2026-11-24
 

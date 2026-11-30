@@ -22,7 +22,7 @@ ingress, on a phone, and in light or dark themes, with no CDN or build step.
 | 4 | Live video: MJPEG fan-out, WebCodecs over WebSocket, go2rtc option | Done: shared MJPEG feed (8 viewers) and WebCodecs for H.264 tracks. go2rtc dropped: WebCodecs does its job with no extra service. Tests: `test_livews.py`, `test_onvif.py`, `test_ui_browser.py`. |
 | 5 | Health checks and wizard with discovery and adoption tracker | Health checks and recover actions are done. The wizard is not redesigned. |
 | 6 | Patrol, lease pill, Frigate snippet, backup and restore, multi-camera grid | Not started. The Frigate URL is editable. |
-| 7 | Privacy zones | Not started. |
+| 7 | Privacy zones | Done as console zones: rectangles per preset, blacked out of the console picture, snapshots, thumbnails and Assist's frames. No camera-side masks: the G5 firmware has no message Osprey knows for them (`docs/camera-models.md`), so none is ever written. Tests: `test_privacy.py`, `test_ui_browser_privacy.py`. |
 
 ## Acceptance checks
 

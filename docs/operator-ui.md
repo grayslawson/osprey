@@ -91,6 +91,26 @@ suggestions ended in each state. It is read-only and refreshes every minute. A
 preset that was not sampled in the window is left out, and a gap in a line means
 no sample in that stretch. With rules only, the model section stays empty.
 
+## Privacy zones
+
+The Live tab has a **Privacy zones** card. Go to a saved preset, drag a rectangle on the picture, name it
+and press **Save zones**. Osprey then blacks that rectangle out of everything it shows or hands to others:
+
+- the console's live picture, its snapshots and the preset thumbnails;
+- the frames Assist reads, and so anything Assist sends to a model.
+
+What stays visible: **the camera, ONVIF and RTSP still carry the whole picture**, and Frigate records and
+detects on it. Osprey does not write masks to the camera (its firmware has no message Osprey knows for them,
+see [camera models](camera-models.md#privacy-zones)) or to Frigate. Use Frigate's own masks for detection.
+
+A zone belongs to the preset it was drawn at and applies while the head is at that preset (within 2% of the
+travel). While the head moves, and any zone exists, the console shows nothing instead of a picture that might
+include the area. Once any zone exists, live video uses the filtered picture preview, not WebCodecs, because
+encoded video cannot be edited. Without FFmpeg on the host a zone cannot be saved, and a picture that cannot
+be hidden is withheld.
+
+Zones are kept in `privacy.json` in the state directory.
+
 ## Health, Logs and Settings
 
 **Health** lists checks for adoption, the PTZ channel, motor state, the
@@ -117,5 +137,5 @@ python3 scripts/verify-web-vendor.py --fetch  # also re-download the npm tarball
 
 ## Not yet built
 
-privacy zones, a lease pill, a multi-camera grid, and a redesigned setup wizard. They are listed in
+a lease pill, a multi-camera grid, and a redesigned setup wizard. They are listed in
 [the spec](../specs/002-operator-web-ui/spec.md).

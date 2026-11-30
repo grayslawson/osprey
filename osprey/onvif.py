@@ -3270,14 +3270,23 @@ class _Handler(BaseHTTPRequestHandler):
         # The RTSP server is Osprey's own local process; loopback avoids routing
         # the preview through the LAN and keeps this endpoint independent of the
         # advertised client-facing hostname.
-        try:
+        base = f"{getattr(self, '_active_camera_id', None)}/{token}"
+
+        def join() -> tuple[str, Any]:
+            """A viewer on the feed for the privacy filter that applies right now."""
+            zone_key, zone_filter = server.web.privacy_filter(self.services)
             parts = urlsplit(uri)
-            if parts.scheme == "rtsp" and parts.port is not None:
-                uri = parts._replace(netloc=f"127.0.0.1:{parts.port}").geturl()
+            source = parts._replace(netloc=f"127.0.0.1:{parts.port}").geturl() if parts.scheme == "rtsp" and parts.port is not None else uri
+            scale = "fps=5,scale=640:-2"
             viewer = server.previews.join(
-                f"{getattr(self, '_active_camera_id', None)}/{token}",
-                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp",
-                 "-i", uri, "-an", "-vf", "fps=5,scale=640:-2", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "6", "pipe:1"])
+                f"{base}/{zone_key}",
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", source, "-an",
+                 "-vf", f"{zone_filter},{scale}" if zone_filter else scale,
+                 "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "6", "pipe:1"])
+            return zone_key, viewer
+
+        try:
+            zone_key, viewer = join()
         except (OSError, ValueError):
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"preview unavailable", "text/plain")
             return
@@ -3290,6 +3299,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             while (frame := viewer.next()) is not None or not viewer.closed:
+                if server.web.privacy_filter(self.services)[0] != zone_key:
+                    # The head moved or a zone changed: switch to the feed that hides what must be hidden.
+                    viewer.leave()
+                    zone_key, viewer = join()
+                    if viewer is None:
+                        return
+                    continue
                 if frame is None:
                     continue  # nothing new yet; keep the connection
                 self.wfile.write(b"--ffmpeg\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(frame)
@@ -3298,7 +3314,8 @@ class _Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
         finally:
-            viewer.leave()
+            if viewer is not None:
+                viewer.leave()
 
     def do_POST(self) -> None:  # noqa: N802 - name fixed by http.server
         if self._web("POST"):
