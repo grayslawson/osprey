@@ -48,7 +48,8 @@ def _run(tmp_path: Path, options: dict[str, Any] | None = None) -> dict[str, Any
     opts = tmp_path / "options.json"
     opts.write_text(json.dumps(options or {"onvif_port": 8123}))
     assert script.main([str(opts), str(tmp_path / "assist"), str(tmp_path / "osprey")]) == 0
-    return json.loads((tmp_path / "assist" / "osprey-assist.json").read_text())
+    config: dict[str, Any] = json.loads((tmp_path / "assist" / "osprey-assist.json").read_text())
+    return config
 
 
 def test_defaults_point_at_this_apps_osprey_and_pass_assists_own_validation(tmp_path: Path) -> None:
