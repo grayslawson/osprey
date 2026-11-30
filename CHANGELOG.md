@@ -52,6 +52,10 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   the shell script, so it also works in the wheel, the container and NixOS without a shell script on disk.
   `scripts/osprey-doctor.sh` remains for the Homebrew and Chocolatey launchers.
 
+### Tests and CI
+- A `wheel-suite` CI job builds the wheel, installs it into a clean venv and runs the whole test suite against it (not
+  against `src/`).
+
 ### Console
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion

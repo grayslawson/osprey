@@ -82,3 +82,29 @@ jobs:
           docker compose -f compose.release-bridge.yaml config --quiet
           docker compose -f compose.yaml -f compose.readonly.yaml config --quiet
           docker compose -f compose.yaml -f compose.physical.yaml config --quiet
+
+  wheel-suite:
+    # The suite against the installed wheel, not the source tree (spec 002-python-package-cli T013):
+    # pythonpath is overridden so `osprey` and `unifiwire` come from site-packages.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - name: Build the wheel and install it into a clean venv
+        run: |
+          python -m pip install --upgrade "pip==25.1.1"
+          python -m pip install -r requirements-ci.txt
+          python -m build --wheel --outdir "$RUNNER_TEMP/dist"
+          python -m venv "$RUNNER_TEMP/wheel"
+          "$RUNNER_TEMP/wheel/bin/pip" install "$RUNNER_TEMP"/dist/*.whl -r requirements-ci.txt
+      - name: Run the tests against the installed wheel
+        run: |
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel/bin/python" -m pytest -p no:cacheprovider -o pythonpath=tests \
+            --rootdir "$GITHUB_WORKSPACE" -c "$GITHUB_WORKSPACE/pyproject.toml" "$GITHUB_WORKSPACE/tests"
