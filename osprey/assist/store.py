@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS model_calls(ts REAL, provider TEXT, model TEXT, task 
   tokens_out INTEGER, cost REAL, ok INTEGER, error TEXT);
 CREATE TABLE IF NOT EXISTS exemplars(id INTEGER PRIMARY KEY, decision_id INTEGER UNIQUE, ts REAL, camera TEXT, preset TEXT,
   scene TEXT, problem TEXT, verdict TEXT, reason TEXT, change TEXT, features TEXT, frame TEXT, pinned INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS activity(ts REAL, camera TEXT, event_id TEXT, label TEXT, score REAL, point TEXT, scene TEXT,
+  weight REAL);
+CREATE INDEX IF NOT EXISTS activity_ts ON activity(camera, ts);
+CREATE TABLE IF NOT EXISTS visits(camera TEXT, point TEXT, scene TEXT, start REAL, end REAL);
+CREATE INDEX IF NOT EXISTS visits_start ON visits(camera, start);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
 """
 _NAME = re.compile(r"^[0-9]{8}[a-z]?_[0-9a-f]{8}$")
@@ -294,6 +299,20 @@ class Store:
         return int(self._run("SELECT COUNT(*) AS c FROM ledger WHERE camera=? AND kind=? AND ts>?",
                              (camera, kind, self.clock() - window_sec)).fetchone()["c"])
 
+    # ------------------------------------------------------------ patrol data
+    def add_activity(self, camera: str, ts: float, event_id: str, label: str, score: float, point: str, scene: str,
+                     weight: float) -> None:
+        self._run("INSERT INTO activity VALUES(?,?,?,?,?,?,?,?)", (ts, camera, event_id, label, score, point, scene, weight))
+
+    def activity(self, camera: str, since: float) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._run("SELECT * FROM activity WHERE camera=? AND ts>=? ORDER BY ts", (camera, since))]
+
+    def add_visit(self, camera: str, point: str, scene: str, start: float, end: float) -> None:
+        self._run("INSERT INTO visits VALUES(?,?,?,?,?)", (camera, point, scene, start, end))
+
+    def visits(self, camera: str, since: float) -> list[dict[str, Any]]:
+        return [dict(r) for r in self._run("SELECT * FROM visits WHERE camera=? AND start>=? ORDER BY start", (camera, since))]
+
     # --------------------------------------------------------- model calls
     def log_call(self, rec: dict[str, Any]) -> None:
         self._run("INSERT INTO model_calls VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -389,6 +408,8 @@ class Store:
                          (now - decisions_days * 86400,))
         self._run("DELETE FROM model_calls WHERE ts<?", (now - decisions_days * 86400,))
         self._run("DELETE FROM ledger WHERE ts<?", (now - 8 * 86400,))
+        self._run("DELETE FROM activity WHERE ts<?", (now - samples_days * 86400,))
+        self._run("DELETE FROM visits WHERE start<?", (now - samples_days * 86400,))
         free = self._run("PRAGMA freelist_count").fetchone()[0]
         total_pages = self._run("PRAGMA page_count").fetchone()[0]
         if total_pages and free / total_pages > 0.2:
@@ -399,7 +420,7 @@ class Store:
         """Forget everything: frames, the log and the learning."""
         with self._lock:
             for table in ("samples", "baselines", "decisions", "feedback", "exemplars", "levers", "profiles", "ledger",
-                          "model_calls"):
+                          "model_calls", "activity", "visits"):
                 self._db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
             self._db.execute("VACUUM")
         shutil.rmtree(self.frames_dir, ignore_errors=True)

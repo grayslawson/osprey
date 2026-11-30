@@ -51,6 +51,20 @@ def _largest_cluster(hot: list[bool]) -> list[int]:
     return best
 
 
+def crop_center(jpeg: bytes, frac: float) -> bytes:
+    """The middle ``frac`` of the frame, so a model sees the subject and less of the surroundings."""
+    try:
+        with Image.open(io.BytesIO(jpeg)) as im:
+            w, h = im.size
+            cw, ch = max(1, round(w * frac)), max(1, round(h * frac))
+            box = ((w - cw) // 2, (h - ch) // 2, (w - cw) // 2 + cw, (h - ch) // 2 + ch)
+            buf = io.BytesIO()
+            im.convert("RGB").crop(box).save(buf, format="JPEG", quality=85)
+            return buf.getvalue()
+    except (OSError, ValueError):
+        return jpeg
+
+
 def fit_width(jpeg: bytes, max_px: int) -> bytes:
     """A frame no wider than ``max_px`` (storage.frame_store_px). The bytes come back unchanged if they already fit."""
     try:

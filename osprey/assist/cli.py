@@ -21,6 +21,7 @@ from . import evalcmd
 from .client import OspreyClient
 from .decide import Decider
 from .engine import Engine
+from .frigate_events import FrigateEvents
 from .notify import MqttAdapter, Notifier, PahoAdapter
 from .providers import build_provider, debug_prompts
 from .server import AssistServer
@@ -39,7 +40,8 @@ def build(cfg: config_mod.AssistConfig, *, adapter: MqttAdapter | None = None) -
             debug_prompts(provider, cfg.state_dir / "prompts.jsonl")
     decider = Decider(cfg.tasks, providers, store.log_call, cfg.privacy.redact_names)
     cameras = {cid: OspreyClient(cfg.osprey.url, cfg.osprey.token_file, cid) for cid in cfg.osprey.cameras}
-    engine = Engine(cfg, store, cameras, decider, signals=Signals(cfg.tasks, providers, store.log_call))  # type: ignore[arg-type]  # OspreyClient implements Camera
+    frigate = FrigateEvents(cfg.frigate) if cfg.frigate else None
+    engine = Engine(cfg, store, cameras, decider, signals=Signals(cfg.tasks, providers, store.log_call), frigate=frigate)  # type: ignore[arg-type]  # OspreyClient implements Camera
     notifier: Notifier | None = None
     if cfg.notify.mqtt or cfg.notify.ntfy.url:
         from .notify import Callbacks

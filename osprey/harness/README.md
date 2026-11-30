@@ -77,3 +77,8 @@ auto-track lives on the `ptz1` channel (see the guides) but is not surfaced nort
 
 Not wired into `test.sh`: these need a running daemon, the WSDLs, and (for the
 full run) a camera. They are acceptance tests you run against a live pair.
+
+## frigate_mqtt.py
+
+Replays a JSON-lines script of Frigate MQTT messages (`frigate/events`, `<camera>/ptz_autotracker/active`)
+against a broker, to test Assist's Frigate feed without Frigate. See the module docstring.

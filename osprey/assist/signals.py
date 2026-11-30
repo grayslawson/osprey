@@ -28,6 +28,8 @@ _TEXT: Final = {
               "a noticeable region of the picture and hides scene detail. A small point light (street lamp) alone is NOT glare."),
     "blur": ("Blur: the picture is out of focus, motion-smeared (camera moving), or soft from rain/fog on the dome, "
              "so fine detail is lost."),
+    "usable": ("Usable: a person, animal or vehicle fills the middle of the frame and is clear enough to identify "
+               "(face, clothing, plate or shape). A tiny, blurred or cut-off subject, or an empty scene, is NOT usable."),
     "followup": ("Followup: a person or animal is visible and small enough that a zoom-in would be useful. "
                  "Cars alone, tiny birds and empty scenes are false."),
 }
@@ -35,6 +37,7 @@ QUESTIONS: Final[dict[str, Any]] = {
     "glare": {"type": "noul", "instructions": _TEXT["glare"]},
     "blur": {"type": "noul", "instructions": _TEXT["blur"]},
     "followup": {"type": "noul", "instructions": _TEXT["followup"]},
+    "usable": {"type": "noul", "instructions": _TEXT["usable"]},
     "exposure": {"type": "choice", "instructions": "Judge the exposure of this camera frame.",
                  "criteria": {"ok": "Exposure fine; a normal night IR scene with lit road and dark lawn is ok.",
                               "under": "Too dark to see detail that should be visible.", "over": "Washed out or blown out."}},
@@ -122,6 +125,10 @@ class Signals:
 
     def blur(self, frame: bytes) -> Signal | None:
         return self._signal("quality.blur", "blur", frame)
+
+    def usable(self, frame: bytes) -> Signal | None:
+        """followup.grade: is the zoomed-in frame good enough to identify the subject?"""
+        return self._signal("followup.grade", "usable", frame)
 
     def action(self, frame: bytes) -> tuple[str, int] | None | str:
         """The corrective action the model picks: (lever, direction), "none" or "wait". None when unavailable."""
