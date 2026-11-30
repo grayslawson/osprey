@@ -280,3 +280,40 @@ def test_exemplars_are_listed_and_pinned_over_the_api(stack: Stack) -> None:
     assert stack.call("GET", "/exemplars")[1]["exemplars"][0]["pinned"]
     assert stack.call("POST", "/exemplars/999/pin")[0] == 409
     assert stack.call("GET", "/exemplars", token=None)[0] == 401
+
+def test_two_cameras_keep_their_decisions_samples_and_status_apart(tmp_path: Path) -> None:
+    clock = Clock()
+    north = World(_dir(tmp_path, "n"), clock)
+    south = World(_dir(tmp_path, "s"), clock, glare=None)  # the south camera has nothing to complain about
+    raw = {"enabled": True, "storage": {"dir": str(tmp_path / "state")}, "osprey": {"token_file": str(north.token_file), "cameras": ["north", "south"]},
+           "listen": {"port": 1}, "capabilities": {"quality": {"mode": "suggest", "settle_sec": 1, "isp_settle_sec": 1}}}
+    cfg = acfg.parse(raw)
+    store = Store(cfg.state_dir, clock=clock)
+    engine = Engine(cfg, store, {"north": north.client, "south": south.client}, Decider(cfg.tasks, {}, store.log_call),
+                    clock=clock, sleep=clock.sleep)
+    try:
+        for world, cam in ((north, "north"), (south, "south")):
+            for _ in range(10):
+                world.glare, glare = None, world.glare
+                engine.check(cam, "manual")
+                world.glare = glare
+                clock.now += 700
+        engine.check("north", "arrival")
+        assert {s["camera"] for s in [dict(r) for r in store._run("SELECT DISTINCT camera FROM samples").fetchall()]} == {"north", "south"}
+        status = engine.status()
+        assert status["cameras"] == ["north", "south"] and set(status["per_camera"]) == {"north", "south"}
+        counts = {r["camera"]: r["n"] for r in store._run("SELECT camera, COUNT(*) AS n FROM samples GROUP BY camera").fetchall()}
+        assert counts["north"] >= 10 and counts["south"] >= 10
+        assert all(d["camera"] == "north" for d in store.decisions())  # nothing was proposed for the quiet camera
+        with pytest.raises(KeyError):
+            engine.check("east", "manual")
+    finally:
+        store.close()
+        north.close()
+        south.close()
+
+
+def _dir(base: Path, name: str) -> Path:
+    path = base / name
+    path.mkdir()
+    return path
