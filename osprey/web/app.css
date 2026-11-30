@@ -119,7 +119,7 @@ input[type="range"] { min-height: 32px; padding: 0; accent-color: var(--accent);
   aspect-ratio: 16 / 9; width: 100%; touch-action: none; user-select: none; cursor: crosshair;
 }
 .stage:focus-visible { outline-offset: -4px; }
-.stage img.video, .stage img.snap { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.stage img.video, .stage canvas.video, .stage img.snap { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .stage .placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #e8eef2; text-align: center; padding: 1rem; }
 .stage .placeholder p { margin: 0; max-width: 28rem; }
 .hud { position: absolute; left: 0.6rem; bottom: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.4rem; pointer-events: none; }

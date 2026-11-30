@@ -30,6 +30,12 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 - `STATE_DIRECTORY` and systemd `CREDENTIALS_DIRECTORY` are understood, so a unit
   needs no extra flags for its state directory or secrets.
 
+### Operator console
+- Live video for more than one viewer. The picture preview is one shared FFmpeg per camera (up to
+  eight viewers), and an H.264 track is decoded in the browser with WebCodecs over a WebSocket
+  (`/api/v1/cameras/{id}/live`), at full resolution and with nothing re-encoded. H.265 tracks and
+  browsers without WebCodecs use the picture preview.
+
 ## [0.9.0b7] - 2026-11-24
 
 ### Controller
