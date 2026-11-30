@@ -22,7 +22,7 @@ from .client import OspreyClient
 from .decide import Decider
 from .engine import Engine
 from .notify import MqttAdapter, Notifier, PahoAdapter
-from .providers import build_provider
+from .providers import build_provider, debug_prompts
 from .server import AssistServer
 from .signals import Signals
 from .store import Store
@@ -34,6 +34,9 @@ def build(cfg: config_mod.AssistConfig, *, adapter: MqttAdapter | None = None) -
     """Wire the pieces together. Nothing is started."""
     store = Store(cfg.state_dir)
     providers = {name: build_provider(name, p) for name, p in cfg.providers.items()}
+    if cfg.privacy.debug_prompts:
+        for provider in providers.values():
+            debug_prompts(provider, cfg.state_dir / "prompts.jsonl")
     decider = Decider(cfg.tasks, providers, store.log_call, cfg.privacy.redact_names)
     cameras = {cid: OspreyClient(cfg.osprey.url, cfg.osprey.token_file, cid) for cid in cfg.osprey.cameras}
     engine = Engine(cfg, store, cameras, decider, signals=Signals(cfg.tasks, providers, store.log_call))  # type: ignore[arg-type]  # OspreyClient implements Camera

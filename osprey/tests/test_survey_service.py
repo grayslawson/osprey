@@ -180,9 +180,11 @@ def test_the_command_line_says_when_assist_is_not_running(tmp_path: Path, capsys
 
 def test_survey_config_defaults_and_validation() -> None:
     cfg = acfg.parse({})
-    assert cfg.modes["survey"] == "suggest" and cfg.survey.schedule == acfg.Schedule("11:00", "02:00", 7)
+    assert cfg.modes["survey"] == "suggest" and cfg.survey.schedule is None and not cfg.survey.schedule_explicit
     assert cfg.survey.patrol_policy == "merge" and cfg.survey.tiles == (4, 3)
     assert acfg.parse({"survey": {"schedule": None}}).survey.schedule is None
+    assert acfg.parse({"survey": {"schedule": {"day": "11:00"}}}).survey.schedule_explicit
+    assert acfg.parse({"tasks": {"survey.interest": {}}}).tasks.keys() == acfg.parse({}).tasks.keys()  # retired, still accepted
     for bad in ({"overlap": 0.1}, {"tiles": [0, 3]}, {"patrol_policy": "wipe"}, {"surprise": 1}, {"dwell": {"base_sec": 2, "min_sec": 5}},
                 {"schedule": {"day": "25:00"}}, {"frigate": {"url": "ftp://x"}}, {"fov": {"pan_degrees": 0}}, {"projection": "fisheye"}):
         with pytest.raises(ValueError):

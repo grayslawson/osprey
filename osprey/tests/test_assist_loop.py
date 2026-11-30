@@ -12,7 +12,7 @@ from PIL import Image
 
 import assist.config as acfg
 from assist.decide import Decider
-from assist.engine import Engine, Refused
+from assist.engine import Engine, Refused, _metrics_from
 from assist.store import Store
 from assist_world import ISP_ALLOWED, Clock, World
 
@@ -406,3 +406,33 @@ def test_a_second_flip_of_direction_freezes_the_lever(tmp_path: Path) -> None:
         assert "aeTargetPercent" in rig.store.blocked_levers("default", "Gate", "DAY", "under")
     finally:
         rig.close()
+
+
+def test_a_verdict_becomes_an_exemplar_that_reaches_the_next_prompt_and_pins_survive(rig: Rig) -> None:
+    goto(rig, "BackPorch")
+    rig.warm()
+    decision = next(i for i in [rig.engine.check("default", "arrival") for _ in range(2)] if i)
+    rig.engine.reject(decision, "ha", "not_a_problem")
+    [ex] = rig.store.exemplars("default")
+    assert (ex["verdict"], ex["reason"], ex["problem"], ex["preset"]) == ("reject", "not_a_problem", "glare", "BackPorch")
+    assert rig.store.exemplars_near("default", "Gate", ex["features"], 3)[0]["id"] == ex["id"]  # other presets still qualify
+    cs = rig.engine.cams["default"]
+    ctx = rig.engine._context(cs, "BackPorch", "NIGHT", _metrics_from(ex["features"]), {}, [], set())
+    assert any(s.startswith("reject (not_a_problem): glare at BackPorch") for s in ctx.similar)
+    assert rig.store.pin_exemplar(ex["id"], True, 1) and rig.store.exemplars("default")[0]["pinned"]
+    for n in range(60):  # the cap drops the oldest unpinned ones, never the pinned one
+        rig.store.add_exemplar(1000 + n, {**{k: ex[k] for k in ("camera", "preset", "scene", "problem", "change")},
+                                           "metrics": ex["features"], "before_frame": None}, "approve", "", 5)
+    kept = rig.store.exemplars("default")
+    assert len(kept) == 5 and kept[0]["id"] == ex["id"] and kept[0]["pinned"]
+    assert not rig.store.pin_exemplar(kept[1]["id"], True, 1)  # at most `limit` pinned
+
+
+def test_the_preset_is_where_the_camera_points_not_the_patrols_last_stop(rig: Rig) -> None:
+    pos = {"pan": 0.1, "tilt": 0.2, "zoom": 0.3}
+    state = {"ptz": {"position": pos}, "presets": [{"name": "Gate", "position": pos}, {"name": "Yard", "position": {"pan": 0.9, "tilt": 0.9, "zoom": 0.9}}]}
+    patrol_at_yard = {"state": {"point": "Yard"}}
+    assert rig.engine._preset_name(state, patrol_at_yard) == "Gate"  # a manual goto left the patrol's point behind
+    state["ptz"]["position"] = {"pan": -0.5, "tilt": -0.5, "zoom": 0.0}  # type: ignore[index]
+    assert rig.engine._preset_name(state, patrol_at_yard) == "(free)"
+    assert rig.engine._preset_name({"ptz": {"position": pos}}, patrol_at_yard) == "Yard"  # no preset list to compare with

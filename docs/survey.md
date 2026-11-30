@@ -163,8 +163,10 @@ provider, because a model cannot label a picture it cannot see. The config check
 | Task | Question it answers | Per |
 |---|---|---|
 | `survey.label` | What is where in this picture (a chat model draws polygons), or what is the main thing in this tile (a decisions model) | A whole picture, or a tile of it (4 by 3 by default) |
-| `survey.interest` | How much does a person care about this region, and what zoom frames it | Candidate region |
 | `survey.change` | Between the old and new map, what changed here | Changed block |
+
+There is no `survey.interest` task. A region's interest is computed from its label, the model's entry answer and Frigate
+heat (see [Interest](#interest)); an old `survey.interest` entry in a config is accepted and ignored.
 
 **Recommended `survey.label`** (a chat provider, such as an OpenAI-compatible gateway; the model names are
 examples, use your own aliases). One call draws the whole picture, and a model that fails or draws nothing
@@ -276,8 +278,9 @@ same data kept as a debug artefact; nothing asks you to use it.
 ## Learning
 
 - **Re-survey** on demand, or on a schedule: `survey.schedule` takes a time for a day
-  survey and one for a night survey and how many days apart. The default is weekly, day at
-  11:00 and night at 02:00. A scheduled survey respects quiet hours, waits for Frigate and
+  survey and one for a night survey and how many days apart. With no `schedule` key it stays off until a
+  `survey.label` model and `survey.frigate` are both set up, and then it is weekly, day at
+  11:00 and night at 02:00; naming a `schedule` yourself always applies as written. A scheduled survey respects quiet hours, waits for Frigate and
   people like any other, and is skipped (and tried again within the hour) when the camera is
   busy. Set `"schedule": null` to turn it off. A schedule only runs when `survey` is not `off`.
 - **First run.** When the camera has no presets and no patrol and no survey has ever run, the
@@ -349,7 +352,7 @@ Every key in the `survey` block of `osprey-assist.json`. Unknown keys are an err
 | `projection` | `rectilinear` | `linear` if the lens is already flat. |
 | `panorama_ppd` | `8` | Pixels per degree in the stitched panorama. 2 to 16. |
 | `fov` | none | `{pan_degrees, tilt_degrees, wide: [h, v], tele: [h, v]}` for an uncalibrated camera. |
-| `schedule` | weekly | `{"day": "11:00", "night": "02:00", "every_days": 7}`, or `null` for none. |
+| `schedule` | off until a `survey.label` model and `survey.frigate` are set up, then weekly | `{"day": "11:00", "night": "02:00", "every_days": 7}`, or `null` for none. |
 | `frigate` | none | `{url, camera, api_key_file, lookback_days, refresh_min, half_life_days, writer}`. `writer` is `off`, `osprey` or `kestrel`. |
 
 ## Structure

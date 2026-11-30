@@ -327,6 +327,7 @@ def test_patrol_hold_and_dwell_routes(stack: dict[str, Any]) -> None:
     assert status == 200 and body["applied"] == {"gate": 5000.0}
     _, snapshot = client.json("GET", "/api/v1/cameras/default/sentry")
     assert snapshot["state"]["dwell_override"] == {"gate": body["applied"]["gate"]}
+    assert 0 < snapshot["state"]["dwell_remaining_sec"] <= 600
     assert stack["manager"].config(stack["mac"]).points[0].dwell_sec == 30  # config untouched
     status, _ = client.json("DELETE", "/api/v1/cameras/default/sentry/dwell")
     assert status == 200

@@ -268,3 +268,15 @@ def test_the_console_may_proxy_insights_and_nothing_near_it() -> None:
     assert assist_scope.proxy_allowed("GET", "/insights")
     assert not assist_scope.proxy_allowed("POST", "/insights")
     assert not assist_scope.proxy_allowed("GET", "/insights/../data")
+
+
+def test_exemplars_are_listed_and_pinned_over_the_api(stack: Stack) -> None:
+    decision = stack.warm_and_detect()
+    assert stack.call("POST", f"/decisions/{decision}/reject", {"reason": "not_a_problem"})[0] == 200
+    status, body = stack.call("GET", "/exemplars")
+    [ex] = body["exemplars"]
+    assert status == 200 and ex["verdict"] == "reject" and not ex["pinned"]
+    assert stack.call("POST", f"/exemplars/{ex['id']}/pin")[0] == 200
+    assert stack.call("GET", "/exemplars")[1]["exemplars"][0]["pinned"]
+    assert stack.call("POST", "/exemplars/999/pin")[0] == 409
+    assert stack.call("GET", "/exemplars", token=None)[0] == 401

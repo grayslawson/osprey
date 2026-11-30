@@ -277,6 +277,11 @@ export function SentryPage() {
           <dt>State</dt><dd>${label}</dd>
           <dt>Current position</dt><dd>${state && state.point ? state.point : "—"}</dd>
           <dt>Moves</dt><dd>${state ? state.moves : 0}</dd>
+          ${state && state.hold_remaining_sec > 0
+            ? html`<dt>Held</dt><dd>${state.hold_reason || "paused"} (${Math.round(state.hold_remaining_sec)} s left)</dd>` : null}
+          ${state && state.dwell_override && Object.keys(state.dwell_override).length
+            ? html`<dt>Assist dwell</dt><dd>${Object.entries(state.dwell_override).map(([name, sec]) => `${name} ${Math.round(sec)} s`).join(", ")}
+              (for ${Math.round(state.dwell_remaining_sec)} s more)</dd>` : null}
           <dt>Camera in use</dt>
           <dd>${movement && movement.busy ? `yes (${movement.owner || "someone"})` : "no"}</dd>
         </dl>

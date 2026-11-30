@@ -24,7 +24,6 @@ from .providers import ChatProvider, DecisionsProvider, ModelReply
 from .survey_map import LABELS
 
 TASK_LABEL: Final = "survey.label"
-TASK_INTEREST: Final = "survey.interest"
 TASK_CHANGE: Final = "survey.change"
 CHANGES: Final = ("none", "moved_object", "new_obstruction", "lighting", "other")
 

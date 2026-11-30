@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS ledger(ts REAL, camera TEXT, kind TEXT);
 CREATE INDEX IF NOT EXISTS ledger_ts ON ledger(ts);
 CREATE TABLE IF NOT EXISTS model_calls(ts REAL, provider TEXT, model TEXT, task TEXT, ms REAL, tokens_in INTEGER,
   tokens_out INTEGER, cost REAL, ok INTEGER, error TEXT);
+CREATE TABLE IF NOT EXISTS exemplars(id INTEGER PRIMARY KEY, decision_id INTEGER UNIQUE, ts REAL, camera TEXT, preset TEXT,
+  scene TEXT, problem TEXT, verdict TEXT, reason TEXT, change TEXT, features TEXT, frame TEXT, pinned INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
 """
 _NAME = re.compile(r"^[0-9]{8}[a-z]?_[0-9a-f]{8}$")
@@ -196,6 +198,40 @@ class Store:
         return [{"verdict": r["verdict"], "reason": r["reason"], "scene": r["scene"],
                  "change": json.loads(r["body"]).get("change", "")} for r in rows]
 
+    # ----------------------------------------------------------- exemplars
+    def add_exemplar(self, decision_id: int, row: dict[str, Any], verdict: str, reason: str, limit: int) -> None:
+        """Remember an approved or rejected decision as a few-shot example. Beyond ``limit`` per camera the oldest unpinned goes."""
+        if limit <= 0:
+            return
+        self._run("INSERT OR REPLACE INTO exemplars(decision_id,ts,camera,preset,scene,problem,verdict,reason,change,features,frame,pinned) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT pinned FROM exemplars WHERE decision_id=?),0))",
+                  (decision_id, self.clock(), row["camera"], row["preset"], row["scene"], row["problem"], verdict, reason,
+                   row.get("change") or "", json.dumps(row.get("metrics") or {}), row.get("before_frame"), decision_id))
+        self._run("DELETE FROM exemplars WHERE pinned=0 AND camera=? AND id NOT IN "
+                  "(SELECT id FROM exemplars WHERE camera=? ORDER BY pinned DESC, id DESC LIMIT ?)",
+                  (row["camera"], row["camera"], limit))
+
+    def exemplars(self, camera: str) -> list[dict[str, Any]]:
+        rows = self._run("SELECT * FROM exemplars WHERE camera=? ORDER BY pinned DESC, id DESC", (camera,)).fetchall()
+        return [{**{k: r[k] for k in r.keys()}, "features": json.loads(r["features"]), "pinned": bool(r["pinned"])} for r in rows]  # noqa: SIM118
+
+    def pin_exemplar(self, exemplar_id: int, pinned: bool, limit: int) -> bool:
+        """Pin keeps the example and its picture for good. At most ``limit`` per camera. False when it does not exist or is full."""
+        row = self._run("SELECT camera FROM exemplars WHERE id=?", (exemplar_id,)).fetchone()
+        if row is None:
+            return False
+        if pinned and self._run("SELECT COUNT(*) AS c FROM exemplars WHERE camera=? AND pinned=1", (row["camera"],)).fetchone()["c"] >= limit:
+            return False
+        self._run("UPDATE exemplars SET pinned=? WHERE id=?", (int(pinned), exemplar_id))
+        return True
+
+    def exemplars_near(self, camera: str, preset: str, features: dict[str, Any], k: int = 3) -> list[dict[str, Any]]:
+        """The k closest remembered decisions by picture measurements, the same preset first."""
+        def distance(other: dict[str, Any]) -> float:
+            keys = [key for key in features if isinstance(features[key], (int, float)) and key in other]
+            return float(sum(abs(features[key] - other[key]) / (abs(features[key]) + abs(other[key]) + 1e-6) for key in keys) / max(1, len(keys)))
+        return sorted(self.exemplars(camera), key=lambda e: (e["preset"] != preset, distance(e["features"])))[:k]
+
     def last_feedback(self, decision_id: int) -> dict[str, Any] | None:
         """The newest person's answer on one decision, ignoring the engine's own 'apply' marks."""
         row = self._run("SELECT verdict, reason FROM feedback WHERE decision_id=? AND verdict!='apply' "
@@ -309,7 +345,7 @@ class Store:
                 max_frames_mb: int, pending_grace_days: float = 7) -> dict[str, int]:
         """Drop what has outlived its retention. Frames of pending or recently resolved suggestions stay."""
         now = self.clock()
-        keep: set[str] = set()
+        keep: set[str] = {r["frame"] for r in self._run("SELECT frame FROM exemplars WHERE pinned=1 AND frame IS NOT NULL").fetchall()}
         cutoff = now - pending_grace_days * 86400
         for row in self._run("SELECT before_frame, after_frame FROM decisions WHERE status='pending' "
                              "OR (resolved_at IS NOT NULL AND resolved_at>?) OR (resolved_at IS NULL AND ts>?)",
@@ -357,7 +393,7 @@ class Store:
     def purge(self) -> None:
         """Forget everything: frames, the log and the learning."""
         with self._lock:
-            for table in ("samples", "baselines", "decisions", "feedback", "levers", "profiles", "ledger",
+            for table in ("samples", "baselines", "decisions", "feedback", "exemplars", "levers", "profiles", "ledger",
                           "model_calls"):
                 self._db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
             self._db.execute("VACUUM")

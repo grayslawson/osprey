@@ -25,7 +25,7 @@ from . import survey_plan as sp
 from . import survey_propose as prop
 from . import survey_understand as und
 from .client import OspreyError
-from .config import Frigate
+from .config import Frigate, Schedule
 from .survey_frigate import FrigateClient, refresh_heat
 from .survey_map import LABELS, LabelGrid, Mosaic, diff_maps, ncc
 from .survey_store import OPEN_STATUSES, SurveyStore
@@ -872,8 +872,15 @@ class SurveyService:
         t = time.localtime(now)
         return t.tm_hour * 60 + t.tm_min, int(hhmm[:2]) * 60 + int(hhmm[3:])
 
+    def schedule(self) -> Schedule | None:
+        """The weekly schedule in force. Unless the config sets one, it starts only once a labelling model and Frigate are set up."""
+        if self.cfg.schedule_explicit:
+            return self.cfg.schedule
+        ready = self.e.cfg.tasks["survey.label"].mode != "rules" and self.cfg.frigate is not None
+        return Schedule() if ready else None
+
     def _scheduled(self, cs: _Cam, now: float) -> None:
-        sched = self.cfg.schedule
+        sched = self.schedule()
         first = self.first_run(cs)
         if first and self.mode() == "auto" and self._quiet_window(cs, now):
             self._try_start(cs, now, "first", "first")
@@ -958,7 +965,7 @@ class SurveyService:
         if run:
             view = {k: run.get(k) for k in ("id", "kind", "status", "trigger", "phase", "done", "total", "reason", "ts",
                                             "updated", "estimate", "moves", "map")}
-        sched = self.cfg.schedule
+        sched = self.schedule()
         geo = self._geo.get(camera)
         return {"mode": self.mode(), "run": view, "maps": maps, "pending": self.db.count_pending(camera),
                 "busy": self.busy, "first_run": self.first_run(self.e.cams[camera]) if camera in self.e.cams else False,

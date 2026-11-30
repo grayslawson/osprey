@@ -253,15 +253,15 @@ class Engine:
                 log.exception("assist: event publish failed")
 
     def _preset_name(self, state: dict[str, Any], sentry: dict[str, Any]) -> str:
-        point = (sentry.get("state") or {}).get("point")
-        if point:
-            return str(point)
+        """The preset the camera is at. Where it points wins over the patrol's last stop, which a manual goto leaves behind."""
         here = (state.get("ptz") or {}).get("position") or {}
-        for preset in state.get("presets") or []:
+        presets = state.get("presets") or []
+        for preset in presets:
             pos = preset.get("position") or {}
             if all(abs(float(pos.get(k, 9)) - float(here.get(k, -9))) <= PARK_TOLERANCE for k in ("pan", "tilt", "zoom")):
                 return str(preset.get("name"))
-        return "(free)"
+        point = (sentry.get("state") or {}).get("point")
+        return str(point) if point and not presets else "(free)"
 
     # ---------------------------------------------------------------- gate
     def _gate(self, cs: _Cam, state: dict[str, Any], *, moves: bool = False, write: bool = False,
@@ -483,14 +483,15 @@ class Engine:
     def _context(self, cs: _Cam, preset: str, scene: str, metrics: Metrics, z: dict[str, float],
                  findings: list[Finding], night_presets: set[str]) -> DiagnoseContext:
         cands = {p: self._ladder(cs, preset, scene, p, night_presets) for p in self.cfg.quality.problems}
-        similar: list[str] = []
+        similar: list[str] = [f"{ex['verdict']} ({ex['reason'] or 'ok'}): {ex['problem']} at {ex['preset']}, {ex['change']}"
+                              for ex in self.store.exemplars_near(cs.id, preset, metrics.as_dict(), 2)]
         for p in self.cfg.quality.problems:
             for fb in self.store.feedback_for(cs.id, preset, p, 2):
                 similar.append(f"{fb['verdict']} ({fb['reason'] or 'ok'}): {p}, {fb['change']}")
         recent = tuple(f"{d['problem']}: {d.get('change', '')} -> {d['status']}"
                        for d in self.store.decisions(camera=cs.id, limit=3) if d["preset"] == preset)
         return DiagnoseContext(cs.id, preset, scene, time.strftime("%H:%M", time.localtime(self.clock())), metrics, z,
-                               tuple(findings), cands, ranges(self.levers), recent, tuple(similar[:3]))
+                               tuple(findings), cands, ranges(self.levers), recent, tuple(similar[:4]))
 
     # ------------------------------------------------------------- propose
     def _propose(self, cs: _Cam, state: dict[str, Any], diag: Diagnosis, preset: str, scene: str, trigger: str,
@@ -961,6 +962,7 @@ class Engine:
         return row
 
     def _learn_feedback(self, cs: _Cam, row: dict[str, Any], verdict: str, reason: str) -> None:
+        self.store.add_exemplar(row["id"], row, verdict, reason, self.cfg.storage.max_exemplars)
         key = f"scale:{cs.id}:{row['preset']}:{row['problem']}"
         scale = float(self.store.get(key, 1.0))
         if verdict == "approve":
