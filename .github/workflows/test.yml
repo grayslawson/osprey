@@ -27,7 +27,15 @@ jobs:
         run: |
           python -m pip install --upgrade "pip==25.1.1"
           python -m pip install -r requirements-ci.txt -e pyunifiwire
+      - name: Install Chromium for the browser tests
+        run: python -m playwright install --with-deps chromium
+      - name: Check ffmpeg with libx264
+        run: ffmpeg -hide_banner -encoders | grep -q libx264
       - name: Run Python tests
+        # OSPREY_REQUIRE_BROWSER makes the WebCodecs, privacy-zone and restore checks fail, not skip,
+        # when Playwright, Chromium or ffmpeg is missing (tests/browsers.py).
+        env:
+          OSPREY_REQUIRE_BROWSER: '1'
         run: |
           python -m pytest -q tests
           python -m pytest -q pyunifiwire/tests

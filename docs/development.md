@@ -72,6 +72,10 @@ make check                       # lint, mypy, pytest; no camera needed
 ./scripts/osprey run --host 192.0.2.10       # must be routable from the camera and clients
 ```
 
+The browser checks (`tests/test_ui_browser*.py`) skip unless Playwright, a browser and ffmpeg are present. To run
+them: `pip install playwright && playwright install chromium` (or set `OSPREY_BROWSER` to a Chrome or Chromium).
+CI sets `OSPREY_REQUIRE_BROWSER=1`, so there a missing piece fails the run instead of skipping.
+
 `--host` is written into the stream destinations, the snapshot upload URL,
 the PTZ callback and every ONVIF address, so it cannot be a loopback. A
 self-signed certificate is generated on first run (`osprey.pem`, mode `0600`,
