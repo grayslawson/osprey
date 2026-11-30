@@ -177,3 +177,24 @@ def test_scene_flicker_does_not_switch_views_until_it_holds() -> None:
     assert patrol.step(now=200)  # night has now held for 150 s
     assert patrol.step(now=210) and patrol.step(now=220)
     assert calls == ["porch", "home", "porch", "home", "porch", "home", "porch-night", "home"]
+
+
+def test_assist_calls_that_overlap_share_the_lease_and_others_stay_out() -> None:
+    # A handler replies before it leaves the lease, so Assist's next call can arrive during the unwind.
+    from osprey.sentry_runtime import MovementGate
+    gate = MovementGate()
+    with gate.lease("assist", "cam"):
+        with gate.lease("assist", "cam"):
+            pass
+        assert gate.snapshot()["cameras"]["cam"]["owner"] == "assist"  # type: ignore[index]
+        with pytest.raises(BlockingIOError):
+            with gate.lease("sentry", "cam"):
+                pass
+    assert gate.snapshot()["cameras"]["cam"]["owner"] is None  # type: ignore[index]
+    with gate.lease("sentry", "cam"):
+        with pytest.raises(BlockingIOError):  # only Assist overlaps itself
+            with gate.lease("sentry", "cam"):
+                pass
+        with pytest.raises(BlockingIOError):
+            with gate.lease("assist", "cam"):
+                pass

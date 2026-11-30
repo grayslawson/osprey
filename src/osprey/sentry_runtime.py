@@ -36,6 +36,7 @@ class MovementGate:
         self._lock = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
         self._owners: dict[str, str | None] = {}
+        self._depth: dict[str, int] = {}
         self._acquired = 0
         self._rejected = 0
 
@@ -47,29 +48,42 @@ class MovementGate:
                 self._locks[key] = lock
             return lock
 
+    # Producers whose own calls may overlap. A request handler sends its reply before it leaves the lease, so a
+    # client that sends its next call at once can arrive while the previous one is still unwinding.
+    SELF_OVERLAP = frozenset({"assist"})
+
     @contextmanager
     def lease(self, owner: str = "unknown", key: str = "") -> Iterator[None]:
         """Hold the movement lease for one camera.
 
         Raises ``BlockingIOError`` when another producer already holds it, so
-        the caller can defer instead of waiting.
+        the caller can defer instead of waiting. A producer in ``SELF_OVERLAP``
+        shares its own lease; it is released when the last of its calls leaves.
         """
         lock = self._lock_for(key)
-        if not lock.acquire(blocking=False):
-            with self._lock:
-                self._rejected += 1
-            raise BlockingIOError("PTZ movement is reserved")
-        try:
+        with self._lock:
+            shared = owner in self.SELF_OVERLAP and self._owners.get(key) == owner
+            if shared:
+                self._depth[key] += 1
+        if not shared:
+            if not lock.acquire(blocking=False):
+                with self._lock:
+                    self._rejected += 1
+                raise BlockingIOError("PTZ movement is reserved")
             with self._lock:
                 self._owners[key] = owner
+                self._depth[key] = 1
                 self._acquired += 1
+        try:
             yield
         finally:
             # The owner is cleared and the lock released together, so a
             # snapshot never shows a lease held by nobody.
             with self._lock:
-                self._owners[key] = None
-                lock.release()
+                self._depth[key] -= 1
+                if self._depth[key] == 0:
+                    self._owners[key] = None
+                    lock.release()
 
     def snapshot(self) -> dict[str, object]:
         with self._lock:
