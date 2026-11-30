@@ -53,7 +53,7 @@ from firmware import firmware_status
 from controller import CONTROL_PORT, Controller, PtzWatchdog, normalise_mac
 from presets import PresetStore
 from unifiwire.envelope import Envelope
-from model import Camera, Codec, Position
+from model import Camera, Codec, Position, Preset
 from sentry_manager import SentryManager, SentryStore
 from sentry_runtime import MovementGate, SentryConfig
 from frigate_config import validate_url
@@ -658,6 +658,10 @@ def build(options: Options) -> Stack:
             mac = selected_mac()
             return control.remove_preset(mac, index) if mac else False
 
+        def selected_restore(presets: list[Preset]) -> str | None:
+            mac = selected_mac()
+            return control.restore_presets(mac, presets) if mac else "no camera is connected"
+
         def selected_refresh() -> bool:
             mac = selected_mac()
             return control.poll_position(mac) if mac else False
@@ -731,6 +735,7 @@ def build(options: Options) -> Stack:
             set_preset=selected_set,
             remove_preset=selected_remove,
             video_stream=hub.get,
+            restore_presets=selected_restore,
             change_isp=selected_change_isp,
             refresh_position=selected_refresh,
             stop=selected_stop,
@@ -805,6 +810,7 @@ def build(options: Options) -> Stack:
     )
     north.web.assist = assist_link(options)
     north.web.privacy_store = privacy.PrivacyStore(options.cert.parent / "privacy.json")
+    north.web.backup_dir = options.cert.parent / "backups"
     # The service addresses it advertises must match where it is really listening.
     services.port = north.port
     if setup is not None:

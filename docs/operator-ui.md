@@ -111,6 +111,24 @@ be hidden is withheld.
 
 Zones are kept in `privacy.json` in the state directory.
 
+## Backup and restore
+
+Settings has **Download backup** and **Restore from a backup file**. The file holds each camera's
+presets with their focus values, the patrol, and Assist's switches, modes, learned profiles,
+baselines and Survey's heat map. It holds no passwords, tokens or pictures. Assist's log of
+decisions, frames and Survey runs are not included.
+
+Choosing a file only checks it and lists what it would write. Restore then:
+
+1. keeps what it is about to replace in `backups/pre-restore-<time>.json` in the state directory
+   (the last ten are kept);
+2. writes the presets to the camera, then the patrol, then Assist's state in one database
+   transaction;
+3. undoes every step if one fails, for example when the camera refuses a preset.
+
+Presets in the file overwrite the same slots. Presets in other slots stay. Cameras in the file that
+this install does not have are skipped and listed.
+
 ## Health, Logs and Settings
 
 **Health** lists checks for adoption, the PTZ channel, motor state, the

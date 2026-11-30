@@ -1358,6 +1358,33 @@ class Controller:
             self._persist_presets(camera)
         return slot
 
+    def restore_presets(self, mac: str, presets: list[Preset]) -> str | None:
+        """Write a set of presets to the camera, then record them. None on success, else why not.
+
+        If the camera refuses one, the slots already written go back to what they held and our
+        table is left alone, so a failed restore changes nothing we remember.
+        """
+        session = self._ptz_session(mac)
+        camera = self.cameras.get(mac)
+        if session is None or camera is None:
+            return "the camera's PTZ channel is not connected"
+        with self._presets_lock:
+            previous = dict(camera.presets)
+        if len(previous.keys() | {p.index for p in presets}) > MAX_PRESETS_PER_CAMERA:
+            return "the restore would exceed the preset table size"
+        written: list[int] = []
+        for preset in presets:
+            if self._request_acked(session, ptz.PRESET, ptz.configure(preset)) is False:
+                for slot in written:
+                    if slot in previous:
+                        self._request_acked(session, ptz.PRESET, ptz.configure(previous[slot]))
+                return f"the camera refused preset {preset.name!r} in slot {preset.index}"
+            written.append(preset.index)
+        with self._presets_lock:
+            camera.presets.update({p.index: p for p in presets})
+            self._persist_presets(camera)
+        return None
+
     def remove_preset(self, mac: str, index: int) -> bool:
         """Forget a preset.
 

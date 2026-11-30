@@ -34,6 +34,24 @@ def is_home(name: str) -> bool:
     return name.strip().casefold() == HOME_PRESET_NAME
 
 
+def preset_from_entry(key: object, value: object) -> Preset:
+    """One stored or restored preset, or ValueError. The one place the rules live."""
+    try:
+        index = int(str(key))
+    except ValueError:
+        raise ValueError("preset slot must be an integer") from None
+    if not isinstance(value, dict) or not 0 <= index <= 255:
+        raise ValueError("preset must be an object in slot 0-255")
+    name = value.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME_LENGTH:
+        raise ValueError("preset name must be 1-64 characters")
+    axes = [value.get(axis) for axis in ("pan", "tilt", "zoom", "focus")]
+    if not all(isinstance(a, int) and not isinstance(a, bool) for a in axes):
+        raise ValueError("preset pan, tilt, zoom and focus must be integers")
+    pan, tilt, zoom, focus = (int(str(a)) for a in axes)
+    return Preset(index=index, name=name, position=Position(pan, tilt, zoom, focus))
+
+
 class PresetStore:
     """Atomic JSON persistence for ``{mac: {index: Preset}}``.
 
@@ -64,19 +82,10 @@ class PresetStore:
             return out
         for key, value in entries.items():
             try:
-                index = int(key)
-            except (TypeError, ValueError):
+                preset = preset_from_entry(key, value)
+            except ValueError:
                 continue
-            if not isinstance(value, dict) or not 0 <= index <= 255:
-                continue
-            name = value.get("name")
-            if not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME_LENGTH:
-                continue
-            axes = [value.get(axis) for axis in ("pan", "tilt", "zoom", "focus")]
-            if not all(isinstance(a, int) and not isinstance(a, bool) for a in axes):
-                continue
-            pan, tilt, zoom, focus = (int(a) for a in axes)  # type: ignore[arg-type]
-            out[index] = Preset(index=index, name=name, position=Position(pan, tilt, zoom, focus))
+            out[preset.index] = preset
             if len(out) >= MAX_PRESETS_PER_CAMERA:
                 break
         return out

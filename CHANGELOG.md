@@ -53,6 +53,10 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   adds per-preset sharpness and glare sensors (off by default).
 - A Home Assistant blueprint, `homeassistant/blueprints/automation/osprey/assist_approve.yaml`,
   sends each suggestion to a phone with Approve and Reject buttons.
+- Backup and restore in Settings, and `GET /api/v1/backup` and `POST /api/v1/backup/restore`. One
+  file holds every camera's presets with their focus values, the patrol, and Assist's settings and
+  learning. A restore is checked in full first, keeps a snapshot of what it replaces, and undoes
+  every change if any step fails.
 
 ## [0.9.0b7] - 2026-11-24
 

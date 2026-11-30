@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 from urllib.parse import parse_qs, urlsplit
 
+from . import backup
 from .engine import Engine, Refused
 from .survey_run import Refused as SurveyRefused
 from .types import MODES
@@ -24,6 +25,7 @@ from .types import MODES
 log = logging.getLogger("osprey.assist.http")
 MAX_BODY: Final = 4096
 _EXEMPLAR = re.compile(r"/exemplars/(\d{1,12})/(pin|unpin)")
+MAX_RESTORE_BODY: Final = 8 * 1024 * 1024
 _DECISION = re.compile(r"/decisions/(\d{1,12})(?:/(approve|reject|snooze|undo))?")
 _FRAME = re.compile(r"/frames/([0-9]{8}f?_[0-9a-f]{8})\.jpg")
 _REASONS: Final = ("not_a_problem", "wrong_fix", "looks_worse", "dont_touch")
@@ -70,12 +72,12 @@ class _Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, code: str, message: str) -> None:
         self._json(status, {"error": {"code": code, "message": message}})
 
-    def _body(self) -> dict[str, Any]:
+    def _body(self, limit: int = MAX_BODY) -> dict[str, Any]:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = -1
-        if length < 0 or length > MAX_BODY:
+        if length < 0 or length > limit:
             self.close_connection = True
             raise Refused("request body is too large")
         raw = self.rfile.read(length) if length else b""
@@ -141,6 +143,15 @@ class _Handler(BaseHTTPRequestHandler):
                     raise Refused("unknown camera")
                 found = engine.check(camera, "manual")
                 self._json(200, {"ok": True, "decision": found})
+            elif method == "GET" and path == "/backup":
+                self._json(200, backup.export(engine.store))
+            elif method == "POST" and path == "/restore":
+                data = self._body(MAX_RESTORE_BODY)
+                try:
+                    counts = backup.restore(engine.store, data.get("assist"), dry_run=bool(data.get("dry_run")))
+                except backup.BackupError as exc:
+                    raise Refused(str(exc)) from None
+                self._json(200, {"ok": True, "rows": counts})
             elif method == "DELETE" and path == "/data":
                 engine.purge()
                 self._json(200, {"ok": True})
