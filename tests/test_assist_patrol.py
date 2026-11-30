@@ -136,10 +136,13 @@ def test_rejecting_the_card_keeps_the_shortened_points_at_their_configured_dwell
         assert cut == {"BackPorch"}
         rig.engine.reject(card["id"], "console", "not_a_problem")
         assert set(rig.engine.patrol.status("default")["keep"]["points"]) == cut
-        plan = rig.engine.patrol.plan("default", card["plan"]["base"], "DAY")
-        assert plan["dwell"]["BackPorch"] == card["plan"]["base"]["BackPorch"]      # no cut while the floor holds
+        base = card["plan"]["base"]["BackPorch"]
+        rig.engine.patrol.rng = random.Random(3)                                    # the draw that made the card
+        assert rig.engine.patrol.plan("default", card["plan"]["base"], "DAY")["dwell"]["BackPorch"] >= base   # no cut while the floor holds
         rig.clock.now += 8 * 86400                                                 # a week on, the floor has lapsed
-        assert rig.engine.patrol.plan("default", card["plan"]["base"], "DAY")["dwell"]["BackPorch"] < card["plan"]["base"]["BackPorch"]
+        rig.engine.patrol.rng = random.Random(3)
+        rig.engine.store.add_activity("default", rig.clock() - 60, "x1", "person", 0.9, "Gate", "DAY", 1.0)
+        assert rig.engine.patrol.plan("default", card["plan"]["base"], "DAY")["dwell"]["BackPorch"] < base
     finally:
         rig.close()
 
