@@ -9,6 +9,11 @@ module runs Osprey as a hardened `DynamicUser` systemd service:
 - The configuration is generated into the Nix store and is read-only.
 - Admin, ONVIF and RTSP passwords are read from files with `LoadCredential`,
   so they never enter the store.
+- Both units (`osprey.service`, `osprey-assist.service`) score 1.2 in
+  `systemd-analyze security --offline=true` (target: 2.0 or lower). What is left is what a network service that
+  streams video needs: the host network, Internet and local sockets, and the controller's netlink socket.
+  `nix flake check` verifies the hardening directives are present. Boot test on a host:
+  `systemd-analyze security osprey.service`.
 - The package wrapper puts `openssl` and `ffmpeg` on the service's `PATH`.
 
 Add the flake to a NixOS host configuration:

@@ -51,8 +51,9 @@ accepts them and ignores them, and Osprey refuses them from Assist's token.
    {"enabled": true}
    ```
 
-3. Run Assist from the same image. In Compose, uncomment the `assist` service in
-   `compose.release.yaml`. Without a container:
+3. Run Assist from the same image. In Compose, add the profile:
+   `docker compose -f compose.release.yaml --profile assist up -d` (the `assist` service shares the state volume
+   read-only for the token and keeps its own data in `assist-state`). Without a container:
 
    ```sh
    pip install "osprey-ptz[assist]"

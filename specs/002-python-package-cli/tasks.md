@@ -30,5 +30,5 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 
 ## Phase 4: Verification
 
-- [ ] T015 `systemd-analyze security` on the packaged unit scores 2.0 or lower
+- [x] T015 `systemd-analyze security` on the packaged units scores 2.0 or lower (1.2, measured offline on the rendered units)
 - [ ] T016 Update `docs/configuration.md`, `docs/nixos.md`, `docs/installation.md`, and `CHANGELOG.md`

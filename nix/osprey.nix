@@ -190,6 +190,7 @@ in
         NoNewPrivileges = true;
         PrivateTmp = true;
         PrivateDevices = true;
+        PrivateUsers = true;
         ProtectSystem = "strict";
         ProtectHome = true;
         ProtectKernelTunables = true;
@@ -251,6 +252,7 @@ in
         NoNewPrivileges = true;
         PrivateTmp = true;
         PrivateDevices = true;
+        PrivateUsers = true;
         ProtectSystem = "strict";
         ProtectHome = true;
         ProtectKernelTunables = true;
