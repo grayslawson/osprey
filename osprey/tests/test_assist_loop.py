@@ -369,3 +369,40 @@ def test_main_opens_the_assist_door_only_when_asked(tmp_path: Path, monkeypatch:
     monkeypatch.setenv("OSPREY_ASSIST_SCOPES", "quality,presets")
     other = main.assist_link(options)
     assert other is not None and other.scopes == frozenset({"quality", "presets"}) and (tmp_path / "elsewhere").exists()
+
+
+def test_the_oscillation_guard_freezes_a_preset_after_too_many_writes_and_thaws_on_a_scene_change(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, mode="auto", world={"night": False, "glare": None})
+    try:
+        goto(rig, "Gate")
+        rig.warm()
+        cs = rig.engine.cams["default"]
+        for _ in range(3):  # three automatic writes inside an hour
+            rig.engine._count_write(cs, "Gate")
+        assert not rig.engine._preset_frozen(cs, "Gate")
+        rig.engine._count_write(cs, "Gate")  # the fourth freezes it
+        assert rig.engine._preset_frozen(cs, "Gate") and not rig.engine._preset_frozen(cs, "BackPorch")
+        rig.world.exposure = 1.5
+        found = next((i for i in [rig.engine.check("default", "arrival") for _ in range(3)] if i), None)
+        row = rig.store.decision(found) if found else None
+        assert row is not None and row["status"] == "pending" and "stopped applying" in str(row["warning"])
+        assert rig.world.isp["aeTargetPercent"] == 50  # nothing was written by itself
+        cs.scene_since = rig.clock.now + 1  # the scene changed: the freeze is over
+        assert not rig.engine._preset_frozen(cs, "Gate")
+    finally:
+        rig.close()
+
+
+def test_a_second_flip_of_direction_freezes_the_lever(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, mode="act", world={"night": False, "glare": None})
+    try:
+        cs = rig.engine.cams["default"]
+        for good, change in ((True, 1), (True, -1), (True, 1)):
+            row = {"preset": "Gate", "scene": "DAY", "problem": "under",
+                   "plan": {"steps": [{"lever": "aeTargetPercent", "from": 50, "to": 50 + 5 * change}]}}
+            rig.engine._learn_lever(cs, row, good=good)
+            rig.clock.now += 60
+        assert rig.store.lever("default", "Gate", "DAY", "under", "aeTargetPercent")["frozen"]
+        assert "aeTargetPercent" in rig.store.blocked_levers("default", "Gate", "DAY", "under")
+    finally:
+        rig.close()

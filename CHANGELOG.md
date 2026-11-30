@@ -14,6 +14,9 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   presets. Other software (Kestrel, automations) can switch per-preset settings on arrival.
 - New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
   configurable Frigate MQTT login (read by the Frigate ingest that follows).
+- Lever ladders have rungs for `gain`, `shutter` and `icrSensitivity` under conservative limits.
+- Oscillation guard: more than 3 automatic setting changes to a view in an hour freeze it to
+  suggest, with a notice, until the scene changes.
 
 ## [0.9.0b7] - 2026-11-24
 

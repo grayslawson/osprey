@@ -30,6 +30,9 @@ log = logging.getLogger("osprey.assist")
 RULES_MIN_CONFIDENCE: Final = 0.5
 HOLD_SEC: Final = 45.0           # one trial step; renewed while a longer sequence runs
 POLL_SEC: Final = 3.0
+PRESET_WRITES_PER_HOUR: Final = 3   # more automatic ISP writes than this to one preset in an hour freezes it
+FROZEN_WARNING: Final = ("Assist changed this view's settings several times in the last hour, so it has stopped applying "
+                         "changes here by itself until the scene changes. Approve this one only if it looks right.")
 ARRIVAL_GAP_SEC: Final = 300.0   # at most one arrival check per preset in this time
 SCENE_HOLD_SEC: Final = 120.0    # a day/night change must hold this long, as in the patrol
 PARK_TOLERANCE: Final = 0.012    # normalised distance that still counts as "at that preset"
@@ -501,6 +504,8 @@ class Engine:
         if mode == "observe":
             return self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "observed")
         frozen = any(self.store.lever(cs.id, preset, scene, diag.problem, a.lever)["frozen"] for a in diag.actions)
+        frozen_preset = self._preset_frozen(cs, preset)
+        frozen = frozen_preset or frozen
         direct = mode == "auto" and (not structural or self.cfg.guardrails.structural_in_auto)
         direct = direct or (mode == "act" and not structural)
         if frozen:
@@ -514,10 +519,27 @@ class Engine:
                     self.store.update_decision(row, status="failed", resolved_at=self.clock(), body={"reason": str(exc)})
                     raise
                 return row
-            return self._trial(cs, state, diag, preset, scene, trigger, metrics, frame, structural)
+            row = self._trial(cs, state, diag, preset, scene, trigger, metrics, frame, structural)
+            if frozen_preset:
+                self.store.update_decision(row, body={"warning": FROZEN_WARNING})
+            return row
         except (Refused, OspreyError) as exc:
             log.info("assist: %s", exc)
             return None
+
+    def _preset_frozen(self, cs: _Cam, preset: str) -> bool:
+        """Oscillation guard: too many writes to one preset in an hour freeze its automatic writes until the scene changes."""
+        since = self.store.get(f"freeze:{cs.id}:{preset}")
+        return since is not None and float(since) >= cs.scene_since
+
+    def _count_write(self, cs: _Cam, preset: str) -> None:
+        key = f"writes:{cs.id}:{preset}"
+        now = self.clock()
+        times = [t for t in self.store.get(key, []) if now - t < 3600] + [now]
+        self.store.put(key, times)
+        if len(times) > PRESET_WRITES_PER_HOUR:
+            self.store.put(f"freeze:{cs.id}:{preset}", now)
+            log.warning("assist: %s has been written %d times in an hour; frozen to suggest until the scene changes", preset, len(times))
 
     def _expiry(self) -> float:
         return self.clock() + self.cfg.guardrails.pending_expire_hours * 3600
@@ -727,6 +749,8 @@ class Engine:
             m = metrics_mod.compute(frame)
         finally:
             self._safe_release(cs)
+        if applied.get("isp"):
+            self._count_write(cs, row["preset"])
         after = self.store.save_frame(self._fit(frame))
         due = [self.clock() + s for s in self.cfg.quality.verify_after_sec]
         self.store.update_decision(decision_id, status="applied", after_frame=after, expires_at=None,

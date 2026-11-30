@@ -2,8 +2,9 @@
 
 ISP values have no read-back on the camera, so every number here is a limit on what
 Assist will *write*, not a statement of what the camera reports. The defaults are
-cautious. ``gain`` and ``shutter`` are off until a config gives them explicit limits,
-because their units differ between models.
+cautious. ``gain`` and ``shutter`` carry narrow default limits (the camera accepts far wider
+ranges); override them under ``capabilities.quality.limits``. ``icrSensitivity`` and ``touch_focus``
+are off until named in ``levers``.
 """
 
 from __future__ import annotations
@@ -38,9 +39,12 @@ DEFAULT_LEVERS: Final[dict[str, Lever]] = {
     "hdr": Lever("hdr", "isp", "hdr", 0, 3, 1, 1),
     "zoom_nudge": Lever("zoom_nudge", "move", "zoom_nudge", 0.005, 0.02, 0.005, 0.01),
     "night_view": Lever("night_view", "structural", "night_view", 0.0, 0.04, 0.01, 0.0),
-    "icrSensitivity": Lever("icrSensitivity", "structural", "icrSensitivity", 0, 100, 10, 50),
+    "icrSensitivity": Lever("icrSensitivity", "isp", "icrSensitivity", 30, 70, 10, 50),
+    # Conservative write limits; the camera takes gain 0-100 and shutter 30-10000. Defaults are assumed values.
+    "gain": Lever("gain", "isp", "gain", 0, 30, 5, 0),
+    "shutter": Lever("shutter", "isp", "shutter", 60, 480, 60, 120),
 }
-OPTIONAL_LEVERS: Final = ("touch_focus", "gain", "shutter")
+OPTIONAL_LEVERS: Final = ("touch_focus", "icrSensitivity")
 # Written lever names that are never allowed, whoever asks.
 assert not DENY_LEVERS & set(DEFAULT_LEVERS)
 
@@ -48,11 +52,14 @@ assert not DENY_LEVERS & set(DEFAULT_LEVERS)
 _LADDERS: Final[dict[str, dict[str, tuple[tuple[str, int], ...]]]] = {
     "glare": {"NIGHT": (("night_view", 1), ("aeTargetPercent", -1), ("hdr", 1)),
               "DAY": (("aeTargetPercent", -1), ("hdr", 1))},
-    "blur": {"NIGHT": (("zoom_nudge", 1), ("touch_focus", 1), ("sharpness", 1), ("denoise", -1)),
-             "DAY": (("zoom_nudge", 1), ("touch_focus", 1), ("sharpness", 1))},
-    "under": {"NIGHT": (("aeTargetPercent", 1), ("brightness", 1)), "DAY": (("aeTargetPercent", 1), ("brightness", 1))},
-    "over": {"NIGHT": (("aeTargetPercent", -1), ("contrast", -1)), "DAY": (("aeTargetPercent", -1), ("contrast", -1))},
-    "noise": {"NIGHT": (("denoise", 1), ("aeTargetPercent", -1)), "DAY": (("denoise", 1),)},
+    "blur": {"NIGHT": (("zoom_nudge", 1), ("touch_focus", 1), ("sharpness", 1), ("denoise", -1), ("shutter", 1)),
+             "DAY": (("zoom_nudge", 1), ("touch_focus", 1), ("sharpness", 1), ("shutter", 1))},
+    # Gain, shutter and the IR-cut threshold come last: the cheap, reversible levers get their turn first.
+    "under": {"NIGHT": (("aeTargetPercent", 1), ("brightness", 1), ("gain", 1), ("shutter", -1)),
+              "DAY": (("aeTargetPercent", 1), ("brightness", 1), ("icrSensitivity", 1))},
+    "over": {"NIGHT": (("aeTargetPercent", -1), ("contrast", -1), ("shutter", 1)),
+             "DAY": (("aeTargetPercent", -1), ("contrast", -1), ("shutter", 1))},
+    "noise": {"NIGHT": (("denoise", 1), ("aeTargetPercent", -1), ("gain", -1)), "DAY": (("denoise", 1), ("gain", -1))},
 }
 # The metric each problem is judged on, and whether a lower value is better.
 TARGET: Final[dict[str, tuple[str, bool]]] = {
