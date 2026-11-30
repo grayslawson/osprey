@@ -59,6 +59,22 @@ The module has no options for MQTT or the
 configuration is read-only, so neither can be enabled through it. Patrols set
 up in the console work, because they are saved in the state directory.
 
+## Assist
+
+```nix
+services.osprey.assist = {
+  enable = true;                                   # a second unit, osprey-assist.service
+  settings.capabilities.quality.mode = "observe";  # osprey-assist.json, merged key by key
+  secretFiles.mqtt-password = config.sops.secrets.osprey-mqtt.path;
+};
+```
+
+The controller opens its token door and Assist is loaded with the token through
+`LoadCredential`, so the token stays private to Osprey's own user. Assist listens
+on `127.0.0.1:8090` (`assist.port`) and keeps its data in `/var/lib/osprey-assist`.
+Refer to a secret file from `settings` as `/run/credentials/osprey-assist.service/<name>`.
+Every key of `settings` is in [Assist](assist.md).
+
 ## Networking
 
 The camera dials `host` on TCP 7442, 7550, and 7444. Clients use TCP 8000 and
@@ -73,12 +89,12 @@ The module does not manage camera credentials, adoption, Frigate, or Protect.
 Evaluate and build without contacting a camera:
 
 ```sh
-nix flake check               # builds the package
+nix flake check               # builds the package and a NixOS configuration with Assist on,
+                              # then checks the units the module renders
 nixos-rebuild dry-build --flake .#example
 ```
 
-A VM test that boots the module and checks `/healthz` is planned in
-`specs/002-python-package-cli`. It is not in the flake yet.
+A VM test that boots the module and checks `/healthz` is not in the flake yet.
 
 Keep the flake input pinned with a lock file and review Osprey releases before
 updating it. Use your deployment's secret manager for admin, camera, and ONVIF
