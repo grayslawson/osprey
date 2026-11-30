@@ -6,6 +6,18 @@
 | Other UniFi PTZ cameras | Experimental | Adoption and streaming use the same protocol. PTZ uses the pan, tilt and zoom ranges the camera reports. FOV-relative moves (`TranslationSpaceFov`) and click-to-center are off. |
 | UniFi cameras without PTZ | Not a goal | They may stream, but Osprey exists for PTZ. |
 
+## Privacy zones
+
+Osprey never writes a privacy mask to a camera. The G5 PTZ offers privacy zones in UniFi Protect, but
+the controller messages Osprey speaks and has measured (video, ISP, device, OSD, sound and LED, smart
+detect, audio events; see [`pyunifiwire/SPEC.md`](../pyunifiwire/SPEC.md)) include none for them, and
+guessing a message on a camera that carries the owner's footage is not safe. So the API reports
+`camera_side.supported: false`. To add camera-side zones, capture the message Protect sends when it sets
+one (`osprey --dump`, with the camera adopted by Protect on a spare unit), record it in the SPEC, and
+test it on a disposable camera first.
+
+What Osprey does instead is described in [the console guide](operator-ui.md#privacy-zones).
+
 ## Firmware
 
 The G5 PTZ is tested on firmware 5.5.13.67, which is in daily use, and on

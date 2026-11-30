@@ -6,6 +6,7 @@ import { act, errorText, refreshState } from "../actions.js";
 import { ApiError, cameraPath, del, pageUrl, post, put } from "../api.js";
 import { cam, cameras, snapshot, toast } from "../store.js";
 import { LiveCanvas, canDecode } from "./player.js";
+import { PrivacyCard } from "./privacy.js";
 
 const SNAPSHOT_MS = 5000;
 const HOLD_MS = 200;
@@ -559,6 +560,7 @@ export function LivePage() {
       </div>
       <aside class="stack" aria-label="Controls">
         <${PtzHealth} ptz=${ptz} />
+        ${ptz && ptz.supported ? html`<${PrivacyCard} />` : null}
         ${ptz && ptz.supported ? html`<${Card} id="controls-title" title="Controls"><${Controls} onHelp=${() => setHelpOpen(true)} /></${Card}>` : null}
       </aside>
       <dialog ref=${dialog} aria-labelledby="help-title" onClose=${() => setHelpOpen(false)}>

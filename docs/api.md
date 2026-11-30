@@ -66,6 +66,8 @@ curl -s --cookie cookies.txt -H "X-CSRF-Token: $TOKEN" \
 | GET | `/api/v1/cameras/{cam}/state` | One snapshot: `camera`, `ptz`, `streams`, `presets`, `health`, `frigate`, `media`, `endpoints` and `server`. |
 | GET | `/api/v1/cameras/{cam}/health` | Plain language checks. Each has `id`, `label`, `status` (`ok`, `warn` or `bad`), `detail` and `actions`. |
 | GET | `/api/v1/cameras/{cam}/live?track=` | WebSocket upgrade: live H.264 for WebCodecs (first message JSON `{codec}`, then one binary message per frame: key flag, 8 byte time in microseconds, Annex B). `409 no_live` for an H.265 or idle track. Eight viewers at most. |
+| GET | `/api/v1/cameras/{cam}/privacy` | `{zones, at_preset, limit, camera_side, covers}`. `camera_side.supported` is `false`: nothing is written to the camera. |
+| PUT | `/api/v1/cameras/{cam}/privacy` | `{"zones": [{name, preset, x, y, w, h}]}` replaces the list. `x, y, w, h` are 0 to 1 of the picture; `preset` is a saved preset token. `409 no_ffmpeg` without FFmpeg. |
 | GET | `/api/v1/cameras/{cam}/snapshot.jpg` | The latest JPEG. `503` until one exists. |
 | POST | `/api/v1/cameras/{cam}/ptz/move` | Move the head. See below. |
 | POST | `/api/v1/cameras/{cam}/ptz/center` | `{x, y, zoom?}` in image coordinates. `409 not_calibrated` on a model without a field of view calibration. |

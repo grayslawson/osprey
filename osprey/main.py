@@ -41,6 +41,7 @@ import media
 import mqtt_bridge
 import onboarding
 import onvif
+import privacy
 import logbuffer
 import logfile
 import rtsp
@@ -803,6 +804,7 @@ def build(options: Options) -> Stack:
         state_dir=options.config_path.parent,
     )
     north.web.assist = assist_link(options)
+    north.web.privacy_store = privacy.PrivacyStore(options.cert.parent / "privacy.json")
     # The service addresses it advertises must match where it is really listening.
     services.port = north.port
     if setup is not None:

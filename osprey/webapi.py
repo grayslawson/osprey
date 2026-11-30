@@ -23,6 +23,7 @@ import json
 import logging
 import math
 import re
+import shutil
 import secrets
 import threading
 import time
@@ -41,6 +42,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import arbitration
 import assist_scope
 import livews
+import privacy
 from firmware import firmware_status
 from onboarding import Onboarding, OnboardingError
 import ptz
@@ -370,6 +372,9 @@ class WebApp:
         self.onboarding: Onboarding | None = None
         # The Osprey Assist sidecar: its bearer token, scopes and URL. None means off.
         self.assist: assist_scope.AssistLink | None = None
+        # Where privacy zones live. None keeps them in memory only (tests).
+        self.privacy_store: privacy.PrivacyStore | None = None
+        self._zones: dict[str, list[privacy.Zone]] = {}
 
     def close(self) -> None:
         self._stopping.set()
@@ -578,8 +583,16 @@ class WebApp:
             image = services.backend.snapshot()
             if image is None:
                 raise ApiError(HTTPStatus.SERVICE_UNAVAILABLE, "no_snapshot", "no snapshot is available yet")
+            image = self._redacted(services, image)
+            if image is None:
+                raise ApiError(HTTPStatus.SERVICE_UNAVAILABLE, "privacy", "a privacy zone is on and the picture cannot be hidden right now",
+                               "It returns when the camera is still, and FFmpeg is installed.")
             h._send(HTTPStatus.OK, image, "image/jpeg", headers=(("Cache-Control", "no-store"),))
             return
+        elif rest == "/privacy" and method == "GET":
+            status, result = HTTPStatus.OK, self.privacy_get(services)
+        elif rest == "/privacy" and method == "PUT":
+            status, result = HTTPStatus.OK, self.privacy_put(services, body())
         elif rest == "/live" and method == "GET":
             self._live(h, services)
             return
@@ -671,6 +684,8 @@ class WebApp:
         name = parse_qs(urlsplit(h.path).query).get("track", [track.name if track else ""])[0]
         stream = services.backend.video_stream(name)
         try:
+            if self._zone_list(services):  # encoded video cannot be edited, so the picture preview carries it
+                raise livews.Refused("privacy zones are on, so the console shows the filtered picture preview")
             reason = livews.why_not(stream)
             if reason or stream is None:
                 raise livews.Refused(reason or "no stream")
@@ -703,6 +718,55 @@ class WebApp:
         except OnboardingError as exc:
             raise ApiError(HTTPStatus(exc.status), exc.code, str(exc)) from None
         self._send_json(h, HTTPStatus.OK, result)
+
+    # ---------------------------------------------------------------- privacy
+
+    def _zone_list(self, services: "Services") -> list[privacy.Zone]:
+        camera = services.backend.camera()
+        if camera is None:
+            return []
+        with self._lock:
+            if camera.mac not in self._zones:
+                self._zones[camera.mac] = self.privacy_store.load(camera.mac) if self.privacy_store else []
+            return list(self._zones[camera.mac])
+
+    def privacy_filter(self, services: "Services") -> tuple[str, str]:
+        """(a key that changes when the filter does, the FFmpeg filter) for the picture preview now."""
+        zones, withhold = privacy.current(services.backend.camera(), self._zone_list(services))
+        return privacy.key(zones, withhold), privacy.video_filter(zones, withhold)
+
+    def _redacted(self, services: "Services", image: bytes) -> bytes | None:
+        zones, withhold = privacy.current(services.backend.camera(), self._zone_list(services))
+        return privacy.redact_jpeg(image, zones, withhold)
+
+    def privacy_get(self, services: "Services") -> dict[str, object]:
+        camera = self._ptz_camera(services)
+        zones = self._zone_list(services)
+        here = next((t for t in sorted(camera.presets) if privacy.at_preset(camera, t)), None)
+        return {"zones": [z.as_dict() for z in zones], "at_preset": here, "limit": privacy.MAX_ZONES,
+                "camera_side": privacy.CAMERA_SIDE,
+                "covers": "The console's picture, snapshots, preset thumbnails and Assist's frames. "
+                          "Frigate still receives the full stream."}
+
+    def privacy_put(self, services: "Services", data: object) -> dict[str, object]:
+        camera = self._ptz_camera(services)
+        fields = self._fields(data, {"zones"}, {"zones"})
+        try:
+            zones = privacy.parse(fields["zones"], set(camera.presets))
+        except privacy.PrivacyError as exc:
+            raise ApiError(HTTPStatus.BAD_REQUEST, "invalid", str(exc)) from None
+        if zones and not shutil.which("ffmpeg"):
+            raise ApiError(HTTPStatus.CONFLICT, "no_ffmpeg", "privacy zones need FFmpeg on the host to hide the picture")
+        try:
+            if self.privacy_store is not None:
+                self.privacy_store.save(camera.mac, zones)
+        except OSError as exc:
+            raise ApiError(HTTPStatus.CONFLICT, "not_saved", f"the zones could not be saved: {exc}") from None
+        with self._lock:
+            self._zones[camera.mac] = zones
+            self._thumbs.clear()  # earlier thumbnails were taken before these zones
+        self._emit_presets()
+        return self.privacy_get(services)
 
     # ----------------------------------------------------------------- sentry
 
@@ -1198,6 +1262,7 @@ class WebApp:
             image = services.backend.snapshot()
         except Exception:  # pragma: no cover - thumbnails are best effort
             image = None
+        image = self._redacted(services, image) if image else None
         if not image or len(image) > MAX_THUMBNAIL_BYTES:
             return
         with self._lock:
