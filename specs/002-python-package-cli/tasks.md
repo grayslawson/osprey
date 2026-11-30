@@ -25,7 +25,7 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 
 - [ ] T011 Switch to hatch-vcs; generate `src/osprey/_version.py`; expose the version in `/healthz`
 - [x] T012 Replace the transitional `osprey_ptz/_app` launcher with the real package; delete `packaging/pypi/`
-- [ ] T013 Wheel-install test: run the suites against an installed wheel from a clean venv
+- [x] T013 Wheel-install test: the `wheel-suite` CI job runs `tests/` against the installed wheel in a clean venv
 - [ ] T014 Update the Dockerfile, Nix package and Proxmox install to use the wheel
 
 ## Phase 4: Verification
