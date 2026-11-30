@@ -163,6 +163,30 @@ def test_a_survey_builds_a_labelled_map_with_proposals(rig: SRig) -> None:
     assert rig.world.camera.motion.position.pan > 0   # returned to where it started
 
 
+def _sub(base: Path, name: str) -> Path:
+    path = base / name
+    path.mkdir()
+    return path
+
+
+def test_zoom_ins_are_what_find_the_small_door_and_survey_max_zoom_ins_bounds_them(tmp_path: Path, models: StubModels) -> None:
+    def door_after(zoom_ins: int, where: Path) -> tuple[str, int]:
+        r = SRig(where, models=models, survey={"max_zoom_ins": zoom_ins})
+        try:
+            run = r.run()
+            smap = r.svc.db.latest_map("default", "day")
+            assert smap is not None and run["status"] == "ready"
+            grid = sm.LabelGrid.from_png(r.svc.db.read_file(run["id"], "labels.png") or b"", smap["extent"][0], smap["extent"][3])
+            return grid.at(-88, -4), run["moves"]
+        finally:
+            r.close()
+
+    wide, wide_moves = door_after(0, _sub(tmp_path, "wide"))
+    closer, closer_moves = door_after(4, _sub(tmp_path, "closer"))
+    assert wide != "door" and closer == "door"   # only a closer look reads the small door
+    assert closer_moves > wide_moves             # and it costs camera moves, which the move budget counts
+
+
 def test_the_camera_returns_to_where_it_was_and_the_patrol_hold_is_released(rig: SRig) -> None:
     before = rig.world.view()
     rig.run()
