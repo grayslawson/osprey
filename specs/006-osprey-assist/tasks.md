@@ -24,7 +24,7 @@
 - [x] T109 `osprey assist` run, eval, replay and purge; launcher, entrypoint, Compose and Pillow in the image
 - [x] T110 Closed-loop tests against a simulated camera behind the real web API
 - [ ] T111 Acceptance run on the real camera in observe, then suggest (owner)
-- [ ] T112 Home Assistant add-on option and NixOS service
+- [x] T112 Home Assistant add-on option (`assist`) and NixOS service (`osprey-assist.service`)
 
 ## Phase 2: Survey
 

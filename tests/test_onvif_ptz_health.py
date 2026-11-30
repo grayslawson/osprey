@@ -11,6 +11,7 @@ from http import HTTPStatus
 
 from osprey import onvif
 from osprey.model import Position, Preset
+from osprey.version import get_version
 from tests_support import a_camera
 from test_onvif import Recorder, ask, text_of
 
@@ -156,6 +157,7 @@ def test_healthz_is_ok_when_ptz_is_healthy_and_waiting_before_adoption() -> None
     service = onvif.Services(HealthRecorder().backend(), host="10.0.0.1", port=8000)
     status, body = service.health()
     assert status == HTTPStatus.OK and body["status"] == "ok"
+    assert body["version"] == get_version()
 
     empty = Recorder(None)
     service = onvif.Services(empty.backend(), host="10.0.0.1", port=8000)
