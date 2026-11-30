@@ -8,7 +8,7 @@ unstated machine state, chat history, or private deployment details.
 
 Osprey controls supported Ubiquiti PTZ cameras and exposes ONVIF/RTSP services
 for a separately deployed Frigate installation. Osprey does not install,
-bundle, or reconfigure Frigate. The controller lives in `osprey/` (renamed
+bundle, or reconfigure Frigate. The controller lives in `src/osprey/` (renamed
 from the historical `cuckoo/` in 0.9). Old `cuckoo.json`, `cuckoo.pem` and
 `CUCKOO_*` names are still read as fallbacks; do not add new ones.
 
@@ -18,7 +18,8 @@ present in the documentation and `.env.*.example` files.
 
 ## Repository map
 
-- `osprey/`: controller, ONVIF, RTSP, admin, and integration code
+- `src/osprey/`: the `osprey` Python package: controller, ONVIF, RTSP, admin, and integration code
+- `tests/`, `harness/`: the test suite and the fake-camera harnesses
 - `pyunifiwire/`: shared UniFi camera wire-protocol library
 - `docs/`: user and operator documentation
 - `homeassistant/`, `nix/`, `packaging/`, `docker/`: distribution targets
@@ -26,7 +27,7 @@ present in the documentation and `.env.*.example` files.
 - `.github/workflows/`: release and validation gates
 
 Read the relevant module and its tests before changing behavior. For protocol
-changes, also read `docs/README.md`, `osprey/ARCHITECTURE.md`, and the applicable
+changes, also read `docs/README.md`, `docs/architecture.md`, and the applicable
 integration guide.
 
 ## Fast feedback loop
@@ -42,10 +43,10 @@ make check                 # tests, type checks, static repository checks
 Useful focused commands:
 
 ```sh
-python3 -m pytest -q osprey/tests/test_onvif.py
-python3 -m pytest -q osprey/tests/test_setup_wizard.py
+python3 -m pytest -q tests/test_onvif.py
+python3 -m pytest -q tests/test_setup_wizard.py
 python3 -m pytest -q pyunifiwire/tests
-python3 -m mypy --config-file osprey/mypy.ini osprey
+python3 -m mypy --config-file mypy.ini
 sh homeassistant/validate.sh
 ```
 

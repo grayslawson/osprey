@@ -5,7 +5,7 @@ ARG BUILD_FROM=python:3.13-slim-bookworm@sha256:a5a7017efc5969e00ae2b91c8eb06310
 FROM ${BUILD_FROM}
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/opt/osprey/pyunifiwire/src:/opt/osprey/osprey
+    PYTHONPATH=/opt/osprey/pyunifiwire/src:/opt/osprey/src
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates ffmpeg tini \
@@ -17,7 +17,7 @@ RUN apt-get update \
  && python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements-runtime.txt \
  && rm /tmp/requirements-runtime.txt
 
-COPY osprey /opt/osprey/osprey
+COPY src /opt/osprey/src
 COPY pyunifiwire /opt/osprey/pyunifiwire
 COPY homeassistant/addon/osprey/run.sh /run.sh
 COPY homeassistant/addon/osprey/assist-config.py /opt/osprey/assist-config.py
@@ -27,7 +27,7 @@ RUN chmod 0755 /run.sh \
     && adduser --system --ingroup osprey osprey \
     && chmod -R a+rX /opt/osprey
 
-WORKDIR /opt/osprey/osprey
+WORKDIR /opt/osprey
 # run.sh starts as root to prepare /data, then drops to osprey.
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/run.sh"]

@@ -24,5 +24,5 @@ Phases 0 to 3 are in `spec.md` and shipped earlier. This list covers the rest.
 - [ ] Camera-side masks: needs a captured Protect message and a disposable camera (see `docs/camera-models.md`)
 
 ## Not in this list
-- [ ] `src/osprey` package layout (spec 002-python-package-cli, wave 2)
+- [x] `src/osprey` package layout (spec 002-python-package-cli)
 - [ ] Phase 5 setup wizard redesign

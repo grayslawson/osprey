@@ -5,10 +5,10 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 
 ## Phase 1: Package move (no behaviour change)
 
-- [ ] T001 Move `osprey/*.py` (excluding `tests/` and `harness/`) to `src/osprey/` with `git mv`
-- [ ] T002 Convert flat imports to relative imports; keep `osprey/` as a one-release shim
-- [ ] T003 Update `osprey/mypy.ini`, `osprey/test.sh`, and `.github/workflows/test.yml` paths
-- [ ] T004 Confirm `make check` passes on the source tree with no change in test count
+- [x] T001 Move `osprey/*.py` (excluding `tests/` and `harness/`) to `src/osprey/` with `git mv`
+- [x] T002 Convert flat imports to relative imports (no `osprey/` shim: nothing outside this repository imports the flat modules)
+- [x] T003 Update `mypy.ini`, `pytest` config and `.github/workflows/test.yml` paths
+- [x] T004 Confirm `make check` passes on the source tree with no change in test count
 
 ## Phase 2: CLI and runtime contract
 
@@ -24,7 +24,7 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 ## Phase 3: Versioning and distribution
 
 - [ ] T011 Switch to hatch-vcs; generate `src/osprey/_version.py`; expose the version in `/healthz`
-- [ ] T012 Replace the transitional `osprey_ptz/_app` launcher with the real package; delete `packaging/pypi/`
+- [x] T012 Replace the transitional `osprey_ptz/_app` launcher with the real package; delete `packaging/pypi/`
 - [ ] T013 Wheel-install test: run the suites against an installed wheel from a clean venv
 - [ ] T014 Update the Dockerfile, Nix package and Proxmox install to use the wheel
 

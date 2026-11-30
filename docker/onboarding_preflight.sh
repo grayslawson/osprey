@@ -8,8 +8,8 @@ cd "$here"
 config_file=${1:-osprey.json}
 fail() { printf 'onboarding preflight: %s\n' "$*" >&2; exit 1; }
 
-[[ -f osprey/run.sh ]] || fail "not an Osprey checkout (osprey/run.sh is missing)"
-[[ -f osprey/main.py ]] || fail "checkout is incomplete (osprey/main.py is missing)"
+[[ -f src/osprey/main.py ]] || fail "not an Osprey checkout (src/osprey/main.py is missing)"
+[[ -f scripts/osprey ]] || fail "checkout is incomplete (scripts/osprey is missing)"
 command -v python3 >/dev/null || fail "python3 is required"
 
 if [[ -e "$config_file" ]]; then

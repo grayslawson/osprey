@@ -3,7 +3,7 @@
 Osprey serves a browser app at `/` on the ONVIF port (8000 by default). It
 needs an admin password; see [authentication](authentication.md). The app
 has no build step. Preact, htm and signals are vendored under
-`osprey/web/vendor` with pinned versions, licences and checksums, and nothing
+`src/osprey/web/vendor` with pinned versions, licences and checksums, and nothing
 loads from a CDN.
 
 ## Routes

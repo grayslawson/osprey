@@ -6,8 +6,8 @@
 !docker/
 !docker/Dockerfile
 !docker/entrypoint.sh
-!osprey/
-!osprey/**
+!src/
+!src/**
 !pyunifiwire/
 !pyunifiwire/LICENSE
 !pyunifiwire/src/

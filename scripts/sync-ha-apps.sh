@@ -27,11 +27,12 @@ addon="$target/osprey"
 # so the vendored source lives inside it.
 rm -rf "$target/src" "$addon/src"
 mkdir -p "$addon/src"
-cp -R "$upstream/osprey" "$addon/src/osprey"
+cp -R "$upstream/src/osprey" "$addon/src/osprey"
 cp -R "$upstream/pyunifiwire" "$addon/src/pyunifiwire"
-rm -rf "$addon/src/osprey/tests" "$addon/src/osprey/harness" "$addon/src/pyunifiwire/tests"
+rm -rf "$addon/src/pyunifiwire/tests"
 find "$addon/src" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp "$upstream/homeassistant/addon/osprey/run.sh" "$addon/run.sh"
+cp "$upstream/homeassistant/addon/osprey/assist-config.py" "$addon/assist-config.py"
 cp "$upstream/homeassistant/addon/osprey/README.md" "$addon/README.md"
 cp "$upstream/homeassistant/addon/osprey/DOCS.md" "$addon/DOCS.md"
 cp "$upstream/homeassistant/addon/osprey/CHANGELOG.md" "$addon/CHANGELOG.md"
@@ -50,11 +51,12 @@ cp "$upstream/packaging/homeassistant-repo/repository.yaml" "$target/repository.
 
 # Same image as the upstream add-on, with the copy paths rewritten for the
 # vendored layout.
-sed -e 's|^COPY osprey /opt/osprey/osprey$|COPY src/osprey /opt/osprey/osprey|' \
+sed -e 's|^COPY src /opt/osprey/src$|COPY src/osprey /opt/osprey/src/osprey|' \
     -e 's|^COPY pyunifiwire /opt/osprey/pyunifiwire$|COPY src/pyunifiwire /opt/osprey/pyunifiwire|' \
     -e 's|^COPY homeassistant/addon/osprey/run.sh /run.sh$|COPY run.sh /run.sh|' \
+    -e 's|^COPY homeassistant/addon/osprey/assist-config.py |COPY assist-config.py |' \
     "$upstream/homeassistant/addon/osprey/Dockerfile" > "$addon/Dockerfile"
-if grep -q '^COPY \(osprey\|pyunifiwire\|homeassistant\)' "$addon/Dockerfile"; then
+if grep -q '^COPY \(src /\|pyunifiwire\|homeassistant\)' "$addon/Dockerfile"; then
   echo "sync-ha-apps.sh: an upstream COPY line was not rewritten" >&2
   exit 1
 fi

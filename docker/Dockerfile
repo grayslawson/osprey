@@ -37,7 +37,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/opt/osprey/pyunifiwire/src \
+    PYTHONPATH=/opt/osprey/src:/opt/osprey/pyunifiwire/src \
     OSPREY_STATE_DIR=/var/lib/osprey
 
 RUN apt-get update \
@@ -66,20 +66,19 @@ RUN groupadd --gid "${OSPREY_GID}" osprey \
 
 # Application code is owned by root and read-only to the runtime user.
 COPY VERSION /opt/osprey/VERSION
-COPY osprey /opt/osprey/osprey
+COPY src /opt/osprey/src
 COPY pyunifiwire/src /opt/osprey/pyunifiwire/src
 COPY pyunifiwire/LICENSE /opt/osprey/pyunifiwire/LICENSE
 COPY LICENSE NOTICE /opt/osprey/
 COPY docker/entrypoint.sh /usr/local/bin/osprey-entrypoint
-COPY osprey/healthcheck.py /usr/local/bin/osprey-healthcheck
+COPY src/osprey/healthcheck.py /usr/local/bin/osprey-healthcheck
 COPY scripts/osprey scripts/osprey-doctor.sh /opt/osprey/scripts/
 # a+rX: a checkout made under a strict umask must not yield an unreadable image.
 RUN chmod -R a+rX /opt/osprey \
     && chmod 0755 /usr/local/bin/osprey-entrypoint /usr/local/bin/osprey-healthcheck \
         /opt/osprey/scripts/osprey /opt/osprey/scripts/osprey-doctor.sh \
     && ln -s osprey-entrypoint /usr/local/bin/osprey \
-    && rm -rf /opt/osprey/osprey/tests /opt/osprey/osprey/harness \
-    && python -m compileall -q /opt/osprey/osprey /opt/osprey/pyunifiwire/src
+    && python -m compileall -q /opt/osprey/src /opt/osprey/pyunifiwire/src
 
 # Camera control (TLS), snapshot upload, media ingest, ONVIF/operator console,
 # RTSP, and WS-Discovery. Prefer host networking; see compose.release.yaml.

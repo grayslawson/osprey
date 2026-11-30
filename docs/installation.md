@@ -245,12 +245,12 @@ its configuration (`--host` and `--control-port` override them). To skip the
 prompt, set `OSPREY_CAMERA_PASSWORD` or pass `--password-file`; a `--password`
 flag still works but shows up in `ps` and your shell history. The same command
 is `osprey adopt` with the Python wheel and `./scripts/osprey adopt` (or
-`./osprey/manage.sh`) in a source checkout.
+`scripts/osprey manage`) in a source checkout.
 
 The camera dials Osprey on port 7442 and Osprey adopts it; the console's
 Health tab shows the adoption. To move a camera from a running Protect
-controller without a reset, the maintainer script `osprey/handoff.sh` can do
-it; see [the controller README](../osprey/README.md#testing-with-the-real-camera).
+controller without a reset, the maintainer script `scripts/handoff.sh` can do
+it; see [the controller README](development.md#testing-with-the-real-camera).
 Afterwards, keep Protect from adopting it again with
 [`osprey protect-guard`](protect-guard.md).
 

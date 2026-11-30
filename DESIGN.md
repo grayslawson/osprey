@@ -47,11 +47,11 @@ The UI should feel like a well-labelled piece of field equipment: current state 
 - **Signature:** Telemetry and control live in the same restrained slate-and-blue instrument panel, with a snapshot as the primary visual anchor.
 - **Restraint:** Do not introduce decorative hero art, gradients, dashboard widgets without real data, or controls for unsupported camera settings.
 - **Security boundary:** The telemetry page is a trusted-network operator surface and must remain behind authenticated application routes in a release deployment.
-- **Token ownership/runtime mapping:** `osprey/onvif.py` owns the current inline CSS variables. The frontmatter records those tokens so a later shared web application can migrate them deliberately rather than copy values ad hoc.
+- **Token ownership/runtime mapping:** `src/osprey/onvif.py` owns the current inline CSS variables. The frontmatter records those tokens so a later shared web application can migrate them deliberately rather than copy values ad hoc.
 
 ## Colors
 
-Light mode uses `background`, `panel`, `foreground`, `muted`, and `line` for quiet, high-contrast operational reading. `accent` is reserved for actionable technical values and graph traces; `success` and `warning` communicate stream/adoption state, never status alone. Dark mode preserves the same semantic roles with the existing `prefers-color-scheme` values in `osprey/onvif.py`.
+Light mode uses `background`, `panel`, `foreground`, `muted`, and `line` for quiet, high-contrast operational reading. `accent` is reserved for actionable technical values and graph traces; `success` and `warning` communicate stream/adoption state, never status alone. Dark mode preserves the same semantic roles with the existing `prefers-color-scheme` values in `src/osprey/onvif.py`.
 
 ## Typography
 

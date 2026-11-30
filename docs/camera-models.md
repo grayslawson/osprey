@@ -77,9 +77,9 @@ requests, so the dump is the main source of data.
 ## What a maintainer does with a bundle
 
 1. Check `summary.ptz_steps` and the `EventMotorState` samples against the
-   parser in `osprey/ptz.py` (`ranges_from_hello`, `parse_motor_state`).
+   parser in `src/osprey/ptz.py` (`ranges_from_hello`, `parse_motor_state`).
 2. Measure the lens: horizontal and vertical field of view at wide and tele,
    and the mechanical pan and tilt travel in degrees.
-3. Add one entry to `SUPPORTED_MODELS` in `osprey/model.py` with that
+3. Add one entry to `SUPPORTED_MODELS` in `src/osprey/model.py` with that
    `FieldOfView`, add a test with the bundle's hello, and run a hardware test
    with Frigate autotracking before the model moves to Supported.

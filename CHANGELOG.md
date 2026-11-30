@@ -8,6 +8,13 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 
 ## [Unreleased]
 
+### Packaging
+- The controller is now a real Python package, `osprey`, under `src/osprey/` (modules import each other relatively,
+  and `python -m osprey` runs the CLI). Tests moved to `tests/`, the fake-camera harnesses to `harness/`, the
+  developer notes to `docs/development.md` and `docs/architecture.md`, and `handoff.sh` to `scripts/`. The `osprey-ptz`
+  wheel installs the package and `unifiwire` directly (no more `osprey_ptz/_app` launcher). The container image, the Home
+  Assistant app, the Nix package and the Proxmox unit run the controller as `python -m osprey.main` with `src/` on the path.
+
 ### Console
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion

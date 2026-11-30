@@ -20,15 +20,13 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -r requirements-ci.txt -e pyunifiwire
       - name: Run tests
-        env:
-          PYTHONPATH: ${{ forgejo.workspace }}/osprey:${{ forgejo.workspace }}/pyunifiwire/src
         run: |
-          python -m pytest -q osprey/tests
+          python -m pytest -q tests
           python -m pytest -q pyunifiwire/tests
       - name: Run type checks and compile sources
         run: |
-          python -m mypy --config-file osprey/mypy.ini osprey
+          python -m mypy --config-file mypy.ini
           (cd pyunifiwire && python -m mypy .)
-          python -m compileall -q osprey pyunifiwire/src
+          python -m compileall -q src pyunifiwire/src
       - name: Validate repository policy
         run: ./scripts/validate-repo.sh

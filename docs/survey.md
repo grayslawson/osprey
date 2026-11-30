@@ -117,7 +117,7 @@ where they overlap.
 The parts of Survey that understand a picture are the shared library
 [raptor-vision](https://github.com/grayslawson/raptor-vision) (MIT), which Kestrel, the sidecar
 that proposes Frigate zones for any camera, uses too. Osprey carries its core, unchanged, in
-`osprey/third_party/raptor_vision/` (see the `VERSION` file there; refresh it with
+`src/osprey/third_party/raptor_vision/` (see the `VERSION` file there; refresh it with
 `scripts/sync-raptor-vision.sh vX.Y.Z`). It is copied in rather than installed so that every way
 of running Osprey (the image, the Home Assistant app, Nix, the PyPI wheel) works with no network.
 Only the standard library and Pillow are needed. The contract, in the library's own words:

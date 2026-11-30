@@ -106,7 +106,7 @@ PY
       while :; do
         [ -s /data/osprey/assist-token ] && /usr/bin/setpriv --reuid=osprey --regid=osprey --init-groups \
           env OSPREY_ASSIST_CONFIG=/data/assist/osprey-assist.json \
-          python3 -m assist.cli run
+          python3 -m osprey.assist.cli run
         sleep 10
       done
     ) &
@@ -116,7 +116,7 @@ PY
 fi
 
 set -- /usr/bin/setpriv --reuid=osprey --regid=osprey --init-groups \
-  python3 /opt/osprey/osprey/main.py \
+  python3 -m osprey.main \
   --cert "$CERT" \
   --name "$(get_option camera_name)" \
   --tracks "$(get_option tracks)" \

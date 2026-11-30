@@ -6,7 +6,14 @@ set -u
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # Empty when only the launcher is installed (Homebrew, Chocolatey); the checks
 # that need the controller's code then say so instead of failing.
-controller_dir=$(CDPATH='' cd -- "$script_dir/../osprey" 2>/dev/null && pwd) || controller_dir=
+# The directory that holds the osprey package: src/ in a checkout or the image, site-packages for the wheel.
+controller_dir=
+for candidate in "$script_dir/../src" "$script_dir/../.."; do
+    if [ -f "$candidate/osprey/config.py" ]; then
+        controller_dir=$(CDPATH='' cd -- "$candidate" && pwd)
+        break
+    fi
+done
 
 usage() {
     cat <<'EOF'
@@ -91,7 +98,7 @@ if [ -f "$config_file" ] && [ -z "$controller_dir" ]; then
 elif [ -f "$config_file" ]; then
     if command -v python3 >/dev/null 2>&1 && PYTHONPATH="${PYTHONPATH:-}${PYTHONPATH:+:}$controller_dir" python3 - "$config_file" <<'PY'
 import sys
-import config
+from osprey import config
 try:
     value = config.merged(config.load(sys.argv[1]))
     config.validate_runtime(value)
@@ -107,7 +114,7 @@ fi
 # Protect dual adoption: the physical camera must not be adoptable by Protect.
 if [ -f "$config_file" ] && grep -q '"onvif_read_only"[[:space:]]*:[[:space:]]*[0-9]' "$config_file" 2>/dev/null; then
     if [ -n "$controller_dir" ] && [ -n "${OSPREY_UNIFI_API_KEY_FILE:-}" ] && [ -n "${OSPREY_UNIFI_CONSOLE:-}" ] && [ -n "$camera" ]; then
-        if PYTHONPATH="${PYTHONPATH:-}${PYTHONPATH:+:}$controller_dir" python3 "$controller_dir/protect_guard.py" \
+        if PYTHONPATH="${PYTHONPATH:-}${PYTHONPATH:+:}$controller_dir" python3 -m osprey.protect_guard \
             --console "$OSPREY_UNIFI_CONSOLE" --camera-ip "$camera" >/dev/null 2>&1; then
             ok 'UniFi firewall guard keeps Protect off the physical camera'
         else

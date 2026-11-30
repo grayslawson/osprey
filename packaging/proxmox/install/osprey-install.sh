@@ -59,7 +59,7 @@ User=osprey
 Group=osprey
 EnvironmentFile=/etc/osprey/osprey.env
 Environment=PATH=/opt/osprey-venv/bin:/usr/bin:/bin
-Environment=PYTHONPATH=/opt/osprey/pyunifiwire/src
+Environment=PYTHONPATH=/opt/osprey/src:/opt/osprey/pyunifiwire/src
 Environment=OSPREY_STATE_DIR=/var/lib/osprey
 Environment=OSPREY_ADMIN_PASSWORD_FILE=%d/admin-password
 LoadCredential=admin-password:/etc/osprey/credentials/admin-password
