@@ -14,7 +14,7 @@ Phases 0 to 3 are in `spec.md` and shipped earlier. This list covers the rest.
 - [x] Restore that checks everything first, keeps a snapshot and undoes every step on failure
 - [x] Settings card to download and restore
 - [x] Tests: `test_webapi_backup.py`, `test_assist_backup.py`, `test_ui_browser.py`
-- [ ] Lease pill and multi-camera grid (owned by the surface work)
+- [x] Lease pill (`components/lease.js`) and multi-camera grid (`components/cameras.js`); `test_ui_browser_cameras.py`
 
 ## Phase 7: privacy zones
 - [x] Check what the G5 firmware supports: no message Osprey knows, so nothing is written to the camera

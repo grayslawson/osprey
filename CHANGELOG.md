@@ -53,6 +53,8 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   `scripts/osprey-doctor.sh` remains for the Homebrew and Chocolatey launchers.
 
 ### Console
+- Header pill showing who has the camera (free, in use by the patrol or Assist, hand control, Frigate tracking), and a
+  Cameras tab with one tile per camera when there are two or more.
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion
   outcomes. Backed by `GET /insights` on Assist.
