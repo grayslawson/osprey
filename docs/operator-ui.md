@@ -67,6 +67,16 @@ the revert reason, and offers Undo on applied and kept changes. Forget
 everything deletes all saved frames and learning after you confirm. The tab
 refreshes every 10 seconds while it is visible.
 
+## Insights tab
+
+Beside the Assist tab, for the selected camera. Over a day, week or month it shows
+each preset's share of Assist's samples, with a sharpness line and a glare line
+(the number beside each is the latest value), then the model calls, cost and
+average time per task and model, calls and failures by day, and how many
+suggestions ended in each state. It is read-only and refreshes every minute. A
+preset that was not sampled in the window is left out, and a gap in a line means
+no sample in that stretch. With rules only, the model section stays empty.
+
 ## Health, Logs and Settings
 
 **Health** lists checks for adoption, the PTZ channel, motor state, the

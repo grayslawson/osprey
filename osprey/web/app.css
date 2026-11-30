@@ -224,3 +224,8 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .survey-toggles { margin-bottom: 0.5rem; }
 .survey-route { margin: 0.25rem 0; padding-left: 1.25rem; }
 @media (forced-colors: active) { .survey-pin { border-color: ButtonText; } }
+
+.spark { width: 7.5rem; height: 1.75rem; vertical-align: middle; color: var(--accent, currentColor); }
+.insights-table { width: 100%; border-collapse: collapse; }
+.insights-table th, .insights-table td { text-align: left; padding: 0.4rem 0.5rem; border-top: 1px solid var(--line); }
+.insights-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }

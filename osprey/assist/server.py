@@ -104,6 +104,15 @@ class _Handler(BaseHTTPRequestHandler):
                 self._survey(engine, method, path, query, principal)
             elif method == "GET" and path in ("/status", "/settings"):
                 self._json(200, engine.status())
+            elif method == "GET" and path == "/insights":
+                try:
+                    days = float(query.get("days", "7"))
+                except ValueError:
+                    raise Refused("days must be a number") from None
+                camera = query.get("camera") or next(iter(engine.cams))
+                if camera not in engine.cams:
+                    raise Refused("unknown camera")
+                self._json(200, engine.store.insights(camera, min(30.0, max(0.25, days))))
             elif method == "GET" and path == "/arrival":
                 self._json(200, {"cameras": {c: engine.last_events.get(c, {}) for c in engine.cams}})
             elif method == "GET" and path == "/decisions":

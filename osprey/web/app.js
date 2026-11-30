@@ -10,6 +10,7 @@ import { HealthPage } from "./components/health.js";
 import { LogsPage } from "./components/logs.js";
 import { SentryPage } from "./components/sentry.js";
 import { AssistTab } from "./components/assist.js";
+import { InsightsTab } from "./components/insights.js";
 import { SurveyTab } from "./components/survey.js";
 import { SettingsPage } from "./components/settings.js";
 import { boot, selectCamera, signOut } from "./actions.js";
@@ -24,6 +25,7 @@ const VIEWS = [
   ["settings", "Settings"],
   ["patrol", "Patrol"],
   ["assist", "Assist"],
+  ["insights", "Insights"],
   ["survey", "Survey"],
 ];
 
@@ -78,7 +80,7 @@ function Nav() {
   const suffix = cam.value ? `?cam=${encodeURIComponent(cam.value)}` : "";
   return html`
     <nav class="tabs" aria-label="Sections">
-      ${VIEWS.filter(([key]) => (key !== "assist" && key !== "survey") || assistOn).map(([key, label]) => html`
+      ${VIEWS.filter(([key]) => (key !== "assist" && key !== "survey" && key !== "insights") || assistOn).map(([key, label]) => html`
         <a href=${`#/${key}${suffix}`} key=${key} aria-current=${active === key ? "page" : null}>${label}</a>`)}
     </nav>`;
 }
@@ -93,6 +95,8 @@ function View() {
       return html`<${SentryPage} />`;
     case "assist":
       return html`<${AssistTab} />`;
+    case "insights":
+      return html`<${InsightsTab} />`;
     case "survey":
       return html`<${SurveyTab} />`;
     case "settings":

@@ -262,6 +262,48 @@ class Store:
     def calls_today(self) -> int:
         return int(self._run("SELECT COUNT(*) AS c FROM model_calls WHERE ts>?", (self.clock() - 86400,)).fetchone()["c"])
 
+    # ------------------------------------------------------------ insights
+    def insights(self, camera: str, days: float = 7.0, points: int = 40) -> dict[str, Any]:
+        """Per-preset sharpness and glare trends, each preset's share of the samples, and model use.
+
+        A trend is ``points`` averages over the window, oldest first, ``None`` where nothing was
+        sampled. Reads at most 50,000 rows, so a long window on a busy camera is a sample, not all.
+        """
+        now = self.clock()
+        start = now - days * 86400
+        width = (now - start) / points
+        rows = self._run("SELECT ts, preset, metrics FROM samples WHERE camera=? AND ts>? ORDER BY ts LIMIT 50000",
+                         (camera, start)).fetchall()
+        acc: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            m = json.loads(row["metrics"])
+            slot = min(points - 1, int((row["ts"] - start) / width))
+            a = acc.setdefault(row["preset"], {"n": 0, "sharp": [[0.0, 0] for _ in range(points)], "glare": [[0.0, 0] for _ in range(points)]})
+            a["n"] += 1
+            for key in ("sharp", "glare"):
+                if isinstance(m.get(key), (int, float)):
+                    a[key][slot][0] += float(m[key])
+                    a[key][slot][1] += 1
+        total = sum(a["n"] for a in acc.values()) or 1
+        presets = [{"preset": name, "samples": a["n"], "share": a["n"] / total,
+                    "sharp": [round(t / n, 4) if n else None for t, n in a["sharp"]],
+                    "glare": [round(t / n, 4) if n else None for t, n in a["glare"]]}
+                   for name, a in sorted(acc.items(), key=lambda kv: -kv[1]["n"])]
+        days_back = max(1, int(days))
+        by_day = [{"day": time.strftime("%Y-%m-%d", time.localtime(r["d"] * 86400)), "calls": r["calls"], "cost": r["cost"] or 0.0,
+                   "errors": r["errors"]}
+                  for r in self._run("SELECT CAST(ts/86400 AS INTEGER) AS d, COUNT(*) AS calls, SUM(cost) AS cost, "
+                                     "SUM(1-ok) AS errors FROM model_calls WHERE ts>? GROUP BY d ORDER BY d",
+                                     (now - days_back * 86400,)).fetchall()]
+        by_task = [dict(r) for r in self._run(
+            "SELECT task, model, COUNT(*) AS calls, SUM(cost) AS cost, AVG(ms) AS ms FROM model_calls WHERE ts>? "
+            "GROUP BY task, model ORDER BY calls DESC", (start,)).fetchall()]
+        counts = {r["status"]: r["c"] for r in self._run(
+            "SELECT status, COUNT(*) AS c FROM decisions WHERE camera=? AND ts>? GROUP BY status", (camera, start)).fetchall()}
+        return {"camera": camera, "days": days, "start": start, "end": now, "presets": presets,
+                "model": {"by_day": by_day, "by_task": by_task, "cost": sum(d["cost"] for d in by_day), "calls": sum(d["calls"] for d in by_day)},
+                "decisions": counts}
+
     # ----------------------------------------------------------- retention
     def cleanup(self, *, frames_days: float, followup_days: float, samples_days: float, decisions_days: float,
                 max_frames_mb: int, pending_grace_days: float = 7) -> dict[str, int]:

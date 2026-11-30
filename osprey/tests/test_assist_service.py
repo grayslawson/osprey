@@ -238,3 +238,33 @@ def test_purge_wants_a_yes(tmp_path: Path) -> None:
     config.write_text(json.dumps({"storage": {"dir": str(tmp_path / "s")}}), encoding="utf-8")
     assert cli.main(["--config", str(config), "purge"]) == 2
     assert cli.main(["--config", str(config), "purge", "--yes"]) == 0
+
+
+def test_insights_report_trends_shares_and_model_cost(stack: Stack) -> None:
+    stack.warm_and_detect()
+    stack.store.log_call({"provider": "gw", "model": "m1", "task": "quality.diagnose", "ms": 120, "cost": 0.004, "ok": True})
+    stack.store.log_call({"provider": "gw", "model": "m1", "task": "quality.diagnose", "ms": 80, "cost": 0.002, "ok": False, "error": "x"})
+    status, body = stack.call("GET", "/insights?days=1")
+    assert status == 200 and body["camera"] == "default"
+    preset = next(p for p in body["presets"] if p["preset"] == "BackPorch")
+    assert preset["samples"] >= 10 and 0 < preset["share"] <= 1
+    assert len(preset["sharp"]) == 40 and any(v is not None for v in preset["sharp"])
+    assert abs(sum(p["share"] for p in body["presets"]) - 1) < 1e-9
+    assert body["model"]["calls"] == 2 and abs(body["model"]["cost"] - 0.006) < 1e-9
+    assert body["model"]["by_day"][-1]["errors"] == 1
+    assert body["model"]["by_task"][0]["task"] == "quality.diagnose"
+    assert stack.call("GET", "/insights?days=soon")[0] == 409
+    assert stack.call("GET", "/insights?camera=ghost")[0] == 409
+    assert stack.call("GET", "/insights", token=None)[0] == 401
+
+
+def test_insights_for_a_quiet_camera_are_empty_not_an_error(stack: Stack) -> None:
+    status, body = stack.call("GET", "/insights")
+    assert status == 200 and body["presets"] == [] and body["model"]["calls"] == 0 and body["decisions"] == {}
+
+
+def test_the_console_may_proxy_insights_and_nothing_near_it() -> None:
+    import assist_scope
+    assert assist_scope.proxy_allowed("GET", "/insights")
+    assert not assist_scope.proxy_allowed("POST", "/insights")
+    assert not assist_scope.proxy_allowed("GET", "/insights/../data")
