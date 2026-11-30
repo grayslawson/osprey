@@ -419,3 +419,8 @@ def test_the_console_proxy_reports_a_missing_or_dead_assist(stack: dict[str, Any
     stack["server"].web.assist = None
     status, body = console.json("GET", "/api/v1/assist/status")
     assert status == 404 and body["error"]["code"] == "no_assist"
+
+
+def test_assist_tracking_hold_matches_sentry_default() -> None:
+    from assist.config import Guardrails  # noqa: PLC0415
+    assert Guardrails().tracking_hold_sec == 120

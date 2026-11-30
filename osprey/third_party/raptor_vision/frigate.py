@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +24,7 @@ from typing import Any, Literal
 SUPPORTED_VERSIONS = ("0.18", "0.17")  # current stable + previous; anything else is refused
 NAMED_MASKS_FROM = (0, 18)  # before this, masks were bare coordinate lists: zones only
 DEFAULT_PREFIX = "rv_"  # items we create carry this id prefix; everything else is "not ours"
+SETTLE = 10.0  # seconds a read-back may wait: Frigate applies /api/config/set asynchronously (about 2 s on 0.17)
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _CAM = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _LOCKS: dict[str, threading.Lock] = {}
@@ -251,7 +253,9 @@ class Writer:
         supported: tuple[str, ...] = SUPPORTED_VERSIONS,
         prefix: str = DEFAULT_PREFIX,
         locked: tuple[str, ...] = (),
+        settle: float | None = None,
     ) -> None:
+        self.settle = settle  # seconds read-back may wait for Frigate's async apply; None = module SETTLE
         self.client, self.allow_write, self.supported, self.prefix, self.locked = client, allow_write, supported, prefix, set(locked)
         with _LOCKS_GUARD:
             self._lock = _LOCKS.setdefault(client.base, threading.Lock())
@@ -305,6 +309,11 @@ class Writer:
                 continue
             if old is not None and not ch.name.startswith(self.prefix) and not ch.allow_foreign:
                 problems.append(f"{tag}: exists and was not created by us (needs allow_foreign=True)")
+                continue
+            track = ((cfg.get("cameras", {}).get(ch.camera) or {}).get("objects") or {}).get("track")
+            if ch.kind == "zone" and isinstance(track, list) and (missing := sorted(set(ch.objects) - set(track))):
+                # Frigate rejects the whole config otherwise (found against a real 0.17 container)
+                problems.append(f"{tag}: objects {missing} are not in the camera's objects.track {sorted(track)}")
                 continue
             if ch.privacy:
                 approval.append(f"{tag}: privacy mask")
@@ -405,6 +414,14 @@ class Writer:
         self.client._send(c.method, c.path, c.params, c.body)
 
     def _verify(self, expects: tuple[Expect, ...]) -> list[str]:
+        deadline = time.monotonic() + (SETTLE if self.settle is None else self.settle)
+        while True:
+            bad = self._check(expects)
+            if not bad or time.monotonic() >= deadline:
+                return bad
+            time.sleep(0.5)
+
+    def _check(self, expects: tuple[Expect, ...]) -> list[str]:
         cfg = self.client.config()
         bad: list[str] = []
         for e in expects:
@@ -412,7 +429,10 @@ class Writer:
             if e.fields is None:
                 ok = item is None
             else:
-                ok = isinstance(item, dict) and all(_norm(k, item.get(k)) == _norm(k, v) for k, v in e.fields.items())
+                # 0.17 zones have no `enabled` field: Frigate drops it, so an absent key is not a mismatch (found on a real 0.17)
+                ok = isinstance(item, dict) and all(
+                    _norm(k, item.get(k)) == _norm(k, v) for k, v in e.fields.items() if not (k == "enabled" and k not in item)
+                )
             if not ok:
                 bad.append(f"read-back mismatch for {e.camera}/{e.name}")
         return bad
