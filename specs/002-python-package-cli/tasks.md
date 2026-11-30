@@ -26,7 +26,7 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 - [x] T011 Dropped hatch-vcs: `VERSION` stays the single source (hatch reads it; the image, Nix package and the tag check use the same file, and none of them has `.git`). `/healthz` now reports `version`
 - [x] T012 Replace the transitional `osprey_ptz/_app` launcher with the real package; delete `packaging/pypi/`
 - [x] T013 Wheel-install test: the `wheel-suite` CI job runs `tests/` against the installed wheel in a clean venv
-- [x] T014 Dropped: the image, Nix package and Proxmox unit run the same `src/` tree the wheel is built from (pd-nixos vendors that layout through `PYTHONPATH`), and `wheel-suite` plus the wheel smoke test cover the wheel itself. Rebuilding them from the wheel adds no behaviour and would break that vendoring contract
+- [x] T014 Dropped: the image, Nix package and Proxmox unit run the same `src/` tree the wheel is built from (downstream packagers vendor that layout through `PYTHONPATH`), and `wheel-suite` plus the wheel smoke test cover the wheel itself. Rebuilding them from the wheel adds no behaviour and would break that contract
 
 ## Phase 4: Verification
 
