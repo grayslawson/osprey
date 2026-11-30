@@ -179,13 +179,13 @@ These come from tuning a G5 PTZ that patrols while Frigate autotracks.
   patrol leaves first and Frigate then pulls the camera back. The default is
   120 seconds. Lower it only if the camera should resume patrolling quickly
   after a target.
-- **Set each preset's focus by saving it.** The G5's autofocus only
-  hill-climbs a few steps from the focus the preset stored, and the camera
-  ignores `focusPosition` in ISP settings. A preset saved with a soft focus
-  therefore stays soft. Move to the preset, wait for autofocus to settle on a
-  sharp image, then save over it with `PUT /api/v1/cameras/{cam}/presets/{token}`
-  (the console's update-preset button). That stores the current focus. Check
-  the night view separately, because infrared shifts focus.
+- **Saving a preset does not fix focus.** Measured on a real G5 on
+  2026-11-30: a preset recall does not apply the stored focus (the value
+  carries over from the previous position and autofocus adjusts a few steps),
+  ISP `focusPosition` is ignored, and `focusMode: manual` does not hold focus.
+  The reported raw `focus` also does not reliably match the lens. If the image
+  is soft for hours, reboot the camera and report it; see
+  [Troubleshooting](troubleshooting.md#image-soft-for-hours-on-a-g5-ptz).
 
 ## Operator console
 

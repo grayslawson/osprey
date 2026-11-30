@@ -44,7 +44,7 @@ PARK_TOLERANCE: Final = 0.012    # normalised distance that still counts as "at 
 # A guard metric must also move by at least this much before it counts as worse: small numbers jitter.
 GUARD_FLOOR: Final = {"noise": 0.5, "luma": 8.0, "clip_hi": 0.02, "clip_lo": 0.02, "sharp": 10.0}
 STATUSES_OPEN: Final = ("pending", "applied")
-AF_SETTLE_SEC: Final = 6.0       # the camera's autofocus hill-climbs from the preset's stored focus: give it time before measuring
+AF_SETTLE_SEC: Final = 6.0       # give the camera's autofocus time to settle before measuring
 AIM_SHARP_KEEP: Final = 0.9      # a re-aimed preset must stay at least this sharp, measured before and after
 AIM_MIN_SAMPLES: Final = 20      # lasting glare: at least this many samples in 14 days, spread over 3 days or more
 AIM_GLARE: Final = 0.02
@@ -568,7 +568,7 @@ class Engine:
         """Self-tuning presets, second reason: people are seen well off the middle of this view for days. Re-aim a little towards them.
 
         Needs ``AIM_PEOPLE_MIN`` sightings over ``AIM_PEOPLE_DAYS`` or more, and a median that is off centre by more than
-        ``AIM_OFF``. The move is the same capped re-aim as for glare (3% of the range), which the focus and sharpness checks
+        ``AIM_OFF``. The move is the same capped re-aim as for glare (3% of the range), which the sharpness check
         guard when it is applied. At most one proposal per preset a week.
         """
         if preset == "(free)" or self.mode("presets") == "off" or "preset_aim" not in self.levers:
@@ -710,11 +710,11 @@ class Engine:
                 words.append(f"{lever.key} {old:g} to {new:g}")
             elif act.lever == "zoom_nudge":
                 steps.append({"lever": "zoom_nudge", "size": lever.default})
-                words.append("a small zoom nudge to refocus")
+                words.append("a small zoom nudge (measured not to restore focus on a G5)")
             elif act.lever == "touch_focus":
                 x, y = (lever.clamp(0.5 if v is None else v) for v in (act.x, act.y))
                 steps.append({"lever": "touch_focus", "x": x, "y": y, "point": preset})
-                words.append(f"aim the autofocus at the point {x:.0%} across, {y:.0%} down; the preset's saved focus is only raised, never lowered")
+                words.append(f"aim the autofocus at the point {x:.0%} across, {y:.0%} down; it is kept only if the picture is at least as sharp")
             elif act.lever == "night_view":
                 steps.append({"lever": "night_view", "name": f"{preset}Night", "point": preset})
                 words.append(f"a new night view, {preset}Night")
@@ -722,7 +722,7 @@ class Engine:
                 steps.append({"lever": "preset_aim", "point": preset})
                 words.append("a small re-aim of the preset (3% of the range at most) " + (
                     "towards where people are seen; " if diag.problem == "aim" else "to take the lasting glare out of frame; ")
-                    + "sharpness and focus are checked before it is saved")
+                    + "sharpness is checked before it is saved")
             else:
                 steps.append({"lever": act.lever, "change": act.change})
                 words.append(act.lever)
@@ -829,30 +829,17 @@ class Engine:
         self.sleep(AF_SETTLE_SEC)
 
     def _refocus_from_preset(self, cs: _Cam, steps: list[dict[str, Any]]) -> None:
-        """Go back to the preset: the camera refocuses from the focus the preset stores, so a trial leaves nothing behind."""
+        """Go back to the preset so a trial leaves its position behind (a recall does not restore focus; autofocus settles on its own)."""
         token = self._token_for(cs, str(next(s["point"] for s in steps if s["lever"] == "touch_focus")))
         if token is not None:
             with contextlib.suppress(OspreyError):
                 cs.camera.goto(token)
 
-    def _focus_known(self, cs: _Cam, token: int) -> tuple[int | None, int | None]:
-        """``(stored, live)`` motor focus: the preset's stored value and the one the camera has now. None when unreadable."""
-        def num(v: Any) -> int | None:
-            return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-        stored = next((num(p.get("focus")) for p in cs.camera.presets() if int(p["token"]) == token), None)
-        live = num(((cs.camera.state().get("ptz") or {}).get("raw") or {}).get("focus"))
-        return stored, live
-
-    def _focus_not_lower(self, cs: _Cam, token: int) -> bool:
-        """May the preset be saved now? Only when both focus values are readable and the camera's is not below the stored one."""
-        stored, live = self._focus_known(cs, token)
-        return stored is not None and live is not None and live >= stored
-
     def _apply_touch(self, cs: _Cam, row: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
-        """Touch-focus a point, and save the preset only when the picture is as sharp and the focus is not lower.
+        """Touch-focus a point, and save the preset only when the picture is at least as sharp as before.
 
-        Otherwise the camera goes back to the preset and the stored focus is untouched, so the hand-tuned value can
-        only go up. Undoing a saved touch focus does not lower it again, by design.
+        The sharpness check is the real test: a preset recall does not apply stored focus, and the raw focus value
+        does not reliably match the lens. Otherwise the camera goes back to the preset and nothing is saved.
         """
         token = self._token_for(cs, row["preset"])
         if token is None:
@@ -863,17 +850,17 @@ class Engine:
         self._touch(cs, step)
         sharp_after = metrics_mod.compute(cs.camera.snapshot()).sharp
         saved = False
-        if sharp_after >= sharp_before and self._focus_not_lower(cs, token) and self._budget(cs, "preset"):
+        if sharp_after >= sharp_before and self._budget(cs, "preset"):
             self.store.spend(cs.id, "preset")
             cs.camera.update_preset(token)
             saved = True
         if not saved:
-            cs.camera.goto(token)   # the stored focus is what the camera refocuses from
+            cs.camera.goto(token)
         applied = {"touch_focus": {"token": token, "sharp_before": sharp_before, "sharp_after": sharp_after, "saved": saved}}
         if not saved:
             self.store.update_decision(row["id"], status="failed", resolved_at=self.clock(), body={
-                "reason": "the focus was not better and higher than the preset's, so nothing was saved"})
-            raise Refused("touch focus did not improve on the preset's focus, so the preset was left alone")
+                "reason": "the picture was not sharper, so nothing was saved"})
+            raise Refused("touch focus did not make the picture sharper, so the preset was left alone")
         return applied
 
     def _nudge(self, cs: _Cam, size: float) -> None:
@@ -1022,8 +1009,7 @@ class Engine:
     def _apply_aim(self, cs: _Cam, row: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
         """Move to the new aim, store it in the preset, and check the picture is still sharp. Otherwise put the preset back.
 
-        The camera refocuses from a preset's stored focus, and saving a preset stores the focus it has found, so this is
-        the one write that can cost a hand-tuned focus: the sharpness measured at the old aim and at the new one decides.
+        Preset focus is not applied on recall, so the sharpness measured at the old aim and at the new one decides.
         """
         if not self._budget(cs, "preset"):
             raise Refused("preset change budget used up for today")
@@ -1038,11 +1024,6 @@ class Engine:
         sharp_before = metrics_mod.compute(cs.camera.snapshot()).sharp
         self._go(cs, token, (float(step["pan"]), float(step["tilt"])))
         self.sleep(AF_SETTLE_SEC)
-        if not self._focus_not_lower(cs, token):   # saving would store a focus below the one the preset has
-            cs.camera.goto(token)
-            self.store.update_decision(row["id"], status="failed", resolved_at=self.clock(), body={
-                "reason": "the camera's focus at the new aim is below the preset's, so nothing was saved"})
-            raise Refused("the focus at the new aim is lower than the preset's, so the preset was left alone")
         self.store.spend(cs.id, "preset")
         cs.camera.update_preset(token)
         cs.camera.goto(token)

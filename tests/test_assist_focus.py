@@ -1,4 +1,4 @@
-"""touch_focus (off by default) and the re-aim never save a lower focus than the preset already has."""
+"""touch_focus (off by default) and the re-aim are guarded by the before/after sharpness check, not by focus values."""
 
 from __future__ import annotations
 
@@ -55,31 +55,31 @@ def test_an_approved_touch_focus_that_raises_the_focus_is_saved(tmp_path: Path) 
         rig.close()
 
 
-def test_a_touch_focus_that_would_lower_the_focus_is_never_saved(tmp_path: Path) -> None:
-    rig = blur_rig(tmp_path, "suggest", delta=-10)
+def test_a_touch_focus_that_makes_the_picture_softer_is_not_saved(tmp_path: Path) -> None:
+    rig = blur_rig(tmp_path, "suggest", delta=+10)
     try:
         found = blur_decision(rig)
-        rig.world.defocus = True
+        rig.world.defocus = False
+        before = sum("touchFocusX" in d for d in rig.world.isp_log)
+        rig.world.soften = lambda: sum("touchFocusX" in d for d in rig.world.isp_log) > before
         with pytest.raises(Refused, match="left alone"):
             rig.engine.approve(found, "console")
         assert rig.cam.presets[GATE].position.focus == 50
-        assert rig.cam.motion.position.focus == 50
         assert (rig.store.decision(found) or {})["status"] == "failed"
     finally:
         rig.close()
 
 
-def test_a_reaim_whose_focus_would_be_lower_is_not_saved(tmp_path: Path) -> None:
+def test_the_reported_focus_value_does_not_decide_a_reaim(tmp_path: Path) -> None:
+    """The raw focus does not reliably match the lens, so only the sharpness check guards a re-aim."""
     from test_assist_loop import aim_rig, aim_suggestion
     rig = aim_rig(tmp_path)
     try:
         found = aim_suggestion(rig)
         assert found is not None
-        before = rig.cam.presets[GATE].position
-        rig.world.focus_drift = -5   # the autofocus settles lower at the new aim
-        with pytest.raises(Refused, match="left alone"):
-            rig.engine.approve(found, "console")
-        assert rig.cam.presets[GATE].position == before
+        rig.world.focus_drift = -5
+        rig.engine.approve(found, "console")
+        assert (rig.store.decision(found) or {})["status"] == "applied"
     finally:
         rig.close()
 
@@ -130,20 +130,6 @@ def test_a_centred_crowd_or_too_few_sightings_propose_nothing(tmp_path: Path) ->
     try:
         see_people(rig, n=10)
         assert rig.engine.check("default", "arrival") is None
-    finally:
-        rig.close()
-
-
-def test_the_activity_reaim_never_saves_a_lower_focus(tmp_path: Path) -> None:
-    rig = people_rig(tmp_path)
-    try:
-        see_people(rig)
-        found = rig.engine.check("default", "arrival")
-        assert found is not None
-        rig.world.focus_drift = -5
-        with pytest.raises(Refused, match="left alone"):
-            rig.engine.approve(found, "console")
-        assert rig.cam.presets[GATE].position.focus == 50
     finally:
         rig.close()
 

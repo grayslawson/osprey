@@ -52,7 +52,7 @@ message N+1 is released only when N is acknowledged.
 **PTZ** rides a *second* WebSocket. The controller sends `EnablePtzControl` with
 its own URL; the camera dials back on the same path negotiating subprotocol
 `ptz1`. There is no absolute-move verb: a move is *configure a preset, then go to
-it* (`Preset` with `action:config` then `action:go`), and presets carry focus, so
+it* (`Preset` with `action:config` then `action:go`), and presets carry a focus value (stored, but not applied on recall), so
 the model is four axes. Position is both polled (`GetCurrentPosition`) and pushed
 (`EventMotorState`). The sentry patrol, MQTT commands and Osprey Assist take a
 per-camera movement lease. ONVIF (Frigate) and console moves do not; they are

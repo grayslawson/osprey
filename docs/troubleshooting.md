@@ -137,13 +137,28 @@ Work through these in order. Each rules out one layer.
 To see every ONVIF call and who made it, set `"onvif": {"log_calls": true}` in
 `osprey.json` and restart. Turn it off afterwards, because it is noisy.
 
-## The image is soft at a preset
+## Image soft for hours on a G5 PTZ
 
-The G5's autofocus only hill-climbs a few steps from the focus the preset
-stored, and the camera ignores `focusPosition`. Go to the preset, wait for
-autofocus to settle on a sharp image, then save over the preset
-(`PUT /api/v1/cameras/{cam}/presets/{token}`, or the console's update button) to
-store that focus. Check night views separately.
+Reboot the camera, and report it. The root cause is not known.
+
+What was measured on a real G5 on 2026-11-30:
+
+- A preset recall does not apply the preset's stored focus. The focus value
+  carries over from the previous position and autofocus adjusts a few steps.
+  Saving a preset therefore does not fix focus.
+- ISP `focusPosition` is ignored, and `focusMode: manual` does not hold focus.
+- The reported raw `focus` does not match the lens reliably: the picture was
+  badly out of focus at reported focus 223, and sharp at the same 223 after a
+  reboot (Laplacian sharpness on the tree line about 20 to 50 before, about
+  280 after).
+- These did not restore focus: zoom nudges (0.02 and 0.1), changing
+  `touchFocusX`/`touchFocusY`, changing `enRefocus`, `afExtendRange` (accepted
+  but not applied), toggling `dnMode`, and turning HDR off. A reboot did.
+  Focus is reliably good after the daily day/night switch.
+
+To see when it went soft, open the Insights tab (or the Assist sharpness
+trend) and look at the sharpness line for that preset: a long flat low stretch
+that starts at a time and ends at a reboot or the day/night switch marks it.
 
 ## Frigate gets 401 or cannot connect after an upgrade
 

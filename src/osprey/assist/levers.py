@@ -4,7 +4,7 @@ ISP values have no read-back on the camera, so every number here is a limit on w
 Assist will *write*, not a statement of what the camera reports. The defaults are
 cautious. ``gain`` and ``shutter`` carry narrow default limits (the camera accepts far wider
 ranges); override them under ``capabilities.quality.limits``. ``icrSensitivity`` and ``touch_focus``
-are off until named in ``levers``. ``touch_focus`` never saves a lower focus than the preset already has (engine).
+are off until named in ``levers``. ``touch_focus`` is saved only if the picture gets no softer (engine).
 """
 
 from __future__ import annotations
