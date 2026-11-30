@@ -519,3 +519,12 @@ def test_a_reaim_that_softens_the_picture_is_put_back(tmp_path: Path) -> None:
         assert row is not None
     finally:
         rig.close()
+
+
+def test_a_call_that_arrives_while_the_previous_one_is_still_leaving_the_lease_goes_through(rig: Rig) -> None:
+    # The server replies, then leaves the lease. Assist's next move can land in between (seen as a CI-only 409
+    # in the night-view undo test), so the lease must not turn it away.
+    goto(rig, "BackPorch")
+    with rig.world.manager.gate.lease("assist", rig.cam.mac):
+        rig.cam.motion.update(rig.cam.motion.position, activity=0)
+        rig.engine.cams["default"].camera.goto(1)

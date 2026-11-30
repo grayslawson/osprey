@@ -37,6 +37,11 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   Playwright's Chromium, checks for ffmpeg with libx264, and sets `OSPREY_REQUIRE_BROWSER=1`, which turns a missing
   browser into a failure instead of a quiet skip (`tests/browsers.py`).
 
+### Fixes
+- Assist's back-to-back camera calls no longer get a 409 `ptz_busy` when the next call arrives while the server is
+  still leaving the lease for the previous one (a CI-only failure of the night-view undo test). Assist now shares its
+  own movement lease; the patrol and MQTT still cannot.
+
 ### Console
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion
