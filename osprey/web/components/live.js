@@ -5,6 +5,7 @@ import { Badge, Card, PTZ_LABEL, toneForPtz } from "./common.js";
 import { act, errorText, refreshState } from "../actions.js";
 import { ApiError, cameraPath, del, pageUrl, post, put } from "../api.js";
 import { cam, cameras, snapshot, toast } from "../store.js";
+import { LiveCanvas, canDecode } from "./player.js";
 
 const SNAPSHOT_MS = 5000;
 const HOLD_MS = 200;
@@ -132,6 +133,7 @@ function Stage({ name, ptz, onHelp, announce }) {
   const zoomAt = useRef(0);
   const [calibrated, setCalibrated] = useState(true);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [codecFailed, setCodecFailed] = useState(false);
   const [snapFailed, setSnapFailed] = useState(false);
   const [tick, setTick] = useState(0);
   const preview = snapshot.value && snapshot.value.media ? snapshot.value.media.preview : null;
@@ -296,7 +298,9 @@ function Stage({ name, ptz, onHelp, announce }) {
   }
 
   const position = ptz && ptz.position ? ptz.position : null;
-  const video = !videoFailed && preview ? pageUrl(preview) : null;
+  const tracks = snapshot.value && snapshot.value.camera ? snapshot.value.camera.tracks : [];
+  const decoded = !codecFailed && preview && canDecode(tracks) ? pageUrl(cameraPath(cam.value, "/live")) : null;
+  const video = !decoded && !videoFailed && preview ? pageUrl(preview) : null;
   const snapshotUrl = pageUrl(cameraPath(cam.value, "/snapshot.jpg")) + `?t=${tick}`;
 
   return html`
@@ -305,7 +309,9 @@ function Stage({ name, ptz, onHelp, announce }) {
       onPointerDown=${pointerDown} onPointerMove=${pointerMove}
       onPointerUp=${pointerUp} onPointerCancel=${pointerUp}
       onKeyDown=${keyDown} onKeyUp=${keyUp} onBlur=${() => hold.stop()}>
-      ${video
+      ${decoded
+        ? html`<${LiveCanvas} url=${decoded} name=${name} onFail=${() => setCodecFailed(true)} />`
+        : video
         ? html`<img class="video" src=${video} alt=${`Live video from ${name}`}
             onError=${() => setVideoFailed(true)} />`
         : snapFailed

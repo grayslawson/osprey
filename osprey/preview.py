@@ -1,0 +1,131 @@
+"""The browser's live picture: one FFmpeg per camera, shared by every viewer.
+
+FFmpeg reads the camera's own RTSP track, makes a small stream of JPEGs, and this hub hands
+each viewer the newest one. A slow viewer skips frames; it never slows the others or the camera.
+The process starts with the first viewer and ends with the last.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import threading
+from typing import Final
+
+MAX_VIEWERS: Final = 8
+READ_SIZE: Final = 64 * 1024
+MAX_FRAME: Final = 4 * 1024 * 1024
+_SOI, _EOI = b"\xff\xd8", b"\xff\xd9"
+
+
+class Viewer:
+    """Holds only the newest frame it has not been given yet."""
+
+    def __init__(self, feed: "_Feed") -> None:
+        self._feed = feed
+        self._cond = threading.Condition()
+        self._frame: bytes | None = None
+        self.closed = False
+
+    def offer(self, frame: bytes) -> None:
+        with self._cond:
+            self._frame = frame
+            self._cond.notify()
+
+    def close(self) -> None:
+        with self._cond:
+            self.closed = True
+            self._cond.notify()
+
+    def next(self, timeout: float = 5.0) -> bytes | None:
+        """The newest frame, or None when the feed ended or nothing came within ``timeout``."""
+        with self._cond:
+            if self._frame is None and not self.closed:
+                self._cond.wait(timeout)
+            frame, self._frame = self._frame, None
+            return frame
+
+    def leave(self) -> None:
+        self._feed.leave(self)
+
+
+class _Feed:
+    def __init__(self, hub: "PreviewHub", key: str, process: "subprocess.Popen[bytes]") -> None:
+        self.hub, self.key, self.process = hub, key, process
+        self.viewers: list[Viewer] = []
+        threading.Thread(target=self._read, name=f"preview-{key}", daemon=True).start()
+
+    def _read(self) -> None:
+        buffer = b""
+        out = self.process.stdout
+        assert out is not None
+        while True:
+            chunk = out.read1(READ_SIZE) if hasattr(out, "read1") else out.read(READ_SIZE)
+            if not chunk:
+                break
+            buffer += chunk
+            # ffmpeg's mjpeg never contains FFD9 inside a picture (FF is escaped in the data).
+            while (end := buffer.find(_EOI)) >= 0:
+                frame, buffer = buffer[: end + 2], buffer[end + 2:]
+                start = frame.rfind(_SOI)
+                if start >= 0:
+                    self.publish(frame[start:])
+            if len(buffer) > MAX_FRAME:
+                buffer = b""
+        self.hub.finish(self)
+
+    def publish(self, frame: bytes) -> None:
+        with self.hub.lock:
+            viewers = list(self.viewers)
+        for viewer in viewers:
+            viewer.offer(frame)
+
+    def leave(self, viewer: Viewer) -> None:
+        with self.hub.lock:
+            if viewer in self.viewers:
+                self.viewers.remove(viewer)
+            last = not self.viewers
+            if last and self.hub.feeds.get(self.key) is self:
+                del self.hub.feeds[self.key]
+        if last:
+            self.hub.stop(self.process)
+
+
+class PreviewHub:
+    def __init__(self, processes: "set[subprocess.Popen[bytes]]", max_viewers: int = MAX_VIEWERS) -> None:
+        self.lock = threading.Lock()
+        self.feeds: dict[str, _Feed] = {}
+        self.processes = processes  # the server stops these on shutdown
+        self.max_viewers = max_viewers
+
+    def join(self, key: str, argv: list[str]) -> Viewer | None:
+        """A viewer on this camera's feed, or None when it is full. OSError if FFmpeg will not start."""
+        with self.lock:
+            feed = self.feeds.get(key)
+            if feed is not None and len(feed.viewers) >= self.max_viewers:
+                return None
+            if feed is None:
+                process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # noqa: S603
+                self.processes.add(process)
+                feed = self.feeds[key] = _Feed(self, key, process)
+            viewer = Viewer(feed)
+            feed.viewers.append(viewer)
+            return viewer
+
+    def finish(self, feed: _Feed) -> None:
+        """FFmpeg ended: every viewer's stream ends too."""
+        with self.lock:
+            if self.feeds.get(feed.key) is feed:
+                del self.feeds[feed.key]
+            viewers = list(feed.viewers)
+        for viewer in viewers:
+            viewer.close()
+        self.stop(feed.process)
+
+    def stop(self, process: "subprocess.Popen[bytes]") -> None:
+        self.processes.discard(process)
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                process.kill()

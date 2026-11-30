@@ -20,6 +20,12 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 - New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
   configurable Frigate MQTT login (read by the Frigate ingest that follows).
 
+### Operator console
+- Live video for more than one viewer. The picture preview is one shared FFmpeg per camera (up to
+  eight viewers), and an H.264 track is decoded in the browser with WebCodecs over a WebSocket
+  (`/api/v1/cameras/{id}/live`), at full resolution and with nothing re-encoded. H.265 tracks and
+  browsers without WebCodecs use the picture preview.
+
 ## [0.9.0b7] - 2026-11-24
 
 ### Controller

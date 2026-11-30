@@ -729,6 +729,7 @@ def build(options: Options) -> Stack:
             goto_preset=selected_goto,
             set_preset=selected_set,
             remove_preset=selected_remove,
+            video_stream=hub.get,
             change_isp=selected_change_isp,
             refresh_position=selected_refresh,
             stop=selected_stop,

@@ -19,7 +19,7 @@ ingress, on a phone, and in light or dark themes, with no CDN or build step.
 | 1 | `/api/v1` JSON, SSE `/api/v1/events`, `recover_hook` for the PTZ watchdog | Done. The watchdog branch installs `recover_hook` or `Backend.recover_ptz()`. |
 | 2 | No-build Preact/htm/signals app in `osprey/web/`, vendored with pins, licences and checksums, CSP-safe, light and dark, mobile, WCAG basics | Done. Browser-checked (Chrome, phone width) but not run through axe or Lighthouse. |
 | 3 | Click-to-center, drag, wheel and pinch zoom, joystick, keys, preset gallery with thumbnails, PTZ health card with Recover | Done. Gestures checked in headless Chrome against the fixture camera; the committed tests do not drive the browser. |
-| 4 | Live video: MJPEG fan-out, WebCodecs over WebSocket, go2rtc option | Not started. Preview is still single-viewer MJPEG with a snapshot fallback. |
+| 4 | Live video: MJPEG fan-out, WebCodecs over WebSocket, go2rtc option | Done: shared MJPEG feed (8 viewers) and WebCodecs for H.264 tracks. go2rtc dropped: WebCodecs does its job with no extra service. Tests: `test_livews.py`, `test_onvif.py`, `test_ui_browser.py`. |
 | 5 | Health checks and wizard with discovery and adoption tracker | Health checks and recover actions are done. The wizard is not redesigned. |
 | 6 | Patrol, lease pill, Frigate snippet, backup and restore, multi-camera grid | Not started. The Frigate URL is editable. |
 | 7 | Privacy zones | Not started. |
