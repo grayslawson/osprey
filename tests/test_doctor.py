@@ -6,13 +6,31 @@ import json
 import os
 import stat
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from tests_support import doctor_fixture_environment
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCTOR = ROOT / "scripts" / "osprey-doctor.sh"
+SCRIPT = ROOT / "scripts" / "osprey-doctor.sh"
+DOCTOR = SCRIPT
+
+
+@pytest.fixture(autouse=True, params=["script", "python"])
+def _implementation(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory,
+                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every contract test runs against the shell launcher and against `osprey doctor` (spec 002 T006)."""
+    if request.param == "python":
+        wrapper = tmp_path_factory.mktemp("doctor-py") / "osprey-doctor"
+        paths = os.pathsep.join([str(ROOT / "src"), str(ROOT / "pyunifiwire" / "src")])
+        wrapper.write_text(f'#!/bin/sh\nPYTHONPATH={paths} exec {sys.executable} -m osprey doctor "$@"\n', encoding="utf-8")
+        wrapper.chmod(0o755)
+        monkeypatch.setitem(globals(), "DOCTOR", wrapper)
+        if request.node.name.startswith("test_launcher_without_the_controller"):
+            pytest.skip("only the shell launcher ships without the controller")
 
 
 def _fake_runtime(tmp_path: Path, *, curl_ok: bool = True) -> dict[str, str]:
@@ -150,7 +168,7 @@ def test_launcher_without_the_controller_warns_instead_of_failing(tmp_path: Path
     # Homebrew and Chocolatey install the launcher scripts without the controller.
     launcher = tmp_path / "bin" / "osprey-doctor.sh"
     launcher.parent.mkdir()
-    launcher.write_text(DOCTOR.read_text(encoding="utf-8"), encoding="utf-8")
+    launcher.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
     launcher.chmod(0o755)
     config = tmp_path / "osprey.json"
     _config(config)

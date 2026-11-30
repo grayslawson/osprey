@@ -13,7 +13,7 @@ onvif-auth-profile-s, rtsp-hardening and web-ui branches merge, because they edi
 ## Phase 2: CLI and runtime contract
 
 - [x] T005 Add `src/osprey/cli.py` (landed as flat `osprey/cli.py`; moves with T001) with `run` as the default subcommand
-- [ ] T006 Port `scripts/osprey-doctor.sh` checks to `osprey doctor` with the same prefixes and exit codes
+- [x] T006 Port `scripts/osprey-doctor.sh` checks to `osprey doctor` (`src/osprey/doctor.py`) with the same prefixes and exit codes; the shell script stays for the Homebrew and Chocolatey launchers, and one contract test file runs against both
 - [x] T007 Add `healthcheck`, `version`, `config validate`, `setup`, `manage`, `custody`, `cert`
 - [x] T008 Implement configuration precedence and `OSPREY_STATE_DIR` / `$STATE_DIRECTORY` resolution
 - [x] T009 Implement `*_FILE` secret lookup and `$CREDENTIALS_DIRECTORY`

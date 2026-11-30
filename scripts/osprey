@@ -1,8 +1,4 @@
 #!/bin/sh
 set -eu
-case "${1:-}" in
-    doctor) shift; exec "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/osprey-doctor.sh" "$@" ;;
-    *)
-        root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-        PYTHONPATH="$root/src:$root/pyunifiwire/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m osprey "$@" ;;
-esac
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+PYTHONPATH="$root/src:$root/pyunifiwire/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m osprey "$@"

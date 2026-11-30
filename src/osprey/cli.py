@@ -116,16 +116,10 @@ def cert_command(argv: list[str], env: MutableMapping[str, str] = os.environ) ->
 
 
 def _doctor(argv: list[str], env: MutableMapping[str, str]) -> int:
-    here = Path(__file__).resolve().parent
-    # A checkout or the image keeps scripts/ beside src/; the wheel carries the script inside the package.
-    for script in (here.parents[1] / "scripts" / "osprey-doctor.sh", here / "_scripts" / "osprey-doctor.sh"):
-        if script.is_file():
-            if "--config" not in argv and env.get("OSPREY_CONFIG_FILE"):
-                argv = ["--config", env["OSPREY_CONFIG_FILE"], *argv]
-            env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(here.parent), env.get("PYTHONPATH")]))
-            os.execv("/bin/sh", ["sh", str(script), *argv])
-    print("osprey: scripts/osprey-doctor.sh was not found next to this install", file=sys.stderr)
-    return 1
+    from . import doctor
+    if "--config" not in argv and env.get("OSPREY_CONFIG_FILE"):
+        argv = ["--config", env["OSPREY_CONFIG_FILE"], *argv]
+    return doctor.run(argv, env)
 
 
 def _module(name: str, attr: str = "main") -> Callable[[list[str], MutableMapping[str, str]], int]:

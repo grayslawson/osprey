@@ -80,7 +80,7 @@ fi
 case "$1" in
     run) shift; run_controller "$@" ;;
     -*) run_controller "$@" ;;
-    doctor) shift; exec /opt/osprey/scripts/osprey-doctor.sh --config "$OSPREY_CONFIG_FILE" "$@" ;;
+    doctor) exec python3 -m osprey.cli "$@" ;;
     probe) shift; exec python3 -m osprey.probe "$@" ;;
     adopt) shift; exec python3 -m osprey.manage "$@" ;;
     protect-guard) shift; exec python3 -m osprey.protect_guard "$@" ;;
