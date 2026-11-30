@@ -44,5 +44,15 @@ configuration:
       Password for the console on the direct port (the Web UI button). The
       sidebar panel does not need it: Home Assistant signs you in. Leave it
       empty to keep the direct port locked.
+  security:
+    name: "Security mode"
+    description: >-
+      auto keeps an existing install as it is and makes a new one secure.
+  assist:
+    name: "Assist"
+    description: >-
+      Run Osprey Assist, the optional image-quality helper, next to the controller.
+      It uses rules only and asks before every change. Put models, budgets and
+      other settings in osprey-assist.json in this app's config folder.
 network:
   8000/tcp: "Operator console (HTTP)"

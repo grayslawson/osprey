@@ -16,6 +16,7 @@
 !homeassistant/addon/
 !homeassistant/addon/osprey/
 !homeassistant/addon/osprey/run.sh
+!homeassistant/addon/osprey/assist-config.py
 !scripts/
 !scripts/osprey
 !scripts/osprey-doctor.sh

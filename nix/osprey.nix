@@ -9,12 +9,25 @@
 let
   cfg = config.services.osprey;
   statePath = "/var/lib/${cfg.stateDirectory}";
-  configFile = pkgs.writeText "osprey-config.json" (builtins.toJSON {
+  configFile = pkgs.writeText "osprey-config.json" (builtins.toJSON ({
     host = cfg.host;
     announce = cfg.announce;
     cert = "${statePath}/osprey.pem";
     ports = cfg.ports;
-  });
+  } // lib.optionalAttrs cfg.assist.enable {
+    # Opens the token door Assist talks through; the controller writes the token on first start.
+    assist = { enabled = true; url = "http://127.0.0.1:${toString cfg.assist.port}"; };
+  }));
+
+  assistState = "/var/lib/${cfg.assist.stateDirectory}";
+  assistCredentials = "/run/credentials/osprey-assist.service";
+  # Assist's own settings. `assist.settings` wins key by key; see docs/assist.md for every key.
+  assistFile = pkgs.writeText "osprey-assist.json" (builtins.toJSON (lib.recursiveUpdate {
+    enabled = true;
+    storage.dir = "${assistState}/data";
+    listen = { bind = "127.0.0.1"; port = cfg.assist.port; };
+    osprey = { url = "http://127.0.0.1:${toString cfg.ports.onvif}"; token_file = "${assistCredentials}/assist-token"; };
+  } cfg.assist.settings));
 
   # Secret files, keyed by systemd credential name. The environment variable
   # names are the ones the controller reads (osprey/onvif.py, osprey/main.py).
@@ -89,6 +102,44 @@ in
       description = "File containing the RTSP digest password.";
     };
 
+    assist = {
+      enable = lib.mkEnableOption "Osprey Assist, the optional image-quality helper (docs/assist.md)";
+
+      port = lib.mkOption {
+        type = lib.types.port;
+        default = 8090;
+        description = "Loopback port Assist listens on. Only Osprey's console and Assist's own command line use it.";
+      };
+
+      stateDirectory = lib.mkOption {
+        type = lib.types.str;
+        default = "osprey-assist";
+        readOnly = true;
+        description = "Name under /var/lib that systemd creates and owns for Assist's frames and learning.";
+      };
+
+      settings = lib.mkOption {
+        type = (pkgs.formats.json { }).type;
+        default = { };
+        example = lib.literalExpression ''{ capabilities.quality.mode = "observe"; notify.broker.host = "192.0.2.5"; }'';
+        description = ''
+          Contents of osprey-assist.json, merged over the module's defaults key by key.
+          Keep secrets out of it: name a file instead (for example `notify.broker.password_file`)
+          and list that file in `secretFiles`.
+        '';
+      };
+
+      secretFiles = lib.mkOption {
+        type = lib.types.attrsOf lib.types.path;
+        default = { };
+        example = lib.literalExpression ''{ mqtt-password = config.sops.secrets.osprey-mqtt.path; }'';
+        description = ''
+          Secret files for Assist, loaded with LoadCredential so they never enter the Nix store.
+          Refer to one from `settings` as `/run/credentials/osprey-assist.service/<name>`.
+        '';
+      };
+    };
+
     openFirewall = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -106,7 +157,59 @@ in
         assertion = !(builtins.elem cfg.host [ "0.0.0.0" "::" "" ]);
         message = "services.osprey.host must be a concrete LAN address, not a wildcard.";
       }
+      {
+        assertion = !(cfg.assist.settings ? osprey && cfg.assist.settings.osprey ? token_file);
+        message = "services.osprey.assist.settings.osprey.token_file is set by the module; remove it.";
+      }
     ];
+
+    systemd.services.osprey-assist = lib.mkIf cfg.assist.enable {
+      description = "Osprey Assist image-quality helper";
+      wantedBy = [ "multi-user.target" ];
+      # Osprey writes the token Assist is loaded with, so it has to have started first.
+      requires = [ "osprey.service" ];
+      after = [ "osprey.service" ];
+      restartTriggers = [ assistFile ];
+      environment.OSPREY_ASSIST_CONFIG = "${assistFile}";
+      serviceConfig = {
+        ExecStart = "${lib.getExe cfg.package} assist run";
+        WorkingDirectory = assistState;
+        DynamicUser = true;
+        StateDirectory = cfg.assist.stateDirectory;
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        # Read by systemd as root, so the token can stay private to Osprey's own user.
+        LoadCredential = [ "assist-token:/var/lib/${cfg.stateDirectory}/assist-token" ]
+          ++ lib.mapAttrsToList (name: file: "${name}:${toString file}") cfg.assist.secretFiles;
+
+        Restart = "on-failure";
+        RestartSec = 10;
+
+        CapabilityBoundingSet = "";
+        AmbientCapabilities = "";
+        NoNewPrivileges = true;
+        PrivateTmp = true;
+        PrivateDevices = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [ "@system-service" "~@privileged" ];
+      };
+    };
 
     networking.firewall = lib.mkIf cfg.openFirewall {
       allowedTCPPorts = [ cfg.ports.control cfg.ports.ingest cfg.ports.snapshot cfg.ports.rtsp cfg.ports.onvif ];
@@ -125,6 +228,8 @@ in
         OSPREY_STATE_DIR = statePath;
         OSPREY_SECRETS_FILE = "${statePath}/osprey-secrets.env";
         OSPREY_FRIGATE_CONFIG_FILE = "${statePath}/frigate.json";
+      } // lib.optionalAttrs cfg.assist.enable {
+        OSPREY_ASSIST_TOKEN_FILE = "${statePath}/assist-token";
       } // lib.mapAttrs' (name: s: lib.nameValuePair s.env "%d/${name}") activeSecrets;
 
       serviceConfig = {

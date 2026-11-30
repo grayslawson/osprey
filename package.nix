@@ -12,7 +12,7 @@
   src ? ./.,
 }:
 let
-  pythonEnv = python3.withPackages (ps: [ ps.paho-mqtt ]);
+  pythonEnv = python3.withPackages (ps: [ ps.paho-mqtt ps.pillow ]);
 in
 stdenvNoCC.mkDerivation {
   pname = "osprey";

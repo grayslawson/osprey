@@ -4,6 +4,13 @@ The changes to the Osprey Home Assistant app, newest version on top. The app
 ships the Osprey controller, so the controller's own changelog is at
 <https://github.com/grayslawson/osprey/blob/main/CHANGELOG.md>.
 
+## Unreleased
+
+- New `assist` option runs Osprey Assist (and so the Assist, Insights and Survey
+  console tabs) inside the app, with its Home Assistant device over the
+  Supervisor's MQTT broker. Settings go in `osprey-assist.json` in the app's
+  config folder. The image now includes Pillow.
+
 ## 0.9.0b7
 
 - Bundles controller 0.9.0b7. Assist and Survey are not part of the app yet.

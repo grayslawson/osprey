@@ -22,6 +22,13 @@ panel_icon: mdi:camera-control
 panel_title: Osprey
 ports:
   8000/tcp: 8000
+# Assist saves its settings file, osprey-assist.json, here (the app's config folder).
+map:
+  - type: addon_config
+    read_only: true
+# Assist publishes to Home Assistant over the MQTT broker the Supervisor offers.
+services:
+  - mqtt:want
 ports_description:
   8000/tcp: Osprey operator console (HTTP)
 options:
@@ -39,6 +46,7 @@ options:
   rtsp_username: osprey
   rtsp_password: ""
   security: auto
+  assist: false
 schema:
   advertised_host: str?
   camera_ip: str?
@@ -54,3 +62,4 @@ schema:
   rtsp_username: str?
   rtsp_password: password?
   security: list(auto|secure|legacy)?
+  assist: bool
