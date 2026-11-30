@@ -47,6 +47,11 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   (`docker compose --profile assist up -d`), no more commented-out block.
 - NixOS: both units add `PrivateUsers`; `systemd-analyze security` scores 1.2 for each (was 1.4).
 
+### Command line
+- `osprey doctor` is now Python (`osprey.doctor`): the same checks, `OK`/`WARNING`/`ERROR` prefixes and exit code as
+  the shell script, so it also works in the wheel, the container and NixOS without a shell script on disk.
+  `scripts/osprey-doctor.sh` remains for the Homebrew and Chocolatey launchers.
+
 ### Console
 - Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
   share of the samples, model calls and cost by task and day, and suggestion
