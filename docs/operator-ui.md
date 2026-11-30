@@ -21,6 +21,15 @@ The app has five tabs: **Live**, **Health**, **Logs**, **Settings** and
 (the header button overrides it), and does not rely on colour alone to show
 status.
 
+## Camera free pill and Cameras
+
+The header shows who has the camera: **Camera free**, **In use by …** (the patrol or Assist holds the movement
+lease), **Hand control, N s** after a person moved it, **Frigate is tracking**, or **Patrol paused, N s** while
+Assist runs a trial. It reads the selected camera's state, so it follows the camera switch.
+
+With two or more cameras a **Cameras** tab shows one tile each (a picture refreshed every 10 seconds, the name and
+the PTZ state). **Open** selects that camera on Live.
+
 ## Live
 
 - Click or tap the picture to centre on that point. This needs a
@@ -171,5 +180,6 @@ python3 scripts/verify-web-vendor.py --fetch  # also re-download the npm tarball
 
 ## Not yet built
 
-a lease pill, a multi-camera grid, and a redesigned setup wizard. They are listed in
+the redesigned setup wizard. The wizard already finds and adopts cameras and checks health
+([easy setup](../specs/005-easy-setup/tasks.md)); only a new look is open, and no design exists yet. See
 [the spec](../specs/002-operator-web-ui/spec.md).

@@ -237,3 +237,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .privacy-pad .zone.drawing { border-style: dashed; }
 .zone-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem; }
 .zone-list li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+
+/* ---- camera grid ---- */
+.camera-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.camera-tile img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--line); border-radius: 0.4rem; }

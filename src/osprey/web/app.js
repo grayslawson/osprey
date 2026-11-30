@@ -12,6 +12,8 @@ import { SentryPage } from "./components/sentry.js";
 import { AssistTab } from "./components/assist.js";
 import { InsightsTab } from "./components/insights.js";
 import { SurveyTab } from "./components/survey.js";
+import { CamerasPage } from "./components/cameras.js";
+import { LeasePill } from "./components/lease.js";
 import { SettingsPage } from "./components/settings.js";
 import { boot, selectCamera, signOut } from "./actions.js";
 import {
@@ -20,6 +22,7 @@ import {
 
 const VIEWS = [
   ["live", "Live"],
+  ["cameras", "Cameras"],
   ["health", "Health"],
   ["logs", "Logs"],
   ["settings", "Settings"],
@@ -68,6 +71,7 @@ function Header() {
     <header class="app-header">
       <div class="brand">Osprey <small>operator console</small></div>
       <${CameraSwitch} />
+      <${LeasePill} />
       <${ConnectionPill} />
       <${ThemeButton} />
       ${canSignOut ? html`<button type="button" onClick=${signOut}>Sign out</button>` : null}
@@ -77,16 +81,20 @@ function Header() {
 function Nav() {
   const active = route.value.view;
   const assistOn = !!(snapshot.value && snapshot.value.assist && snapshot.value.assist.enabled);
+  const shown = (key) => (key === "cameras" ? cameras.value.length > 1
+    : ["assist", "insights", "survey"].includes(key) ? assistOn : true);
   const suffix = cam.value ? `?cam=${encodeURIComponent(cam.value)}` : "";
   return html`
     <nav class="tabs" aria-label="Sections">
-      ${VIEWS.filter(([key]) => (key !== "assist" && key !== "survey" && key !== "insights") || assistOn).map(([key, label]) => html`
+      ${VIEWS.filter(([key]) => shown(key)).map(([key, label]) => html`
         <a href=${`#/${key}${suffix}`} key=${key} aria-current=${active === key ? "page" : null}>${label}</a>`)}
     </nav>`;
 }
 
 function View() {
   switch (route.value.view) {
+    case "cameras":
+      return html`<${CamerasPage} />`;
     case "health":
       return html`<${HealthPage} />`;
     case "logs":
