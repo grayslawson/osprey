@@ -395,6 +395,7 @@ class Engine:
             findings = detector.evaluate(metrics, z, problems=q.problems, scale=self._scale(cs, preset),
                                          fire=q.fire_thresholds)
             self.store.add_sample(cs.id, preset, scene, trigger, metrics.as_dict())
+            self._publish_sample(cs.id, preset, metrics)
             if not findings:
                 self.book.learn(cs.id, preset, scene, hour, metrics)
             night_presets = self._night_presets(cs)
@@ -1086,7 +1087,15 @@ class Engine:
             "structural_in_auto": self.cfg.guardrails.structural_in_auto,
             "ha": {"mqtt": bool(self.cfg.notify.mqtt)},
             "reasons": {c.id: c.reason for c in self.cams.values() if c.reason},
+            "per_camera": {c: self.survey.status(c) for c in cams} if len(cams) > 1 else {},
         }
+
+    def _publish_sample(self, camera: str, preset: str, metrics: Metrics) -> None:
+        if self.notifier is not None:
+            try:
+                self.notifier.publish_sample(camera, preset, metrics.as_dict())
+            except Exception:  # noqa: BLE001 - notification is best effort
+                log.exception("assist: metric publish failed")
 
     def _model_left(self) -> int | None:
         if not self.decider.providers:

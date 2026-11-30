@@ -1,0 +1,120 @@
+blueprint:
+  name: Osprey Assist - approve or reject on your phone
+  description: >
+    When Osprey Assist suggests a camera setting change, send an actionable
+    notification to a phone with Approve and Reject buttons. Approve applies the
+    suggestion that Assist has waiting; Reject discards it. Assist still checks
+    the change and can undo it. Needs Osprey Assist with MQTT discovery on.
+  domain: automation
+  source_url: https://github.com/grayslawson/osprey/blob/main/homeassistant/blueprints/automation/osprey/assist_approve.yaml
+  input:
+    suggestion_event:
+      name: Suggestion event
+      description: The "Suggestion" event entity of the Osprey Assist device.
+      selector:
+        entity:
+          filter:
+            - domain: event
+              integration: mqtt
+    pending_sensor:
+      name: Pending approvals sensor
+      description: Used for the message text (preset, problem and the change).
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              integration: mqtt
+    approve_button:
+      name: Approve newest button
+      selector:
+        entity:
+          filter:
+            - domain: button
+              integration: mqtt
+    reject_button:
+      name: Reject newest button
+      selector:
+        entity:
+          filter:
+            - domain: button
+              integration: mqtt
+    notify_device:
+      name: Phone
+      description: The phone running the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    wait_hours:
+      name: Hours to wait for an answer
+      description: Assist expires an unanswered suggestion after 72 hours; this stops waiting sooner.
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 72
+          unit_of_measurement: h
+
+mode: queued
+max: 10
+
+variables:
+  pending_sensor: !input pending_sensor
+  approve_button: !input approve_button
+  reject_button: !input reject_button
+  wait_hours: !input wait_hours
+
+trigger:
+  - platform: state
+    entity_id: !input suggestion_event
+
+# The event entity's state is the time of the last event, so it changes on every
+# event; only the "suggested" ones need an answer.
+condition:
+  - condition: template
+    value_template: "{{ trigger.to_state is not none and trigger.to_state.attributes.event_type == 'suggested' }}"
+
+action:
+  - variables:
+      tag: "osprey_{{ trigger.to_state.context.id }}"
+      approve_id: "OSPREY_APPROVE_{{ trigger.to_state.context.id }}"
+      reject_id: "OSPREY_REJECT_{{ trigger.to_state.context.id }}"
+      what: >-
+        {% set a = state_attr(pending_sensor, 'preset') %}
+        {{ (a ~ ': ' ~ state_attr(pending_sensor, 'problem') ~ '. ' ~ state_attr(pending_sensor, 'change'))
+           if a else 'Osprey Assist has a suggestion waiting.' }}
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: Osprey Assist suggestion
+    message: "{{ what }}"
+    data:
+      tag: "{{ tag }}"
+      actions:
+        - action: "{{ approve_id }}"
+          title: Approve
+        - action: "{{ reject_id }}"
+          title: Reject
+  - wait_for_trigger:
+      - platform: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ approve_id }}"
+      - platform: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ reject_id }}"
+    timeout:
+      hours: "{{ wait_hours }}"
+    continue_on_timeout: false
+  - choose:
+      - conditions: "{{ wait.trigger.event.data.action == approve_id }}"
+        sequence:
+          - service: button.press
+            target:
+              entity_id: "{{ approve_button }}"
+      - conditions: "{{ wait.trigger.event.data.action == reject_id }}"
+        sequence:
+          - service: button.press
+            target:
+              entity_id: "{{ reject_button }}"

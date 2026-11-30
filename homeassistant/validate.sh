@@ -37,4 +37,9 @@ if grep -q '^image:.*:[^/]*$' "$manifest"; then
   echo "Home Assistant image must not carry a tag; the Supervisor appends the version" >&2
   exit 1
 fi
+# The Assist approval blueprint: an automation blueprint with a trigger and an action.
+bp="$root/blueprints/automation/osprey/assist_approve.yaml"
+grep -q '^  domain: automation$' "$bp"
+grep -q '^trigger:' "$bp"
+grep -q '^action:' "$bp"
 echo 'Home Assistant add-on static checks passed.'
