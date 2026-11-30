@@ -49,6 +49,7 @@ class Stack(SRig):
 
     def close(self) -> None:
         self.server.shutdown()
+        self.server.server_close()
         super().close()
 
 

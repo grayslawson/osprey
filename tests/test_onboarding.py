@@ -26,6 +26,7 @@ def reset_camera(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[in
     server, port = a_camera(tmp_path)
     yield port
     server.shutdown()
+    server.server_close()
 
 
 def test_adopt_points_a_reset_camera_at_osprey(reset_camera: int) -> None:

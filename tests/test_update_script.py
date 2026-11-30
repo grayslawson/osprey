@@ -38,6 +38,7 @@ def _resolve(routes: dict[str, str]) -> subprocess.CompletedProcess[str]:
         )
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def test_latest_prefers_the_stable_release() -> None:

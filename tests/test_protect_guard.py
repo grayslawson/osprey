@@ -113,6 +113,7 @@ def https_console(tmp_path: Path):  # type: ignore[no-untyped-def]
     yield make
     for server in servers:
         server.shutdown()
+        server.server_close()
 
 
 def test_tls_is_verified_by_default(https_console: Any) -> None:
@@ -210,6 +211,7 @@ def test_main_checks_then_applies_over_real_http(tmp_path: Path, capsys: pytest.
         assert protect_guard.main([*argv, "--apply"]) == 0
     finally:
         server.shutdown()
+        server.server_close()
     posts = [r for r in _UniFi.seen if r[0] == "POST"]
     assert len(posts) == 1 and posts[0][1].endswith("/sites/s1/firewall/policies")
     assert json.loads(posts[0][2])["source"]["trafficFilter"]["ipAddressFilter"]["items"][0]["value"] == CAMERA
@@ -228,6 +230,7 @@ def test_main_reports_http_errors_and_unreachable_console(
         assert "HTTP 501" in capsys.readouterr().out
     finally:
         server.shutdown()
+        server.server_close()
     assert protect_guard.main(["--console", "http://127.0.0.1:9", "--camera-ip", CAMERA, "--api-key-file", str(key)]) == 2
     assert "cannot reach" in capsys.readouterr().out
 

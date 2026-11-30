@@ -50,3 +50,4 @@ def test_health_exit_codes(monkeypatch: pytest.MonkeyPatch, code: int, body: dic
         assert health.main() == expected
     finally:
         server.shutdown()
+        server.server_close()

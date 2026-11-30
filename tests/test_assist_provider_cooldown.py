@@ -46,6 +46,7 @@ def gateway() -> Iterator[_Gateway]:
     gw = _Gateway()
     yield gw
     gw.server.shutdown()
+    gw.server.server_close()
 
 
 def _provider(gw: _Gateway, now: list[float]) -> Any:

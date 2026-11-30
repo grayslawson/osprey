@@ -74,6 +74,7 @@ def test_events_reach_mqtt_and_the_arrival_route(tmp_path: Path) -> None:
             body = json.load(urllib.request.urlopen(req))  # noqa: S310
         finally:
             server.shutdown()
+            server.server_close()
         assert body["cameras"]["default"]["changed"]["preset"] == "Gate"
     finally:
         rig.close()

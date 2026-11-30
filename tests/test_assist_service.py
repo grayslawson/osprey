@@ -67,6 +67,7 @@ class Stack:
 
     def close(self) -> None:
         self.server.shutdown()
+        self.server.server_close()
         self.world.close()
         self.store.close()
 
