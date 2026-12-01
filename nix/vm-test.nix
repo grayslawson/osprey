@@ -1,6 +1,6 @@
 # NixOS VM test: boots a machine with services.osprey and its Assist unit, checks both start and that
 # LoadCredential hands Assist the controller's token. Needs KVM; run with
-#   nix build .#checks.x86_64-linux.nixos-vm -L      (docs/nixos.md)
+#   nix build .#packages.x86_64-linux.nixos-vm-test -L      (docs/nixos.md)
 { pkgs, module }:
 pkgs.testers.runNixOSTest {
   name = "osprey";
@@ -37,5 +37,8 @@ pkgs.testers.runNixOSTest {
     machine.succeed("cmp /var/lib/osprey/assist-token /run/credentials/osprey-assist.service/assist-token")
     machine.succeed("grep -q test-mqtt-password /run/credentials/osprey-assist.service/mqtt-password")
     machine.succeed("systemctl is-active osprey.service osprey-assist.service")
+
+    # Assist waited for the token: it started once, with no failed first attempt and restart.
+    machine.succeed("test \"$(systemctl show osprey-assist.service -p NRestarts --value)\" = 0")
   '';
 }

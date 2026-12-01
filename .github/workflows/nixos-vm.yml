@@ -26,4 +26,4 @@ jobs:
           ls -l /dev/kvm
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
       - name: Boot services.osprey and services.osprey.assist in a VM
-        run: nix build .#checks.x86_64-linux.nixos-vm -L --no-link
+        run: nix build .#packages.x86_64-linux.nixos-vm-test -L --no-link

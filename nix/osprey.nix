@@ -243,7 +243,11 @@ in
         StateDirectoryMode = "0750";
         UMask = "0077";
         LoadCredential = lib.mapAttrsToList (name: s: "${name}:${toString s.file}") activeSecrets;
-
+      } // lib.optionalAttrs cfg.assist.enable {
+        # The controller writes the Assist token while it starts. Assist's LoadCredential reads it
+        # as soon as osprey.service is "started", so hold that state until the file exists.
+        ExecStartPost = "${pkgs.runtimeShell} -c 'for i in $(seq 100); do [ -s ${statePath}/assist-token ] && exit 0; sleep 0.2; done; exit 1'";
+      } // {
         Restart = "on-failure";
         RestartSec = 5;
 
