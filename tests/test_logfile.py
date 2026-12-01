@@ -172,7 +172,9 @@ def test_default_log_dir_is_inside_the_state_directory(tmp_path: Path) -> None:
     assert logfile.default_log_dir(tmp_path) == tmp_path / "logs"
 
 
-def test_console_sends_info_to_stdout_and_warnings_to_stderr(capsys, monkeypatch) -> None:
+def test_console_sends_info_to_stdout_and_warnings_to_stderr(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     # podman's journald driver logs stderr at priority err: routine INFO lines must not go there.
     import logging as _logging
 
