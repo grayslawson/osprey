@@ -4,9 +4,11 @@ Every release of Osprey, newest first. Each section is generated from the
 Conventional Commit titles merged for that release, and it is also the body
 of the GitHub release. See cliff.toml and CONTRIBUTING.md. The sections for
 0.9.0b1 to 0.9.0b3 were written by hand, before the notes came from git-cliff,
-and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff output.
+and the 0.9.0b4 to 0.9.0b8 sections were rewritten by hand from the git-cliff output.
 
 ## [Unreleased]
+
+## [0.9.0b8] - 2026-12-01
 
 ### Added
 - First-run setup wizard: numbered progress with a step counter, a welcome page that lists what will happen, camera cards with address and MAC, a show-password box, a clearer adopt warning, next steps on the last page, and the same light, dark and auto theme as the console (shared stored choice). Axe and browser tests cover it.
@@ -122,7 +124,7 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   instead of skipping quietly.
 - A `wheel-suite` job builds the wheel, installs it into a clean venv and runs the whole test suite against it.
 
-## [0.9.0b7] - 2026-11-24
+## [0.9.0b8] - 2026-11-24
 
 ### Controller
 - ONVIF authentication accepts the WS-Security `Created` time with a UTC
