@@ -74,7 +74,7 @@ def test_assist_tab_shows_waiting_work_and_sends_the_buttons(served: Any) -> Non
         browser = browsers.launch(p)
         tab = browser.new_page()
         tab.goto(f"http://127.0.0.1:{served.port}/")
-        tab.get_by_role("link", name="Assist").click()
+        tab.get_by_label("Sections").get_by_role("link", name="Assist").click()
         tab.get_by_text("Waiting for you (1)").wait_for()
         assert tab.get_by_role("heading", name="Glare at Gate, night").is_visible()
         assert tab.get_by_text("Model calls today: 3, 237 left.").is_visible()

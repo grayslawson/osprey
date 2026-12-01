@@ -96,7 +96,7 @@ def test_two_tabs_watch_live_video_decoded_in_the_browser(served: Any, browser: 
         tabs = []
         for _ in range(2):
             tab = browser.new_page()
-            tab.goto(f"http://127.0.0.1:{server.port}/")
+            tab.goto(f"http://127.0.0.1:{server.port}/#/live")
             tab.locator("canvas.video").wait_for(timeout=10_000)
             tabs.append(tab)
         for tab in tabs:

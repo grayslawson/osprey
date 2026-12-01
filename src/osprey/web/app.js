@@ -5,6 +5,8 @@ import { render } from "preact";
 import { html } from "./components/html.js";
 import { Loading, Toasts } from "./components/common.js";
 import { Locked, Login } from "./components/session.js";
+import { Icon } from "./components/icons.js";
+import { OverviewPage } from "./components/overview.js";
 import { LivePage } from "./components/live.js";
 import { HealthPage } from "./components/health.js";
 import { LogsPage } from "./components/logs.js";
@@ -17,10 +19,11 @@ import { LeasePill } from "./components/lease.js";
 import { SettingsPage } from "./components/settings.js";
 import { boot, selectCamera, signOut } from "./actions.js";
 import {
-  applyStoredTheme, bootError, cam, cameras, connection, cycleTheme, route, session, snapshot, theme,
+  applyStoredTheme, bootError, cam, cameras, connection, cycleTheme, pending, route, session, snapshot, theme,
 } from "./store.js";
 
 const VIEWS = [
+  ["overview", "Overview"],
   ["live", "Live"],
   ["cameras", "Cameras"],
   ["health", "Health"],
@@ -32,9 +35,18 @@ const VIEWS = [
   ["survey", "Survey"],
 ];
 
+const THEME_TEXT = { auto: "Auto", light: "Light", dark: "Dark" };
+
 function ThemeButton() {
   const label = theme.value;
-  return html`<button type="button" onClick=${cycleTheme}>Theme: <span>${label}</span></button>`;
+  return html`<button type="button" class="quiet" onClick=${cycleTheme}
+    title="Colour theme: Auto follows your device. Press to change."
+    aria-label=${`Colour theme: ${THEME_TEXT[label]}. Press to change.`}>
+    <${Icon} name=${label === "dark" ? "moon" : label === "light" ? "sun" : "monitor"} /> ${THEME_TEXT[label]}</button>`;
+}
+
+function Logo() {
+  return html`<${Icon} name="eye" size=${26} />`;
 }
 
 function CameraSwitch() {
@@ -69,7 +81,7 @@ function Header() {
   const canSignOut = !!value && value.mode === "password" && value.authenticated;
   return html`
     <header class="app-header">
-      <div class="brand">Osprey <small>operator console</small></div>
+      <div class="brand"><${Logo} />Osprey <small>operator console</small></div>
       <${CameraSwitch} />
       <${LeasePill} />
       <${ConnectionPill} />
@@ -84,10 +96,15 @@ function Nav() {
   const shown = (key) => (key === "cameras" ? cameras.value.length > 1
     : ["assist", "insights", "survey"].includes(key) ? assistOn : true);
   const suffix = cam.value ? `?cam=${encodeURIComponent(cam.value)}` : "";
+  const checks = snapshot.value && snapshot.value.health ? snapshot.value.health.checks || [] : [];
+  const problems = checks.filter((c) => c.status === "bad").length;
+  const flagged = checks.filter((c) => c.status !== "ok").length;
+  const counts = { health: [flagged, problems ? "problems" : "warnings", problems > 0], assist: [pending.value, "waiting for you", false] };
   return html`
     <nav class="tabs" aria-label="Sections">
       ${VIEWS.filter(([key]) => shown(key)).map(([key, label]) => html`
-        <a href=${`#/${key}${suffix}`} key=${key} aria-current=${active === key ? "page" : null}>${label}</a>`)}
+        <a href=${`#/${key}${suffix}`} key=${key} aria-current=${active === key ? "page" : null} class=${counts[key] && counts[key][2] ? "has-bad" : ""}>${label}${counts[key] && counts[key][0] > 0
+          ? html`<span class="count" aria-label=${`, ${counts[key][0]} ${counts[key][1]}`}>${counts[key][0]}</span>` : null}</a>`)}
     </nav>`;
 }
 
@@ -109,8 +126,10 @@ function View() {
       return html`<${SurveyTab} />`;
     case "settings":
       return html`<${SettingsPage} />`;
-    default:
+    case "live":
       return html`<${LivePage} />`;
+    default:
+      return html`<${OverviewPage} />`;
   }
 }
 
@@ -119,6 +138,7 @@ function Shell() {
     <${Header} />
     <${Nav} />
     <main id="main" class="app-main" tabindex="-1">
+      <h1 class="sr-only">${(VIEWS.find(([key]) => key === route.value.view) || VIEWS[0])[1]}</h1>
       ${bootError.value ? html`<p class="alert tone-bad" role="alert">${bootError.value}</p>` : null}
       <${View} />
     </main>

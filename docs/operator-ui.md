@@ -16,10 +16,19 @@ loads from a CDN.
 | `/api/v1/...` | JSON API. See the [API reference](api.md). |
 | `/api/v1/events?camera={id}` | Server-sent events: `state`, `ptz`, `streams`, `health`, `preset`, `adoption`, `log`, `session`. |
 
-The app has five tabs: **Live**, **Health**, **Logs**, **Settings** and
-**Patrol**, plus **Assist** when Assist is enabled. It works at phone width, follows the system light or dark theme
+The app opens on **Overview**, then has **Live**, **Health**, **Logs**, **Settings** and
+**Patrol**, plus **Assist**, **Insights** and **Survey** when Assist is enabled (and **Cameras** with two or more cameras).
+The Health and Assist tabs show a count of what needs you. It works at phone width, follows the system light or dark theme
 (the header button overrides it), and does not rely on colour alone to show
 status.
+
+## Overview
+
+The home page answers "is everything OK, and what needs me?". A banner says **Everything is OK**, **Working, with things to look at** or
+**Something needs fixing**. Under **Needs you** each item says what is wrong and has a button for it: failing health checks
+(with **Recover PTZ** when that helps), Assist suggestions waiting for a decision, and presets whose sharpness has fallen. Below that
+are the latest picture, who has the camera, the patrol, Assist, and a sharpness line per preset for the last week. A new install also
+shows **Get started** (save a preset, set up a patrol, give Osprey Frigate's address). The page only reads; nothing on it moves the camera.
 
 ## Camera free pill and Cameras
 

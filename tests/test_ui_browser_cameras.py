@@ -29,7 +29,7 @@ def test_grid_shows_every_camera_and_opens_one(served: Any) -> None:
         browser = browsers.launch(p)
         tab = browser.new_page()
         tab.goto(f"http://127.0.0.1:{server.port}/")
-        tab.get_by_role("link", name="Cameras").click()
+        tab.get_by_label("Sections").get_by_role("link", name="Cameras").click()
         tab.locator(".camera-tile").nth(1).wait_for()
         assert tab.locator(".camera-tile").count() == 2
         tab.locator(f'[data-camera="{second_id}"] a').click()
@@ -43,5 +43,5 @@ def test_lease_pill_says_the_camera_is_free(served: Any) -> None:
         browser = browsers.launch(p)
         tab = browser.new_page()
         tab.goto(f"http://127.0.0.1:{server.port}/")
-        tab.get_by_text("Camera free").wait_for()
+        tab.locator(".app-header").get_by_text("Camera free").wait_for()
         browser.close()

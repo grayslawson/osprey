@@ -44,7 +44,7 @@ def test_a_zone_drawn_in_the_console_is_black_in_what_the_server_sends(served: A
     with sync_api.sync_playwright() as p:
         browser = browsers.launch(p)
         tab = browser.new_page(viewport={"width": 1300, "height": 1100})
-        tab.goto(f"http://127.0.0.1:{served.port}/")
+        tab.goto(f"http://127.0.0.1:{served.port}/#/live")
         pad = tab.locator(".privacy-pad")
         pad.wait_for()
         tab.get_by_text("Drag on the picture").wait_for()

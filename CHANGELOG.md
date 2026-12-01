@@ -9,7 +9,10 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 ## [Unreleased]
 
 ### Added
-- Insights tab: a Patrol table with visits and a time-parked sparkline per patrol point (`patrol` in `GET /insights`).
+- Operator console: an Overview home page (status banner, what needs you, get-started steps), a new design-token set, a count badge
+  on the Health and Assist tabs, inline help for jargon, empty and error states, and an axe-core accessibility test of every tab.
+  `harness/ui_demo.py` runs the console on realistic fake data.
+- Insights tab: a Sharpness card with a trend verdict per preset (Steady, Slightly softer, Getting softer); a Patrol table with visits and a time-parked sparkline per patrol point (`patrol` in `GET /insights`).
 - A NixOS VM test (`packages.<system>.nixos-vm-test`, built by CI, not a flake check; Assist starts after the token exists) that boots `services.osprey` with Assist and checks both units and LoadCredential; CI job `nixos-vm.yml`.
 
 #### Assist

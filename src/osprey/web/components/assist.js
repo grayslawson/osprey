@@ -2,7 +2,8 @@
 // and the decision log. Everything goes through the /api/v1/assist/ proxy.
 import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
-import { Badge, Card } from "./common.js";
+import { Badge, Card, Empty, Help } from "./common.js";
+import { pending as pendingCount } from "../store.js";
 import { act, errorText } from "../actions.js";
 import { ApiError, del, get, pageUrl, post } from "../api.js";
 
@@ -12,6 +13,13 @@ const CAPABILITIES = [["quality", "Picture quality"], ["survey", "Survey"], ["pa
 const BUDGETS = [["moves", "Camera moves"], ["isp_writes", "Image setting changes"], ["trials", "Trials"], ["model_calls", "Model calls"]];
 const PROBLEM = { glare: "Glare", blur: "Blur", under: "Too dark", over: "Too bright", noise: "Noise" };
 const REASONS = [["not_a_problem", "Not a problem"], ["wrong_fix", "Wrong fix"], ["looks_worse", "Looks worse"], ["dont_touch", "Do not touch this"]];
+const MODE_HELP = {
+  off: "Does nothing.",
+  observe: "Watches and records, never suggests or changes anything.",
+  suggest: "Proposes a change and waits for you to apply it. Nothing changes without your say-so.",
+  act: "Applies small, reversible changes itself and tells you; bigger ones still wait for you.",
+  auto: "Applies everything it is allowed to without asking. You can undo each change.",
+};
 const STATUS_TONE = { applied: "warn", kept: "ok", reverted: "bad", failed: "bad", pending: "warn" };
 const FILTERS = [["all", "All"], ["pending", "Waiting"], ["applied", "Applied"], ["kept", "Kept"], ["reverted", "Reverted"], ["rejected", "Rejected"]];
 
@@ -51,7 +59,8 @@ function Pending({ item, busy, run }) {
     ${item.glare_map && item.before_frame ? html`<label class="inline">
       <input type="checkbox" checked=${grid} onChange=${(e) => setGrid(e.currentTarget.checked)} /> Show glare on the before image</label>` : null}
     <p>${item.summary}</p>
-    <dl class="kv"><dt>Change</dt><dd class="mono">${item.change}</dd><dt>Expected</dt><dd>${item.expect}</dd></dl>
+    <dl class="kv"><dt>Change</dt><dd class="mono">${item.change}</dd><dt>Expected</dt><dd>${item.expect}</dd>
+      <dt>If you apply</dt><dd>Osprey makes this change on the camera now and checks the result. If the picture is worse it puts it back, and you can Undo it later from Decisions.</dd></dl>
     ${item.warning ? html`<p class="alert tone-warn" role="note">${item.warning}</p>` : null}
     <div class="row">
       <button type="button" class="primary" disabled=${busy} onClick=${() => run(`decisions/${item.id}/approve`, {}, "Applied.")}>Apply</button>
@@ -77,6 +86,7 @@ function Capability({ id, name, status, busy, setMode }) {
       ${MODES.map(([value, text]) => html`<button type="button" role="radio" key=${value}
         aria-checked=${mode === value} disabled=${!ready || busy} onClick=${() => pick(value)}>${text}</button>`)}
     </div>
+    <p class="muted assist-mode-help">${MODE_HELP[mode] || ""}</p>
     ${asking ? html`<div class="alert tone-warn" role="alertdialog" aria-label="Confirm Auto mode">
       <p>Auto applies changes without asking you first, including structural ones if that is allowed. You can still undo each change.</p>
       <div class="row">
@@ -134,7 +144,7 @@ export function AssistTab() {
           get(`api/v1/assist/decisions?status=all&limit=50`),
         ]);
         if (stopped) return;
-        setStatus(s); setPending(p.decisions); setLog(l.decisions); setDown(false);
+        setStatus(s); setPending(p.decisions); pendingCount.value = p.decisions.length; setLog(l.decisions); setDown(false);
       } catch (err) {
         if (stopped) return;
         if (err instanceof ApiError && err.status !== 502) setNote(errorText(err));
@@ -190,10 +200,10 @@ export function AssistTab() {
 
     <${Card} id="assist-waiting" title=${`Waiting for you (${pending.length})`}>
       ${pending.length ? pending.map((item) => html`<${Pending} key=${item.id} item=${item} busy=${busy} run=${run} />`)
-        : html`<p class="muted">Nothing is waiting.</p>`}
+        : html`<${Empty} title="Nothing is waiting for you">When Assist sees glare, blur or similar, its suggestion shows up here with before and after pictures.</${Empty}>`}
     </${Card}>
 
-    <${Card} id="assist-caps" title="Capabilities">
+    <${Card} id="assist-caps" title="Capabilities" actions=${html`<${Help} term="the autonomy levels" doc="assist.md">Each capability has a level. Off and Observe never change the camera. Suggest asks first. Act and Auto change it by themselves, within the hourly limits below.</${Help}>`}>
       <ul class="assist-caps">${CAPABILITIES.map(([id, name]) => html`<${Capability} key=${id} id=${id} name=${name} status=${status} busy=${busy} setMode=${setMode} />`)}</ul>
     </${Card}>
 
@@ -205,7 +215,7 @@ export function AssistTab() {
     <${Card} id="assist-log" title="Decisions"
       actions=${html`<label class="inline">Show <select value=${filter} onChange=${(e) => setFilter(e.currentTarget.value)}>
         ${FILTERS.map(([v, t]) => html`<option value=${v} key=${v}>${t}</option>`)}</select></label>`}>
-      ${shown.length ? html`<div class="table-wrap"><table>
+      ${shown.length ? html`<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>
         <thead><tr><th>Time</th><th>Preset</th><th>Problem</th><th>Source</th><th>Change</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${shown.map((d) => html`<${Row} key=${d.id} item=${d} open=${open === d.id} busy=${busy} run=${run}
           toggle=${() => setOpen(open === d.id ? null : d.id)} />`)}</tbody></table></div>`

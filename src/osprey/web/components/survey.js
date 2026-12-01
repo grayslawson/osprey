@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Badge, Card } from "./common.js";
+import { Icon } from "./icons.js";
 import { act, errorText } from "../actions.js";
 import { ApiError, get, pageUrl, post } from "../api.js";
 import { cam } from "../store.js";
@@ -214,11 +215,11 @@ export function SurveyTab() {
           <polyline points=${path.map((s) => `${s.az - map.extent[0]},${map.extent[3] - s.el}`).join(" ")} />
         </svg>` : null}
         ${view.path ? path.map((s, i) => html`<span class="survey-step" key=${s.name} style=${place(map.extent, s.az, s.el)} aria-hidden="true">${i + 1}</span>`) : null}
-        ${view.changes ? changeBlocks.map((c, i) => html`<span class="survey-change" key=${i} style=${place(map.extent, c.az, c.el)} title=${`${c.change.replace("_", " ")} (${Math.round(c.score * 100)}%)`}>!</span>`) : null}
+        ${view.changes ? changeBlocks.map((c, i) => html`<span class="survey-change" key=${i} style=${place(map.extent, c.az, c.el)} title=${`${c.change.replace("_", " ")} (${Math.round(c.score * 100)}%)`}><${Icon} name="alert" size=${14} /></span>`) : null}
         ${view.pins ? presetPins.map((p) => { const [a, e] = azel(geo, p); return html`
           <button type="button" key=${p.id} class=${`survey-pin tone-${PROP_TONE[p.status] || "muted"}${open === p.id ? " on" : ""}`}
             style=${place(map.extent, a, e)} aria-label=${`${p.name}, ${p.status}`} aria-pressed=${open === p.id}
-            onClick=${() => setOpen(open === p.id ? null : p.id)}>${p.type === "night" ? "☾" : "●"}</button>`; }) : null}
+            onClick=${() => setOpen(open === p.id ? null : p.id)}><${Icon} name=${p.type === "night" ? "moon" : "video"} size=${16} /></button>`; }) : null}
       </div>
       <p class="muted">${when(mapNow.ts)}. ${map.regions.length} regions, ${Math.round(map.coverage * 100)}% covered${map.seams && map.seams.mean !== null ? `, seams ${Math.round(map.seams.mean * 100)}% aligned` : ""}${map.used_model ? "" : ". Labelled by rules only: add a model for better labels."}</p>
       ${picked ? html`<${Detail} item=${picked} geo=${geo} map=${map} camId=${camId} busy=${busy} run=${running} onClose=${choose(picked)} />` : null}
@@ -230,7 +231,7 @@ export function SurveyTab() {
           onClick=${() => run("apply", {}, "Applied.")}>Apply all</button>` : null}
         ${status.can_revert ? html`<button type="button" disabled=${busy || running} onClick=${() => run("revert", {}, "Reverted.")}>Revert last apply</button>` : null}
       </div>`}>
-      ${proposals.length ? html`<div class="table-wrap"><table>
+      ${proposals.length ? html`<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>
         <thead><tr><th>What</th><th>Name</th><th>Why</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${proposals.map((p) => html`<tr key=${p.id}>
           <td>${p.type === "preset" ? (p.action === "reuse" ? "Existing preset" : "New preset") : p.type === "night" ? "Night view" : p.type === "frigate" ? "Frigate zones" : "Patrol route"}</td>
