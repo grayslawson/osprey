@@ -356,6 +356,7 @@ Every key in `osprey-assist.json`; unknown keys are an error.
 | `enabled` | `false` | Master switch. The console and Home Assistant can also change it. |
 | `osprey.url`, `osprey.token_file`, `osprey.cameras` | `http://127.0.0.1:8000`, `/var/lib/osprey/assist-token`, `["default"]` | How Assist reaches Osprey. |
 | `listen.bind`, `listen.port` | `127.0.0.1`, `8090` | Assist's own API. |
+| `listen.link_token_file` | none | A second bearer token for a read-only peer such as Kestrel. It may call only `GET /arrival` and `GET /survey/frigate.json`; every other route and method answers 403 `forbidden_scope`. The console's `assist-token` still reaches everything. |
 | `capabilities.quality.mode` | `suggest` | The autonomy level. |
 | `capabilities.quality.problems` | all five | Which problems to look for. |
 | `capabilities.quality.levers` | see below | Which levers it may use. |

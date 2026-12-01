@@ -65,6 +65,8 @@ class OspreyLink:
 class Listen:
     bind: str = "127.0.0.1"
     port: int = 8090
+    # A second bearer token for Kestrel: it may only read GET /arrival and GET /survey/frigate.json. Everything else is 403.
+    link_token_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -435,9 +437,9 @@ def parse(raw: Any) -> AssistConfig:
         raise ValueError('"osprey.cameras" must be a list of camera ids')
     link = OspreyLink(url.rstrip("/"), _text(o, "token_file", OspreyLink.token_file, "osprey") or OspreyLink.token_file,
                       tuple(cams))
-    ls = _only(top.get("listen"), {"bind", "port"}, "listen")
+    ls = _only(top.get("listen"), {"bind", "port", "link_token_file"}, "listen")
     port = _num(ls, "port", 8090, 1, 65535, "listen")
-    listen = Listen(_text(ls, "bind", "127.0.0.1", "listen") or "127.0.0.1", int(port))
+    listen = Listen(_text(ls, "bind", "127.0.0.1", "listen") or "127.0.0.1", int(port), _text(ls, "link_token_file", None, "listen"))
     st = _only(top.get("storage"), {"dir", "frame_store_px", "frames_days", "followup_frames_days", "samples_days",
                                     "decisions_days", "max_frames_mb", "max_exemplars"}, "storage")
     storage = Storage(
