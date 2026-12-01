@@ -2,6 +2,7 @@
 // vendored under ui/vendor). Served as static files by src/osprey/webapi.py.
 import "@preact/signals";
 import { render } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./components/html.js";
 import { Loading, Toasts } from "./components/common.js";
 import { ConfirmHost } from "./components/confirm.js";
@@ -93,6 +94,8 @@ function Header() {
 
 function Nav() {
   const active = route.value.view;
+  const row = useRef(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
   const assistOn = !!(snapshot.value && snapshot.value.assist && snapshot.value.assist.enabled);
   const shown = (key) => (key === "cameras" ? cameras.value.length > 1
     : ["assist", "insights", "survey"].includes(key) ? assistOn : true);
@@ -101,11 +104,46 @@ function Nav() {
   const problems = checks.filter((c) => c.status === "bad").length;
   const flagged = checks.filter((c) => c.status !== "ok").length;
   const counts = { health: [flagged, problems ? "problems" : "warnings", problems > 0], assist: [pending.value, "waiting for you", false] };
+  const items = VIEWS.filter(([key]) => shown(key));
+
+  // Every render: the tab set and labels can change. Sets state only when an edge flips.
+  useEffect(() => {
+    const bar = row.current;
+    const sync = () => {
+      const start = bar.scrollLeft > 1;
+      const end = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1;
+      setEdges((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+    };
+    sync();
+    bar.addEventListener("scroll", sync, { passive: true });
+    const observer = new ResizeObserver(sync);
+    observer.observe(bar);
+    return () => {
+      bar.removeEventListener("scroll", sync);
+      observer.disconnect();
+    };
+  });
+
+  // Bring the active tab into view on load and on change, clear of the edge fades (2.5rem).
+  useEffect(() => {
+    const bar = row.current;
+    const current = bar.querySelector('[aria-current="page"]');
+    if (!current) return;
+    const edge = 40;
+    const box = bar.getBoundingClientRect();
+    const tab = current.getBoundingClientRect();
+    if (tab.left < box.left + edge) bar.scrollLeft -= box.left + edge - tab.left;
+    else if (tab.right > box.right - edge) bar.scrollLeft += tab.right - (box.right - edge);
+  }, [active, items.length]);
+
+  const fades = `${edges.start ? " fade-start" : ""}${edges.end ? " fade-end" : ""}`;
   return html`
-    <nav class="tabs" aria-label="Sections">
-      ${VIEWS.filter(([key]) => shown(key)).map(([key, label]) => html`
-        <a href=${`#/${key}${suffix}`} key=${key} aria-current=${active === key ? "page" : null} class=${counts[key] && counts[key][2] ? "has-bad" : ""}>${label}${counts[key] && counts[key][0] > 0
-          ? html`<span class="count" aria-label=${`, ${counts[key][0]} ${counts[key][1]}`}>${counts[key][0]}</span>` : null}</a>`)}
+    <nav class=${`tabs${fades}`} aria-label="Sections">
+      <div class="tabs-row" ref=${row}>
+        ${items.map(([key, label]) => html`
+          <a href=${`#/${key}${suffix}`} key=${key} aria-current=${active === key ? "page" : null} class=${counts[key] && counts[key][2] ? "has-bad" : ""}>${label}${counts[key] && counts[key][0] > 0
+            ? html`<span class="count" aria-label=${`, ${counts[key][0]} ${counts[key][1]}`}>${counts[key][0]}</span>` : null}</a>`)}
+      </div>
     </nav>`;
 }
 
