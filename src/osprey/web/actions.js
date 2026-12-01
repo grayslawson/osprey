@@ -3,7 +3,7 @@
 // REST mutations that report their outcome as toasts.
 import { ApiError, cameraPath, del, get, pageUrl, post, setCsrf } from "./api.js";
 import {
-  bootError, cam, cameras, connection, logEntries, patchSnapshot, pushLogs, route,
+  bootError, cam, cameras, connection, logEntries, patchSnapshot, pending, pushLogs, route,
   session, snapshot, toast,
 } from "./store.js";
 
@@ -58,6 +58,18 @@ export async function refreshState() {
   if (cam.value === id) snapshot.value = state;
   return state;
 }
+
+// How many Assist suggestions wait for the operator, for the tab badge and the Overview. Quiet on failure.
+export async function refreshPending() {
+  if (!snapshot.value || !snapshot.value.assist || !snapshot.value.assist.enabled) return;
+  try {
+    const data = await get("api/v1/assist/decisions?status=pending&limit=50");
+    pending.value = data.decisions.length;
+  } catch (error) {
+    // Assist may be down; the Assist tab says so.
+  }
+}
+setInterval(() => { if (document.visibilityState !== "hidden") refreshPending(); }, 30000);
 
 export async function loadLogs() {
   try {
@@ -182,6 +194,7 @@ export async function enter() {
     cam.value = id;
     selectCamera(id);
     loadLogs();
+    setTimeout(refreshPending, 1500);
   } catch (error) {
     bootError.value = errorText(error);
   }
@@ -208,7 +221,7 @@ function parseHash() {
 export function routeFromHash(hash) {
   const [path, query = ""] = hash.replace(/^#/, "").split("?", 2);
   const name = path.replace(/^\//, "");
-  const view = ["live", "cameras", "health", "logs", "patrol", "assist", "insights", "survey", "settings"].includes(name) ? name : "live";
+  const view = ["overview", "live", "cameras", "health", "logs", "patrol", "assist", "insights", "survey", "settings"].includes(name) ? name : "overview";
   return { view, cam: new URLSearchParams(query).get("cam") || "" };
 }
 

@@ -11,7 +11,8 @@ export const connection = signal("connecting"); // connecting | live | polling |
 export const bootError = signal("");
 export const logEntries = signal([]); // newest first, capped
 export const toasts = signal([]);
-export const route = signal({ view: "live", cam: "" });
+export const pending = signal(0); // Assist suggestions waiting for the operator
+export const route = signal({ view: "overview", cam: "" });
 
 const LOG_CAP = 500;
 let toastSeq = 0;

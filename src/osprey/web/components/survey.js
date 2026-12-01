@@ -230,7 +230,7 @@ export function SurveyTab() {
           onClick=${() => run("apply", {}, "Applied.")}>Apply all</button>` : null}
         ${status.can_revert ? html`<button type="button" disabled=${busy || running} onClick=${() => run("revert", {}, "Reverted.")}>Revert last apply</button>` : null}
       </div>`}>
-      ${proposals.length ? html`<div class="table-wrap"><table>
+      ${proposals.length ? html`<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>
         <thead><tr><th>What</th><th>Name</th><th>Why</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${proposals.map((p) => html`<tr key=${p.id}>
           <td>${p.type === "preset" ? (p.action === "reuse" ? "Existing preset" : "New preset") : p.type === "night" ? "Night view" : p.type === "frigate" ? "Frigate zones" : "Patrol route"}</td>

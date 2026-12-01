@@ -205,7 +205,7 @@ export function AssistTab() {
     <${Card} id="assist-log" title="Decisions"
       actions=${html`<label class="inline">Show <select value=${filter} onChange=${(e) => setFilter(e.currentTarget.value)}>
         ${FILTERS.map(([v, t]) => html`<option value=${v} key=${v}>${t}</option>`)}</select></label>`}>
-      ${shown.length ? html`<div class="table-wrap"><table>
+      ${shown.length ? html`<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table>
         <thead><tr><th>Time</th><th>Preset</th><th>Problem</th><th>Source</th><th>Change</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${shown.map((d) => html`<${Row} key=${d.id} item=${d} open=${open === d.id} busy=${busy} run=${run}
           toggle=${() => setOpen(open === d.id ? null : d.id)} />`)}</tbody></table></div>`

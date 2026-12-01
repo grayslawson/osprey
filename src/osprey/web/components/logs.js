@@ -64,7 +64,7 @@ export function LogsPage() {
         <button type="button" onClick=${() => download(lines)}>Download</button>
       </div>
       <p class="muted" role="status">${visible.length} record(s) shown. ${status}</p>
-      <ol class="log-list" aria-label="Log records, newest first">
+      <ol class="log-list" tabindex="0" aria-label="Log records, newest first">
         ${visible.map((entry) => html`<li class="tone-${toneOf(entry.level)}" key=${entry.seq}>
           <span class="muted">${entry.timestamp}</span> <strong>${entry.level}</strong>
           <span class="muted">${entry.logger}</span> ${entry.message}</li>`)}
