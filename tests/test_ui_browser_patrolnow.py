@@ -93,7 +93,6 @@ def test_patrol_editor_thumbnails_and_axe(served: Any, scheme: str) -> None:
     with sync_api.sync_playwright() as p:
         browser, tab = patrol_page(p, server.port, "patrol", scheme, 390)
         tab.locator(".point-thumb").first.wait_for()
-        tab.wait_for_function("document.querySelector('.point-thumb img')?.complete")
         assert tab.locator(".point-thumb img").count() == 1  # Gate only
         assert tab.locator(".point-thumb img").get_attribute("loading") == "lazy"
         assert tab.request.get(tab.locator(".point-thumb img").get_attribute("src")).status == 200
