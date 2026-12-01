@@ -124,7 +124,7 @@ and the 0.9.0b4 to 0.9.0b8 sections were rewritten by hand from the git-cliff ou
   instead of skipping quietly.
 - A `wheel-suite` job builds the wheel, installs it into a clean venv and runs the whole test suite against it.
 
-## [0.9.0b8] - 2026-11-24
+## [0.9.0b7] - 2026-11-24
 
 ### Controller
 - ONVIF authentication accepts the WS-Security `Created` time with a UTC
