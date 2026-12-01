@@ -1,3 +1,4 @@
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { html } from "./html.js";
@@ -326,8 +327,11 @@ function Stage({ name, ptz, onHelp, announce }) {
         <span>${position ? `zoom ${Math.round(position.zoom * 100)}%` : "zoom —"}</span>
         <span>${ptz && ptz.supported ? PTZ_LABEL[ptz.status] || ptz.status : "no PTZ"}</span>
       </div>
-    </div>
-    <p id="stage-help" class="muted">
+    </div>`;
+}
+
+function StageHelp() {
+  return html`<p id="stage-help" class="muted">
       Drag or click the view, or use the arrow keys (W A S D also work). Plus and minus zoom,
       H goes Home, Space stops, 1 to 9 go to presets, and question mark lists all keys.
     </p>`;
@@ -379,25 +383,40 @@ function ZoomControl() {
     </div>`;
 }
 
-function Controls({ onHelp }) {
-  return html`
-    <div class="stack controls">
-      <label>Step size <span class="mono">${step.value}%</span>
+// The DOM order is the visual order, so Tab follows it. On a phone the pad and zoom come first.
+function Controls({ onHelp, phone }) {
+  const pad = html`<${Pad} key="pad" label="Pan and tilt" />`;
+  const zoom = html`<${ZoomControl} key="zoom" />`;
+  const stepLabel = html`<label key="step">Step size <span class="mono">${step.value}%</span>
         <input type="range" min="1" max="20" step="1" value=${step.value} aria-valuetext=${`${step.value} percent`}
           onInput=${(event) => { step.value = Number(event.currentTarget.value); }} />
-      </label>
-      <${Pad} label="Pan and tilt" />
-      <div class="row">
+      </label>`;
+  const joystickLabel = html`<div key="joystick-label" class="row">
         <span class="muted">Joystick</span>
-      </div>
-      <${Joystick} label="Joystick: press and drag, release to stop" />
-      <${ZoomControl} />
-      <div class="row">
+      </div>`;
+  const joystick = html`<${Joystick} key="joystick" label="Joystick: press and drag, release to stop" />`;
+  const home = html`<div key="home" class="row">
         <button type="button" onClick=${() => act(camPost("/ptz/home"), "Moving to Home.")}>Go to Home</button>
         <button type="button" onClick=${() => act(camPost("/ptz/home/save"), "Home saved to the current view.")}>Save current view as Home</button>
         <button type="button" onClick=${onHelp}>Keyboard help</button>
-      </div>
+      </div>`;
+  return html`
+    <div class="stack controls">
+      ${phone ? [pad, zoom, stepLabel, joystickLabel, joystick, home] : [stepLabel, pad, joystickLabel, joystick, zoom, home]}
     </div>`;
+}
+
+// Matches the phone breakpoint in app.css.
+const PHONE = "(max-width: 600px)";
+function usePhone() {
+  const [phone, setPhone] = useState(() => matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = matchMedia(PHONE);
+    const update = () => setPhone(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return phone;
 }
 
 function PtzHealth({ ptz }) {
@@ -533,6 +552,7 @@ export function LivePage() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [note, setNote] = useState("");
   const dialog = useRef(null);
+  const phone = usePhone();
   const current = cameras.value.find((c) => c.id === cam.value);
   const name = state && state.camera ? state.camera.name || cam.value : current ? current.name : cam.value;
 
@@ -550,21 +570,29 @@ export function LivePage() {
   const ptz = state.ptz;
   const camera = state.camera;
   const waiting = !camera || !camera.adopted;
+  const supported = !!(ptz && ptz.supported);
+  const openHelp = () => setHelpOpen(true);
+  // The phone and wide layouts put these in different DOM orders, so Tab follows what is on screen in each.
+  const waitNote = waiting ? html`<div class="alert tone-warn" role="status">
+          Waiting for the camera to connect and be adopted. Live video starts after that.</div>` : null;
+  const stage = html`<${Stage} name=${name} ptz=${ptz} onHelp=${openHelp} announce=${setNote} />`;
+  const help = html`<${StageHelp} />`;
+  const srNote = html`<p class="sr-only" aria-live="polite">${note}</p>`;
+  const presets = html`<${PresetsPanel} presets=${state.presets} ptz=${ptz} />`;
+  const streams = html`<${Streams} streams=${state.streams} />`;
+  const health = html`<${PtzHealth} ptz=${ptz} />`;
+  const privacy = supported ? html`<${PrivacyCard} />` : null;
+  const controls = supported ? html`<${Card} id="controls-title" class="live-controls" title="Controls"><${Controls} onHelp=${openHelp} phone=${phone} /></${Card}>` : null;
   return html`
-    <div class="live">
-      <div class="stack">
-        ${waiting ? html`<div class="alert tone-warn" role="status">
-          Waiting for the camera to connect and be adopted. Live video starts after that.</div>` : null}
-        <${Stage} name=${name} ptz=${ptz} onHelp=${() => setHelpOpen(true)} announce=${setNote} />
-        <p class="sr-only" aria-live="polite">${note}</p>
-        <${PresetsPanel} presets=${state.presets} ptz=${ptz} />
-        <${Streams} streams=${state.streams} />
+    <${Fragment}>
+      <div class="live">
+        ${phone
+          ? html`<${Fragment}>${waitNote}${stage}${controls}${presets}${help}${srNote}${streams}${health}${privacy}</${Fragment}>`
+          : html`<${Fragment}>
+            <div class="stack">${waitNote}${stage}${help}${srNote}${presets}${streams}</div>
+            <aside class="stack" aria-label="Controls">${health}${privacy}${controls}</aside>
+          </${Fragment}>`}
       </div>
-      <aside class="stack" aria-label="Controls">
-        <${PtzHealth} ptz=${ptz} />
-        ${ptz && ptz.supported ? html`<${PrivacyCard} />` : null}
-        ${ptz && ptz.supported ? html`<${Card} id="controls-title" class="live-controls" title="Controls"><${Controls} onHelp=${() => setHelpOpen(true)} /></${Card}>` : null}
-      </aside>
       <dialog ref=${dialog} aria-labelledby="help-title" onClose=${() => setHelpOpen(false)}>
         <h2 id="help-title">Keyboard shortcuts</h2>
         <dl class="help-list">
@@ -579,5 +607,5 @@ export function LivePage() {
         </dl>
         <form method="dialog"><button type="submit" class="primary">Close</button></form>
       </dialog>
-    </div>`;
+    </${Fragment}>`;
 }

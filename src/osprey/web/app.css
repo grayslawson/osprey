@@ -93,9 +93,19 @@ input[type="range"] { min-height: 32px; padding: 0; accent-color: var(--accent);
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
   display: flex; background: var(--panel); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
-  overflow-x: auto; scrollbar-width: none;
 }
-.tabs::-webkit-scrollbar { display: none; }
+.tabs-row { flex: 1 1 0; min-width: 0; display: flex; overflow-x: auto; scrollbar-width: none; }
+.tabs-row::-webkit-scrollbar { display: none; }
+/* Below 900px the bar scrolls sideways: a fade marks each end that still has tabs past it. */
+@media (max-width: 899px) {
+  .tabs::before, .tabs::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 2.5rem; pointer-events: none;
+    opacity: 0; transition: opacity var(--dur) var(--ease);
+  }
+  .tabs::before { left: 0; background: linear-gradient(to right, var(--panel), transparent); }
+  .tabs::after { right: 0; background: linear-gradient(to left, var(--panel), transparent); }
+  .tabs.fade-start::before, .tabs.fade-end::after { opacity: 1; }
+}
 .tabs a {
   flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; white-space: nowrap;
   min-height: var(--touch); padding: 0.35rem 0.2rem; color: var(--muted); text-decoration: none; font-size: 0.8rem;
@@ -130,19 +140,6 @@ h2 { font-weight: 650; }
 
 /* ---- live view ---- */
 .live { display: grid; gap: 1rem; }
-/* Phone: steer without scrolling. The two columns flatten so the pad and zoom sit right under the picture, presets next. */
-@media (max-width: 600px) {
-  .live > .stack, .live > aside { display: contents; }
-  .live > .stack > *, .live > aside > * { order: 3; }
-  .live .alert, .live .stage { order: 0; }
-  .live .live-controls { order: 1; }
-  .live .live-presets { order: 2; }
-  /* inside Controls: arrow pad, zoom, then step size, joystick and the rest */
-  .controls > * { order: 3; }
-  .controls > .pad { order: 0; }
-  .controls > .zoom { order: 1; }
-  .controls > label { order: 2; }
-}
 @media (min-width: 900px) { .live { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; } }
 .stage {
   position: relative; background: var(--stage); border-radius: var(--r); overflow: hidden;

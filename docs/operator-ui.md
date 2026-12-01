@@ -18,7 +18,7 @@ loads from a CDN.
 
 The app opens on **Overview**, then has **Live**, **Health**, **Logs**, **Settings** and
 **Patrol**, plus **Assist**, **Insights** and **Survey** when Assist is enabled (and **Cameras** with two or more cameras).
-The Health and Assist tabs show a count of what needs you. It works at phone width, follows the system light or dark theme
+The Health and Assist tabs show a count of what needs you. At phone width the tab bar scrolls sideways when the tabs do not all fit: a fade at an edge shows there are more tabs that way, and the current tab is brought into view. It works at phone width, follows the system light or dark theme
 (the header button overrides it), and does not rely on colour alone to show
 status.
 

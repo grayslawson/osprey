@@ -3,14 +3,16 @@ browser checks; the axe check also needs ``axe-playwright-python``."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
 import browsers
-from osprey import onvif
+from osprey import assist_scope, onvif
 from osprey.model import Position, Preset
+from tests_support import a_camera
 from test_webapi import make
 
 sync_api = browsers.sync_api
@@ -123,3 +125,109 @@ def test_phone_tab_bar_shows_every_tab_inside_the_screen(served: Any) -> None:
         assert len(boxes) == 6  # Overview, Live, Health, Logs, Settings, Patrol
         assert all(box and box["x"] >= 0 and box["x"] + box["width"] <= 390 for box in boxes), boxes
         browser.close()
+
+
+@pytest.fixture
+def optional_tabs() -> Iterator[Any]:
+    """Two cameras and Assist switched on, so the bar has all ten tabs (Cameras, Assist, Insights, Survey too)."""
+    first, _ = make()
+    second_camera = a_camera()
+    second_camera.mac = "02:00:00:00:00:02"
+    second, _ = make(second_camera)
+    second.auth = first.auth
+    registry = onvif.CameraRegistry(first)
+    registry.register(second)
+    server = onvif.OnvifServer(first, port=0, registry=registry)
+    server.web.assist = assist_scope.AssistLink("t" * 20, frozenset(assist_scope.SCOPES), "http://127.0.0.1:9")
+    server.start()
+    try:
+        yield server
+    finally:
+        server.stop()
+
+
+def test_phone_tab_bar_scrolls_with_an_end_fade_and_keeps_the_active_tab_in_view(optional_tabs: Any) -> None:
+    with sync_api.sync_playwright() as p:
+        browser = browsers.launch(p)
+        tab = browser.new_page(viewport={"width": 390, "height": 900})
+        tab.goto(f"http://127.0.0.1:{optional_tabs.port}/#/live")
+        wait_until(tab, "() => document.querySelectorAll('.tabs a').length === 10")
+        row = tab.locator(".tabs-row")
+        assert row.evaluate("e => e.scrollWidth > e.clientWidth")  # the bar scrolls sideways
+        wait_until(tab, "() => getComputedStyle(document.querySelector('.tabs'), '::after').opacity === '1'")
+        assert "fade-end" in tab.get_by_label("Sections").get_attribute("class")
+        assert "fade-start" not in tab.get_by_label("Sections").get_attribute("class")  # nothing scrolled past the start
+        tab.close()
+
+        tab = browser.new_page(viewport={"width": 390, "height": 900})
+        tab.goto(f"http://127.0.0.1:{optional_tabs.port}/#/survey")  # the last tab starts out of view
+        tab.locator('.tabs a[aria-current="page"]').wait_for()
+        assert_in_bar(tab)
+        wait_until(tab, "() => getComputedStyle(document.querySelector('.tabs'), '::before').opacity === '1'")
+        # A route change (not a click) brings the new active tab into view too.
+        tab.evaluate("document.querySelector('.tabs-row').scrollLeft = 0")
+        tab.evaluate("location.hash = '#/insights'")
+        tab.locator('.tabs a[aria-current="page"]', has_text="Insights").wait_for()
+        assert_in_bar(tab)
+        browser.close()
+
+
+def wait_until(tab: Any, predicate: str, timeout: float = 5.0) -> None:
+    """Poll a page predicate. ``wait_for_function`` would eval a string, which the console's CSP refuses."""
+    deadline = time.monotonic() + timeout
+    while not tab.evaluate(predicate):
+        assert time.monotonic() < deadline, predicate
+        time.sleep(0.05)
+
+
+def assert_in_bar(tab: Any) -> None:
+    bar = tab.locator(".tabs-row").bounding_box()
+    link = tab.locator('.tabs a[aria-current="page"]').bounding_box()
+    assert bar["x"] <= link["x"] and link["x"] + link["width"] <= bar["x"] + bar["width"], (bar, link)
+
+
+def test_no_fade_when_every_tab_fits(served: Any) -> None:
+    server, _ = served
+    with sync_api.sync_playwright() as p:
+        browser = browsers.launch(p)
+        tab = browser.new_page(viewport={"width": 390, "height": 900})
+        tab.goto(f"http://127.0.0.1:{server.port}/#/live")
+        tab.locator(".tabs a").first.wait_for()
+        assert tab.locator(".tabs a").count() == 6
+        assert tab.get_by_label("Sections").get_attribute("class") == "tabs"
+        tab.close()
+        wide = browser.new_page(viewport={"width": 1280, "height": 900})
+        wide.goto(f"http://127.0.0.1:{server.port}/#/live")
+        wide.locator(".tabs a").first.wait_for()
+        assert wide.get_by_label("Sections").get_attribute("class") == "tabs"
+        browser.close()
+
+
+# The zone of the focused element, in the order Tab should visit them on a phone.
+FOCUS_ZONE = """() => {
+  const focused = document.activeElement;
+  for (const [selector, zone] of [[".stage", "picture"], [".pad", "pad"], [".zoom", "zoom"],
+                                   [".live-presets", "presets"], [".live-controls", "controls"]]) {
+    if (focused.closest(selector)) return zone;
+  }
+  return focused.tagName.toLowerCase();
+}"""
+
+
+def test_phone_live_tab_order_follows_the_screen(optional_tabs: Any) -> None:
+    with sync_api.sync_playwright() as p:
+        browser = browsers.launch(p)
+        tab = browser.new_page(viewport={"width": 390, "height": 900})
+        tab.goto(f"http://127.0.0.1:{optional_tabs.port}/#/live")
+        tab.locator(".stage").focus()
+        zones = ["picture"]  # the stage has the focus to begin with
+        for _ in range(40):
+            tab.keyboard.press("Tab")
+            zone = tab.evaluate(FOCUS_ZONE)
+            if not zones or zones[-1] != zone:
+                zones.append(zone)
+            if zone == "presets":
+                break
+        browser.close()
+    assert zones == ["picture", "pad", "zoom", "controls", "presets"], zones
+
