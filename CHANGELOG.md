@@ -9,9 +9,12 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 ## [Unreleased]
 
 ### Fixed
+- Assist `/status` showed `version: "unknown"` on a deployed host. The engine now reads the version itself (it looks beside the source tree, then at the package metadata, then at `OSPREY_VERSION`), and a test pins `/status` to the release version.
+- Osprey's own Frigate writes (zones, masks) are now checked against Frigate's config schema when `jsonschema` is installed (`pip install "osprey-ptz[validate]"`) and Frigate serves one; without either, the write goes ahead on the writer's other checks.
 - `GET /survey/frigate.json` answered 500 (KeyError `suggestion`) on a map whose Frigate row came from before 0.9.0b6; legacy rows are skipped, and without `?kind=` it now answers with the newest zone sets of either the day or the night map (it used to look at the day map only). Found live when Kestrel read the zone sets.
 
 ### Added
+- Self-tuning presets, the missing pieces (approval only, defaults unchanged): the `presets.compose` task asks a model once a week per preset how the view is framed and files a capped re-aim card; a weekly "Busy spot N" Survey proposal where Frigate keeps seeing events and no preset looks; and a re-aim card now names the Frigate zones that will sit off. See `docs/assist.md#self-tuning-presets`.
 - Assist `listen.link_token_file`: a second, read-only bearer token for Kestrel. It can read `GET /arrival` and `GET /survey/frigate.json` and gets 403 on everything else, so a peer that needs the zone sets never holds the token that steers the camera.
 
 ### Privacy, focus and patrol

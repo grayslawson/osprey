@@ -351,3 +351,26 @@ def _dir(base: Path, name: str) -> Path:
     path = base / name
     path.mkdir()
     return path
+
+
+def test_status_reports_the_release_version(stack: Stack) -> None:
+    from osprey.version import get_version
+
+    version = get_version()
+    assert version != "unknown" and stack.call("GET", "/status")[1]["version"] == version
+
+
+def test_the_version_is_found_beside_the_source_tree_or_in_the_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.metadata as md
+
+    import osprey.version as v
+
+    root = tmp_path / "opt"
+    (root / "src" / "osprey").mkdir(parents=True)
+    (root / "VERSION").write_text("1.2.3\n")
+    monkeypatch.setattr(v, "__file__", str(root / "src" / "osprey" / "version.py"))
+    assert v.get_version() == "1.2.3"
+    (root / "VERSION").unlink()
+    monkeypatch.setattr(md, "version", lambda _n: (_ for _ in ()).throw(md.PackageNotFoundError()))
+    monkeypatch.setenv("OSPREY_VERSION", "9.9.9")
+    assert v.get_version() == "9.9.9"

@@ -15,7 +15,7 @@ from .providers import ProviderConfig, parse_provider
 from .types import MODES, PROBLEMS
 
 DEFAULT_PATH: Final = "/var/lib/osprey-assist/osprey-assist.json"
-TASKS: Final = ("followup.grade", "quality.diagnose", "quality.judge", "quality.glare", "quality.blur", "quality.action", "survey.label", "survey.change")
+TASKS: Final = ("followup.grade", "quality.diagnose", "quality.judge", "quality.glare", "quality.blur", "quality.action", "survey.label", "survey.change", "presets.compose")
 SURVEY_TASKS: Final = ("survey.label", "survey.change")
 RETIRED_TASKS: Final = ("survey.interest",)  # accepted and ignored, so an old config still starts
 CAPABILITIES: Final = ("quality", "patrol", "followup", "presets", "survey")
@@ -533,7 +533,7 @@ def parse(raw: Any) -> AssistConfig:
     )
     pv = _only(top.get("privacy"), {"redact_names", "debug_prompts"}, "privacy")
     privacy = Privacy(_flag(pv, "redact_names", False, "privacy"), _flag(pv, "debug_prompts", False, "privacy"))
-    for name in (*SURVEY_TASKS, "followup.grade"):
+    for name in (*SURVEY_TASKS, "followup.grade", "presets.compose"):
         task = tasks[name]
         if task.mode != "rules" and not task.send_frames:
             raise ValueError(f'task "{name}" needs "send_frames": true: a model cannot judge a picture it is not sent')
