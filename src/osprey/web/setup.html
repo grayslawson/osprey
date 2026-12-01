@@ -11,12 +11,25 @@
 </head>
 <body>
 <main id="main">
-<h1>Set up Osprey</h1>
+<header class="wiz-head">
+  <svg class="mark" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><circle cx="12" cy="12" r="3"/></svg>
+  <div><h1>Set up Osprey</h1><p class="muted" id="step-text">Connect your camera in about five minutes.</p></div>
+  <button type="button" id="theme" class="secondary quiet" aria-label="Colour theme: Auto. Press to change.">Theme: Auto</button>
+</header>
+<div class="meter" aria-hidden="true"><span id="meter-fill"></span></div>
 <ol id="progress" class="progress" aria-label="Setup steps"></ol>
 <p id="error" class="note bad" role="alert" hidden></p>
 
 <section data-step="welcome" data-title="Start" hidden>
-  <p>This wizard connects one UniFi PTZ camera to Osprey and gets it ready for Frigate.</p>
+  <h2>Welcome</h2>
+  <p>This wizard connects one UniFi PTZ camera to Osprey and gets it ready for Frigate. You will:</p>
+  <ol class="plan">
+    <li>Pick an address and an admin password for Osprey.</li>
+    <li>Choose your camera from the ones Osprey finds on the network.</li>
+    <li>Let Osprey take over the camera (it leaves UniFi Protect).</li>
+    <li>Add the camera to Frigate and check that everything works.</li>
+  </ol>
+  <p class="hint">You need: the camera powered on and on the same network, and, if you want Frigate set up too, its web address.</p>
   <p class="note warn"><strong>Adopting a camera takes it away from UniFi Protect.</strong>
     Protect stops managing it until you <a href="https://github.com/grayslawson/osprey/blob/main/docs/uninstall.md" target="_blank" rel="noopener">give it back</a>.</p>
   <p id="welcome-status" class="muted" role="status">Checking the setup link&hellip;</p>
@@ -24,6 +37,7 @@
 </section>
 
 <section data-step="network" data-title="Osprey" hidden>
+  <h2>Where Osprey lives</h2>
   <form id="network-form">
     <label>Address the camera and Frigate use to reach Osprey
       <input name="host" required autocomplete="off" spellcheck="false"></label>
@@ -33,12 +47,14 @@
       the camera cannot reach it: enter the host's LAN address instead.</p>
     <label>Admin password for the Osprey console
       <input name="admin_password" type="password" minlength="8" required autocomplete="new-password"></label>
-    <p class="hint">At least 8 characters. You sign in to the console with it.</p>
+    <label class="check-inline"><input type="checkbox" id="show-password"> Show the password</label>
+    <p class="hint">At least 8 characters. You sign in to the console with it. Osprey stores only a hash.</p>
     <div class="actions"><button type="submit">Next</button></div>
   </form>
 </section>
 
 <section data-step="camera" data-title="Camera" hidden>
+  <h2>Choose your camera</h2>
   <p>Osprey looks for UniFi cameras on this network.</p>
   <p id="scan-status" class="muted" role="status"></p>
   <ul id="cameras" class="list" aria-label="Cameras found"></ul>
@@ -54,6 +70,8 @@
   </div>
   <div class="actions"><button type="button" id="scan" class="secondary">Scan again</button></div>
   <form id="camera-form">
+    <h3>Camera details</h3>
+    <p class="hint">Filled in when you choose a camera above. You can also type them by hand.</p>
     <label>Camera IP address <input name="ip" required autocomplete="off" spellcheck="false" placeholder="192.0.2.20"></label>
     <p class="hint">Not in the list? Type its address and select <strong>Look up</strong>. Reserve the address in your
       router: Osprey accepts video only from it.</p>
@@ -65,6 +83,7 @@
 </section>
 
 <section data-step="saved" data-title="Restart" hidden>
+  <h2>Saving and restarting</h2>
   <p id="saved-status" role="status">Saving&hellip;</p>
   <div id="credentials" hidden>
     <p>Osprey made these passwords for Frigate. They are shown once, so save them now.</p>
@@ -82,6 +101,8 @@
 </section>
 
 <section data-step="adopt" data-title="Adopt" hidden>
+  <h2>Adopt the camera</h2>
+  <p class="note warn">This is the step that takes the camera away from UniFi Protect. You can give it back later.</p>
   <p>Osprey logs in to the camera at <strong id="adopt-ip"></strong> and points it at itself.</p>
   <form id="adopt-form">
     <label>Camera user <input name="username" value="ubnt" autocomplete="off"></label>
@@ -94,6 +115,7 @@
 </section>
 
 <section data-step="frigate" data-title="Frigate" hidden>
+  <h2>Add it to Frigate</h2>
   <p>Add the camera to Frigate. Copy this block into Frigate's config, or let Osprey add it for you.</p>
   <pre id="frigate-yaml" class="code"></pre>
   <div class="actions"><button type="button" id="copy-yaml" class="secondary">Copy</button></div>
@@ -120,6 +142,7 @@
 </section>
 
 <section data-step="check" data-title="Check" hidden>
+  <h2>Final checks</h2>
   <p>Osprey checks the things Frigate needs.</p>
   <ul id="checks" class="list" aria-live="polite"></ul>
   <div class="actions"><button type="button" id="checks-run" class="secondary">Check again</button>
@@ -127,7 +150,13 @@
 </section>
 
 <section data-step="done" data-title="Done" hidden>
-  <p>Osprey is set up.</p>
+  <h2>Osprey is set up</h2>
+  <p>The camera is connected. Good next steps, in the console:</p>
+  <ol class="plan">
+    <li>Go to a view you care about and <strong>save it as a preset</strong>.</li>
+    <li>Set up a <strong>patrol</strong> so the camera visits your presets by itself.</li>
+    <li>Optional: turn on <strong>Assist</strong> to watch for glare and blur.</li>
+  </ol>
   <p class="hint">Keep Protect from adopting the camera again with
     <a href="https://github.com/grayslawson/osprey/blob/main/docs/protect-guard.md" target="_blank" rel="noopener">Protect guard</a>.</p>
   <div class="actions"><a class="button" href="./">Open the console</a></div>

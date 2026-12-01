@@ -9,6 +9,7 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 ## [Unreleased]
 
 ### Added
+- First-run setup wizard: numbered progress with a step counter, a welcome page that lists what will happen, camera cards with address and MAC, a show-password box, a clearer adopt warning, next steps on the last page, and the same light, dark and auto theme as the console (shared stored choice). Axe and browser tests cover it.
 - Operator console: an Overview home page (status banner, what needs you, get-started steps), a new design-token set, a count badge
   on the Health and Assist tabs, inline help for jargon, empty and error states, and an axe-core accessibility test of every tab.
   `harness/ui_demo.py` runs the console on realistic fake data.

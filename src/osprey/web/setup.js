@@ -26,6 +26,26 @@
     progress.append(item);
   }
 
+  // Same stored choice as the console, so the wizard and the console agree.
+  const THEMES = ["auto", "light", "dark"];
+  let themeNow = "auto";
+  try { themeNow = THEMES.includes(localStorage.getItem("osprey.theme")) ? localStorage.getItem("osprey.theme") : "auto"; } catch { /* blocked storage: stay on auto */ }
+  function paintTheme() {
+    if (themeNow === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", themeNow);
+    const name = themeNow[0].toUpperCase() + themeNow.slice(1);
+    $("#theme").textContent = `Theme: ${name}`;
+    $("#theme").setAttribute("aria-label", `Colour theme: ${name}. Press to change.`);
+  }
+  paintTheme();
+  $("#theme").addEventListener("click", () => {
+    themeNow = THEMES[(THEMES.indexOf(themeNow) + 1) % THEMES.length];
+    try { localStorage.setItem("osprey.theme", themeNow); } catch { /* not persisted */ }
+    paintTheme();
+  });
+  $("#show-password").addEventListener("change", (event) => {
+    $("#network-form [name=admin_password]").type = event.target.checked ? "text" : "password";
+  });
+
   function show(step) {
     error("");
     for (const section of sections) section.hidden = section.dataset.step !== step;
@@ -35,6 +55,10 @@
       item.classList.toggle("done", order.indexOf(item.dataset.for) < order.indexOf(step));
       if (current) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
     }
+    const titled = sections.filter((x) => x.dataset.title);
+    const at = Math.max(0, titled.findIndex((x) => x.dataset.step === step));
+    $("#step-text").textContent = `Step ${at + 1} of ${titled.length}: ${titled[at].dataset.title}`;
+    $("#meter-fill").style.width = `${Math.round(((at + 1) / titled.length) * 100)}%`;
     const focus = $(`section[data-step="${step}"] input, section[data-step="${step}"] button:not([disabled])`);
     if (focus) focus.focus();
   }
@@ -163,9 +187,9 @@
       radio.name = "pick";
       radio.value = String(index);
       radio.addEventListener("change", () => pick(camera));
-      label.append(radio, element("strong", camera.model || "UniFi camera"), ` ${camera.ip}  ${camera.mac}`);
+      label.append(radio, element("strong", camera.model || "UniFi camera"), " ", element("span", camera.hostname ? `“${camera.hostname}”` : "", "muted"));
       const details = element("div", "", "hint");
-      details.append(`Firmware ${camera.firmware || "unknown"} `);
+      details.append(element("span", `${camera.ip} \u00b7 ${String(camera.mac).replace(/(..)(?=.)/g, "$1:")}`, "mono"), ` \u00b7 Firmware ${camera.firmware || "unknown"} `);
       const fw = { tested: ["tested", "ok"], untested: ["untested", "warn"] }[camera.firmware_status] || ["unknown", "warn"];
       details.append(badge(fw[0], fw[1]), " ");
       if (camera.managed === true) details.append(badge("managed by a controller", "bad"));
