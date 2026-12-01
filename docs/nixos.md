@@ -100,7 +100,7 @@ nixos-rebuild dry-build --flake .#example
 ```
 
 The flake also has a VM test, `checks.<system>.nixos-vm` (`nix/vm-test.nix`): it boots a machine with
-`services.osprey` and Assist, waits for both units, checks `/healthz`, and checks that `LoadCredential` hands
+`services.osprey` and Assist, waits for both units, checks the controller answers (with no camera attached `/healthz` says 503), and checks that `LoadCredential` hands
 Assist the controller's token and its secret files. It needs KVM, so a plain `nix flake check` on a machine
 without it fails that one check. Run it alone with:
 

@@ -28,8 +28,8 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_open_port(${toString nodes.machine.services.osprey.ports.onvif})
     machine.wait_for_open_port(${toString nodes.machine.services.osprey.assist.port})
 
-    # The controller answers, and the secret reached it through LoadCredential, not the environment.
-    machine.succeed("curl -fsS http://192.168.1.1:${toString nodes.machine.services.osprey.ports.onvif}/healthz")
+    # The controller answers (503 on /healthz is right: no camera is attached), and the secret reached it through LoadCredential, not the environment.
+    machine.succeed("curl -sS -o /dev/null http://192.168.1.1:${toString nodes.machine.services.osprey.ports.onvif}/healthz")
     machine.succeed("ls /run/credentials/osprey.service/admin-password")
     machine.fail("systemctl show osprey.service -p Environment | grep test-admin-password")
 
