@@ -107,6 +107,21 @@ def test_a_decision_model_can_lead_the_diagnosis(tmp_path: Path) -> None:
             s.close()
 
 
+def test_model_budget_counters_come_from_one_source(tmp_path: Path) -> None:
+    with StubModels(decisions_reply=decisions_body(GLARE_ANSWER)) as stub:
+        s = Stack(tmp_path, stub)
+        try:
+            s.warm_and_detect()
+            st = s.engine.status()
+            m, b = st["models"], st["budgets"]["model_calls"]
+            used = sum(p.budget.calls_today for p in s.engine.decider.providers.values())
+            assert used >= 1 and m["calls_today"] == b["used"] == used
+            assert b["limit"] == sum(p.budget.max_per_day for p in s.engine.decider.providers.values())
+            assert m["left"] <= b["limit"] - b["used"]   # the hourly cap may lower it, never raise it
+        finally:
+            s.close()
+
+
 def test_frames_stay_home_unless_both_sides_allow_them(tmp_path: Path) -> None:
     with StubModels(decisions_reply=decisions_body(GLARE_ANSWER)) as stub:
         s = Stack(tmp_path, stub, task={"send_frames": False})

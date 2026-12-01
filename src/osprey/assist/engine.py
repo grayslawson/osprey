@@ -372,9 +372,16 @@ class Engine:
                                           ("probe", "probes", g.probe_sessions_per_night, 43200),
                                           ("preset", "preset_changes", g.preset_changes_per_day, 86400)):
             out[name] = {"used": self.store.spent(cam_id, kind, window), "limit": limit}
-        total = sum(p.budget.max_per_hour for p in self.decider.providers.values()) if self.decider.providers else 0
-        out["model_calls"] = {"used": self.store.calls_today(), "limit": total}
+        m = self.model_budget()
+        out["model_calls"] = {"used": m["used"], "limit": m["limit"]}
         return out
+
+    def model_budget(self) -> dict[str, int]:
+        """The one source of truth for model-call counts: the providers' own sliding-window ``Budget``s, which are what
+        actually refuse calls. ``used`` and ``limit`` are per day (so they compare), ``left`` also honours the hourly cap.
+        The ``model_calls`` table is an audit log (also counts survey/eval calls and survives restarts), not a budget."""
+        bs = [p.budget for p in self.decider.providers.values()]
+        return {"used": sum(b.calls_today for b in bs), "limit": sum(b.max_per_day for b in bs), "left": sum(b.left for b in bs)}
 
     # --------------------------------------------------------------- shadow
     def _shadow(self, cs: _Cam) -> dict[str, float]:
@@ -1285,7 +1292,7 @@ class Engine:
             "capabilities": {c: {"mode": self.mode(c)} for c in self.cfg.modes},
             "implemented": list(IMPLEMENTED), "survey": self.survey.status(first) if first else {}, "pending": self.store.count_decisions("pending"),
             "budgets": self.budgets(first) if first else {},
-            "models": {"calls_today": self.store.calls_today(), "left": self._model_left()},
+            "models": self._models_status(),
             "structural_in_auto": self.cfg.guardrails.structural_in_auto,
             "ha": {"mqtt": bool(self.cfg.notify.mqtt)},
             "frigate": self.frigate.status() if self.frigate else None,
@@ -1302,10 +1309,9 @@ class Engine:
             except Exception:  # noqa: BLE001 - notification is best effort
                 log.exception("assist: metric publish failed")
 
-    def _model_left(self) -> int | None:
-        if not self.decider.providers:
-            return None
-        return int(min(p.budget.left for p in self.decider.providers.values()))
+    def _models_status(self) -> dict[str, Any]:
+        m = self.model_budget()
+        return {"calls_today": m["used"], "left": m["left"] if self.decider.providers else None}
 
     def _notify(self, row: dict[str, Any] | None, event: str) -> None:
         if self.notifier is None or row is None:
