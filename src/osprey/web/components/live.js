@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import { html } from "./html.js";
+import { confirmAction } from "./confirm.js";
 import { Badge, Card, PTZ_LABEL, toneForPtz } from "./common.js";
 import { act, errorText, refreshState } from "../actions.js";
 import { ApiError, cameraPath, del, pageUrl, post, put } from "../api.js";
@@ -463,7 +464,7 @@ function PresetsPanel({ presets, ptz }) {
   }
 
   async function update(preset) {
-    if (!window.confirm(`Replace the saved view "${preset.name}" with where the camera is pointing now? Patrol and Assist use this view.`)) return;
+    if (!(await confirmAction({ title: "Replace saved view?", message: `Replace the saved view "${preset.name}" with where the camera is pointing now? Patrol and Assist use this view.`, confirmLabel: "Replace view" }))) return;
     const result = await act(
       put(cameraPath(cam.value, `/presets/${preset.token}`)),
       `Updated ${preset.name} to the current view.`,
@@ -472,7 +473,7 @@ function PresetsPanel({ presets, ptz }) {
   }
 
   async function remove(preset) {
-    if (!window.confirm(`Delete the preset "${preset.name}"? This cannot be undone.`)) return;
+    if (!(await confirmAction({ title: "Delete preset?", message: `Delete the preset "${preset.name}"? This cannot be undone.`, confirmLabel: "Delete preset", danger: true }))) return;
     const result = await act(
       del(cameraPath(cam.value, `/presets/${preset.token}`)),
       `Deleted ${preset.name}.`,
