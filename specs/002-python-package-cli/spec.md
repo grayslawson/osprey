@@ -1,8 +1,8 @@
 # Feature Specification: Installable Python Package and Single `osprey` CLI
 
-**Feature Branch**: `002-python-package-cli` (planned)
+**Feature Branch**: `002-python-package-cli`
 **Created**: 2026-10-17
-**Status**: Draft (Phase 0 of the packaging plan)
+**Status**: Implemented (tasks T001 to T016 done; T011 and T014 dropped with reasons in `tasks.md`). Publishing to PyPI and npm waits for the owner
 **Input**: Make Osprey installable as one Python distribution with one `osprey` command,
 so that every packaging path (PyPI, OCI image, NixOS, Debian/RPM, Proxmox LXC, Home Assistant)
 installs the same code and the same version.

@@ -76,10 +76,15 @@ The `ptz` block in `osprey.json`, with its defaults:
 [Frigate integration](frigate-integration.md#manual-control-and-autotracking).
 
 `isp_baseline` is a `ChangeIspSettings` payload re-sent each time a PTZ camera
-(re)connects; `{}` sends nothing. On a G5 PTZ whose `hdr` was 2 (set by Protect),
-the image stayed defocused at the preset zoom until `hdr` was set to 1; the camera
-refuses to return to 2. The camera ignores several keys (for example `irLedMode`,
-`wdr`), so check the reply of `POST /api/v1/cameras/<id>/isp` with `{}`.
+(re)connects; `{}` sends nothing. The camera ignores several keys (for example
+`irLedMode`, `wdr`), so check the reply of `POST /api/v1/cameras/<id>/isp` with `{}`.
+
+History of the `hdr` setting on a G5 PTZ, kept so nobody treats it as a focus fix:
+on 2026-11-23 `hdr` was 2 (set by Protect) and the image was soft at the preset zoom,
+so `hdr` was set to 1; the camera refuses to return to 2. That was not shown to have
+fixed anything. On 2026-11-30 the picture went soft again, and turning HDR off and on
+did not restore focus. Only a camera reboot did. The cause of the soft picture is
+unknown; see [Image soft for hours on a G5 PTZ](troubleshooting.md#image-soft-for-hours-on-a-g5-ptz).
 
 The operator console's **Recover PTZ** button sends `POST /control/ptz/recover`.
 Like the other `/control/*` routes, it requires the admin session and the CSRF

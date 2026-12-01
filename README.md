@@ -48,7 +48,7 @@ flowchart LR
   track. Osprey doesn't transcode.
 - ONVIF PTZ, presets and events, including what Frigate autotracking needs.
 - A browser console with live view, presets, patrol, settings, logs and health,
-  behind a password.
+  behind a password. See [Console features](#console-features).
 - A setup wizard that finds and adopts the camera and writes the Frigate camera
   block for you.
 - [Sentry patrol](docs/sentry.md): an idle tour of presets that steps aside for
@@ -60,6 +60,53 @@ flowchart LR
 - Optional [MQTT](docs/mqtt.md) commands and state.
 - `osprey doctor` and [`osprey probe`](docs/camera-models.md) for diagnostics,
   and `/healthz` and `/metrics` for [monitoring](docs/ptz-health.md#health-endpoint).
+
+## Console features
+
+The browser console ([guide](docs/operator-ui.md)) is a single page that also runs inside Home Assistant.
+
+- **Live video.** Any number of tabs watch the camera's own H.264 stream, decoded in the browser
+  (WebCodecs), with a filtered picture preview as the fallback for H.265 tracks and older browsers.
+  Click to centre, drag to pan, scroll to zoom, or use the keyboard.
+- **Cameras grid and lease pill.** With more than one camera, a tile per camera. A header pill says who
+  has the camera: free, the patrol, Assist, a person, or Frigate tracking.
+- **Privacy zones.** Draw a rectangle at a preset and Osprey blacks it out of the console, its snapshots
+  and anything Assist reads or sends to a model. The camera, ONVIF and RTSP still carry the whole
+  picture, so this is a privacy aid and not a camera-side mask. A zone can also be offered to Frigate as a
+  mask, always after you say yes.
+- **Backup and restore.** Download each camera's presets, patrol and Assist settings as one file, and
+  restore it later. A restore keeps what it replaces and undoes itself if a step fails. The file holds no
+  passwords or tokens.
+- **Assist and Insights tabs**, shown when Assist is on (below).
+
+## Osprey Assist (optional)
+
+[Assist](docs/assist.md) is a separate, optional process in the same image and wheel. It is off until you
+turn it on, and Osprey does not depend on it. It uses only the camera's local rules unless you add an AI
+model provider, and it never sends a picture to a model unless you allow it for that task.
+
+- **Picture quality.** It learns what each view normally looks like and spots glare, blur, bad exposure
+  and noise. It proposes a fix (a camera setting, a zoom nudge, or a better night view when the infrared
+  light bounces off a nearby wall), judges the result by comparing before and after, and puts it back if it
+  did not help. You approve fixes, or let Assist apply them within limits.
+- **Smart patrol and follow-up.** Patrol dwell time shifts towards where Frigate sees people, and Assist
+  can zoom in on small, still subjects. Assist gives way to Frigate tracking and to people.
+- **Self-tuning presets.** Small re-aims of a preset for lasting glare, for where people are seen, and for
+  poor framing, always as a card you approve. See [self-tuning presets](docs/assist.md#self-tuning-presets).
+- **Insights.** A read-only tab with each preset's sharpness and glare over a day, week or month, model
+  calls and cost, and how Assist's suggestions ended.
+- **Where you approve.** The console's Assist tab, Home Assistant (entities, MQTT approvals and a
+  [blueprint](docs/assist.md)), or ntfy.
+- **Install options.** `docker compose --profile assist` with the release compose file, the Home Assistant
+  app's `assist` option, or `services.osprey.assist.enable` on NixOS.
+
+## Survey (optional, part of Assist)
+
+[Survey](docs/survey.md) sets a camera up for you. One button sweeps the camera's whole range, stitches a
+panorama (one for day, one for night) and labels what each part shows: doors, driveway, path, yard and so
+on. From the map it proposes presets, a patrol route, night views for glare, and per-preset zones and
+masks for Frigate. You review everything on the map, and every change can be undone. Start it from the
+console's Survey tab, a Home Assistant button, or `osprey assist survey`.
 
 ## Supported hardware
 
