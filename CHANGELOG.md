@@ -101,6 +101,8 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
   guards are removed, and the before/after sharpness check stays.
 
 ### Fixed
+- Assist `/status`: `budgets.model_calls` and `models.left` now come from the providers' own call budgets (per day, same
+  window), not from the audit log vs an hourly sum.
 - Assist `/status` showed `version: "unknown"` on a deployed host. The engine now reads the version itself (beside the source
   tree, then package metadata, then `OSPREY_VERSION`), and a test pins `/status` to the release version.
 - `GET /survey/frigate.json` answered 500 (KeyError `suggestion`) on a map whose Frigate row came from before 0.9.0b6; legacy

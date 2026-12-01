@@ -148,6 +148,10 @@ otherwise the preset is left alone. Changing `touchFocusX`/`touchFocusY` did not
   an hour, 2 night searches per night and 2 preset changes a day. A night search
   tries at most 8 offsets, none more than 4% of the pan or tilt range from the
   view.
+- Model calls are counted once, by each provider's own budget (`max_calls_per_hour`, `max_calls_per_day`): `/status`
+  shows `budgets.model_calls` as used and limit per day and `models.left` as what the hour and day caps still allow, summed
+  over providers. The `model_calls` table is an audit log (it also counts survey and eval calls and survives restarts), so
+  its totals can be higher.
 - It keeps at most one open suggestion or unverified change per view.
 - A lever that flips direction twice in six hours is frozen, and Assist asks you
   instead.
