@@ -170,3 +170,22 @@ def test_install_returns_a_handler_when_the_directory_is_unwritable(
 
 def test_default_log_dir_is_inside_the_state_directory(tmp_path: Path) -> None:
     assert logfile.default_log_dir(tmp_path) == tmp_path / "logs"
+
+
+def test_console_sends_info_to_stdout_and_warnings_to_stderr(capsys, monkeypatch) -> None:
+    # podman's journald driver logs stderr at priority err: routine INFO lines must not go there.
+    import logging as _logging
+
+    from osprey import logfile as _logfile
+
+    root = _logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+    _logfile.console(_logging.INFO, "%(levelname)s %(message)s")
+    log = _logging.getLogger("osprey.test.console")
+    log.debug("hidden")
+    log.info("routine")
+    log.warning("careful")
+    log.error("broken")
+    out, err = capsys.readouterr()
+    assert out.splitlines() == ["INFO routine"]
+    assert err.splitlines() == ["WARNING careful", "ERROR broken"]

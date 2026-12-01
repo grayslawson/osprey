@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import logging.handlers
 import os
+import sys
 from pathlib import Path
 from typing import Final
 
@@ -28,6 +29,21 @@ from . import logbuffer
 DEFAULT_MAX_BYTES: Final = 5 * 1024 * 1024
 DEFAULT_BACKUP_COUNT: Final = 3
 LOG_FILE_NAME: Final = "osprey.log"
+
+
+def console(level: int, fmt: str) -> None:
+    """Console logging for the services: below WARNING to stdout, WARNING and above to stderr.
+
+    Container runtimes and journald tag stderr as an error (podman's journald log driver writes it at priority 3), so
+    routing every INFO line there made routine logs count as errors. ``basicConfig`` is a no-op when handlers exist.
+    """
+    out = logging.StreamHandler(sys.stdout)
+    out.addFilter(lambda record: record.levelno < logging.WARNING)
+    err = logging.StreamHandler(sys.stderr)
+    err.setLevel(logging.WARNING)
+    for handler in (out, err):
+        handler.setFormatter(logging.Formatter(fmt))
+    logging.basicConfig(level=level, handlers=[out, err])
 
 
 def default_log_dir(state_dir: str | os.PathLike[str]) -> Path:
