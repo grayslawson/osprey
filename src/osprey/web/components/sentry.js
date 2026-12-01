@@ -3,6 +3,7 @@
 // operator build the tour the camera sweeps through while it is idle.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./html.js";
+import { confirmAction } from "./confirm.js";
 import { Badge, Card } from "./common.js";
 import { act, errorText } from "../actions.js";
 import { ApiError, cameraPath, del, get, post } from "../api.js";
@@ -225,7 +226,7 @@ export function SentryPage() {
   }
 
   async function remove() {
-    if (!window.confirm("Remove this camera's patrol? Its positions are deleted.")) return;
+    if (!(await confirmAction({ title: "Remove patrol?", message: "Remove this camera's patrol? Its positions are deleted.", confirmLabel: "Remove patrol", danger: true }))) return;
     setBusy(true);
     const response = await act(del(cameraPath(cam.value, "/sentry")), "Patrol removed.");
     setBusy(false);

@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { html } from "./html.js";
+import { confirmAction } from "./confirm.js";
 import { Card, Help } from "./common.js";
 import { BackupCard } from "./backup.js";
 import { act, refreshState } from "../actions.js";
@@ -34,17 +35,19 @@ function FrigateForm({ frigate }) {
 
 function CodecSelect({ track }) {
   async function change(event) {
-    const codec = event.currentTarget.value;
-    const confirmed = window.confirm(
-      `Change ${track.name} to ${codec}? Clients connected to this stream may reconnect.`);
+    const select = event.currentTarget; // currentTarget is cleared after the first await
+    const codec = select.value;
+    const confirmed = await confirmAction({
+      title: "Change codec?", confirmLabel: "Change codec",
+      message: `Change ${track.name} to ${codec}? Clients connected to this stream may reconnect.` });
     if (!confirmed) {
-      event.currentTarget.value = track.codec;
+      select.value = track.codec;
       return;
     }
     const result = await act(put(cameraPath(cam.value, `/tracks/${encodeURIComponent(track.name)}`), { codec }),
       `${track.name} is now ${codec}.`);
     if (result) await refreshState().catch(() => {});
-    else event.currentTarget.value = track.codec;
+    else select.value = track.codec;
   }
   return html`
     <label>${track.name} codec

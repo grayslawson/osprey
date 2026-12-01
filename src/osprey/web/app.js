@@ -4,6 +4,7 @@ import "@preact/signals";
 import { render } from "preact";
 import { html } from "./components/html.js";
 import { Loading, Toasts } from "./components/common.js";
+import { ConfirmHost } from "./components/confirm.js";
 import { Locked, Login } from "./components/session.js";
 import { Icon } from "./components/icons.js";
 import { OverviewPage } from "./components/overview.js";
@@ -142,6 +143,7 @@ function Shell() {
       ${bootError.value ? html`<p class="alert tone-bad" role="alert">${bootError.value}</p>` : null}
       <${View} />
     </main>
+    <${ConfirmHost} />
     <${Toasts} />`;
 }
 

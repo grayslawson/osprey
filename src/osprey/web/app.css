@@ -161,6 +161,10 @@ h2 { font-weight: 650; }
 .help-list dd { margin: 0 0 0.2rem 0; color: var(--muted); }
 dialog { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r); max-width: min(520px, calc(100vw - 2rem)); }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+dialog.confirm { width: 26rem; padding: 1.25rem; box-shadow: var(--shadow-2); }
+dialog.confirm h2 { margin: 0 0 0.5rem; font-size: var(--fs-lg); }
+dialog.confirm p { margin: 0 0 1rem; line-height: 1.45; }
+.confirm-actions { justify-content: flex-end; }
 
 /* ---- lists and tables ---- */
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
