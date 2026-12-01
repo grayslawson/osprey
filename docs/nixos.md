@@ -20,7 +20,7 @@ Add the flake to a NixOS host configuration:
 
 ```nix
 {
-  inputs.osprey.url = "github:grayslawson/osprey/v0.9.0b7";
+  inputs.osprey.url = "github:grayslawson/osprey/v0.9.0b8";
 
   outputs = { self, nixpkgs, osprey, ... }: {
     nixosConfigurations.example = nixpkgs.lib.nixosSystem {

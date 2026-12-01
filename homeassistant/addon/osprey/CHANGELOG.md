@@ -4,7 +4,7 @@ The changes to the Osprey Home Assistant app, newest version on top. The app
 ships the Osprey controller, so the controller's own changelog is at
 <https://github.com/grayslawson/osprey/blob/main/CHANGELOG.md>.
 
-## Unreleased
+## 0.9.0b8
 
 - New `assist` option runs Osprey Assist (and so the Assist, Insights and Survey
   console tabs) inside the app, with its Home Assistant device over the
