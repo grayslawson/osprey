@@ -368,7 +368,7 @@ function ZoomControl() {
   }
 
   return html`
-    <div class="row">
+    <div class="row zoom">
       <button type="button" aria-label="Zoom out" onClick=${() => camPost("/ptz/move", { mode: "relative", pan: 0, tilt: 0, zoom: -step.value / 100 }).catch((e) => toast(errorText(e), "bad"))}>−</button>
       <label class="stack">
         <span>Zoom <span class="mono">${value}%</span></span>
@@ -381,7 +381,7 @@ function ZoomControl() {
 
 function Controls({ onHelp }) {
   return html`
-    <div class="stack">
+    <div class="stack controls">
       <label>Step size <span class="mono">${step.value}%</span>
         <input type="range" min="1" max="20" step="1" value=${step.value} aria-valuetext=${`${step.value} percent`}
           onInput=${(event) => { step.value = Number(event.currentTarget.value); }} />
@@ -484,7 +484,7 @@ function PresetsPanel({ presets, ptz }) {
   if (!ptz || !ptz.supported) return null;
 
   return html`
-    <${Card} id="live-presets" title="Presets">
+    <${Card} id="live-presets" class="live-presets" title="Presets">
       <div class="stack">
         <form class="row" onSubmit=${save} noValidate>
           <input name="preset-name" maxLength="64" value=${name} required
@@ -563,7 +563,7 @@ export function LivePage() {
       <aside class="stack" aria-label="Controls">
         <${PtzHealth} ptz=${ptz} />
         ${ptz && ptz.supported ? html`<${PrivacyCard} />` : null}
-        ${ptz && ptz.supported ? html`<${Card} id="controls-title" title="Controls"><${Controls} onHelp=${() => setHelpOpen(true)} /></${Card}>` : null}
+        ${ptz && ptz.supported ? html`<${Card} id="controls-title" class="live-controls" title="Controls"><${Controls} onHelp=${() => setHelpOpen(true)} /></${Card}>` : null}
       </aside>
       <dialog ref=${dialog} aria-labelledby="help-title" onClose=${() => setHelpOpen(false)}>
         <h2 id="help-title">Keyboard shortcuts</h2>
