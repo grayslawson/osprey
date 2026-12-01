@@ -99,13 +99,13 @@ nix flake check               # builds the package and a NixOS configuration wit
 nixos-rebuild dry-build --flake .#example
 ```
 
-The flake also has a VM test, `checks.<system>.nixos-vm` (`nix/vm-test.nix`): it boots a machine with
+The flake also has a VM test, `packages.<system>.nixos-vm-test` (`nix/vm-test.nix`): it boots a machine with
 `services.osprey` and Assist, waits for both units, checks the controller answers (with no camera attached `/healthz` says 503), and checks that `LoadCredential` hands
-Assist the controller's token and its secret files. It needs KVM, so a plain `nix flake check` on a machine
-without it fails that one check. Run it alone with:
+Assist the controller's token and its secret files. It needs KVM, so it is a package, not a check: `nix flake check` passes
+without KVM. It also asserts Assist started once (`NRestarts=0`). Run it with:
 
 ```sh
-nix build .#checks.x86_64-linux.nixos-vm -L
+nix build .#packages.x86_64-linux.nixos-vm-test -L
 ```
 
 CI runs it in `.github/workflows/nixos-vm.yml` on GitHub-hosted runners, which offer `/dev/kvm`.

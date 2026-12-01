@@ -10,13 +10,12 @@
     in {
       packages = eachSystem (pkgs: {
         default = pkgs.callPackage ./package.nix { };
+        # Needs KVM, so it is not a flake check; nixos-vm.yml builds it (docs/nixos.md).
+        nixos-vm-test = import ./nix/vm-test.nix { inherit pkgs; module = self.nixosModules.default; };
       });
       # `nix flake check` builds the package; the module is evaluated for each system.
       checks = eachSystem (pkgs: {
         package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-
-        # Boots the module in a NixOS VM (needs KVM; see nix/vm-test.nix and docs/nixos.md).
-        nixos-vm = import ./nix/vm-test.nix { inherit pkgs; module = self.nixosModules.default; };
 
         # Evaluates the module in a real NixOS configuration, with Assist on, and checks
         # the units it renders: no VM, so it runs wherever the package builds.
@@ -52,6 +51,7 @@
             # The controller opens the token door and Assist is loaded with that token.
             grep -q 'OSPREY_ASSIST_TOKEN_FILE=/var/lib/osprey/assist-token' ${controller}
             grep -q '^Requires=osprey.service' ${assist}
+            grep -q '^ExecStartPost=.*assist-token' ${controller}
             grep -q '^LoadCredential=assist-token:/var/lib/osprey/assist-token' ${assist}
             grep -q '^LoadCredential=mqtt-password:/run/secrets/osprey-mqtt' ${assist}
             grep -q '^ExecStart=.* assist run' ${assist}
