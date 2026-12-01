@@ -8,6 +8,9 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 
 ## [Unreleased]
 
+### Added
+- Assist `listen.link_token_file`: a second, read-only bearer token for Kestrel. It can read `GET /arrival` and `GET /survey/frigate.json` and gets 403 on everything else, so a peer that needs the zone sets never holds the token that steers the camera.
+
 ### Privacy, focus and patrol
 - Console privacy zones are also offered to Frigate as privacy masks, always asking first: to Kestrel (`survey.frigate.offer_url`)
   when present, otherwise through the shared raptor-vision writer after you accept in the console. Deleted zones are offered

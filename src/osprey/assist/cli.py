@@ -78,7 +78,7 @@ def build(cfg: config_mod.AssistConfig, *, adapter: MqttAdapter | None = None) -
                             Callbacks(decide, engine.set_enabled, engine.set_mode, check_now, newest, start_survey,
                                       engine.survey.cancel, on_camera), store.frame, cameras=list(engine.cams))
         engine.notifier = notifier
-    server = AssistServer((cfg.listen.bind, cfg.listen.port), engine, cfg.osprey.token_file)
+    server = AssistServer((cfg.listen.bind, cfg.listen.port), engine, cfg.osprey.token_file, cfg.listen.link_token_file)
     return engine, server, notifier
 
 

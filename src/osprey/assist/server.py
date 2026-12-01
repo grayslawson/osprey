@@ -33,13 +33,24 @@ _REASONS: Final = ("not_a_problem", "wrong_fix", "looks_worse", "dont_touch")
 _PROPOSAL = re.compile(r"/survey/proposals/(\d{1,12})(?:/(accept|reject|goto|preview\.jpg))?")
 
 
+# What the link token (Kestrel) may call: where the camera is and the zone sets per preset. Read only.
+LINK_ROUTES = frozenset({"/arrival", "/survey/frigate.json"})
+
+
 class AssistServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], engine: Engine, token_file: str) -> None:
+    def __init__(self, address: tuple[str, int], engine: Engine, token_file: str, link_token_file: str | None = None) -> None:
         super().__init__(address, _Handler)
         self.engine = engine
         self.token_file = token_file
+        self.link_token_file = link_token_file
+
+    def link_token(self) -> str:
+        try:
+            return Path(self.link_token_file).read_text(encoding="utf-8").strip() if self.link_token_file else ""
+        except OSError:
+            return ""
 
     def token(self) -> str:
         try:
@@ -92,14 +103,19 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _route(self, method: str) -> None:
         supplied = self.headers.get("Authorization", "")
-        token = self.server.token()
-        if not token or not supplied.lower().startswith("bearer ") or not hmac.compare_digest(
-                supplied[7:].strip().encode(), token.encode()):
+        bearer = supplied[7:].strip().encode() if supplied.lower().startswith("bearer ") else None
+        token, link = self.server.token(), self.server.link_token()
+        full = bool(token) and bearer is not None and hmac.compare_digest(bearer, token.encode())
+        link_only = not full and bool(link) and bearer is not None and hmac.compare_digest(bearer, link.encode())
+        if not full and not link_only:
             self.close_connection = True
             self._error(HTTPStatus.UNAUTHORIZED, "bad_token", "a valid token is required")
             return
-        principal = self.headers.get("X-Osprey-Principal", "token")[:32] or "token"
         url = urlsplit(self.path)
+        if link_only and not (method == "GET" and url.path in LINK_ROUTES):
+            self._error(HTTPStatus.FORBIDDEN, "forbidden_scope", "this token may only read the link routes")
+            return
+        principal = "link" if link_only else self.headers.get("X-Osprey-Principal", "token")[:32] or "token"
         query = {k: v[0] for k, v in parse_qs(url.query).items()}
         engine = self.server.engine
         path = url.path

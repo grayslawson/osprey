@@ -26,6 +26,9 @@ from test_assist_notify import FakeAdapter
 from test_webapi import Client
 
 
+LINK_TOKEN = "kestrel-link-token-for-tests"
+
+
 class Stack:
     def __init__(self, tmp: Path, stub: StubModels | None = None, *, task: dict[str, Any] | None = None,
                  mode: str = "suggest", provider: dict[str, Any] | None = None) -> None:
@@ -42,7 +45,9 @@ class Stack:
         providers = {n: build_provider(n, p) for n, p in self.cfg.providers.items()}
         self.engine = Engine(self.cfg, self.store, {"default": self.world.client}, Decider(self.cfg.tasks, providers, self.store.log_call),
                              clock=self.clock, sleep=self.clock.sleep)
-        self.server = AssistServer(("127.0.0.1", 0), self.engine, str(self.world.token_file))
+        self.link_token_file = tmp / "link-token"
+        self.link_token_file.write_text(LINK_TOKEN + "\n", encoding="utf-8")
+        self.server = AssistServer(("127.0.0.1", 0), self.engine, str(self.world.token_file), str(self.link_token_file))
         self.server.start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
@@ -147,6 +152,34 @@ def test_the_http_api_needs_the_token_and_drives_the_loop(stack: Stack) -> None:
     assert stack.call("POST", f"/decisions/{decision}/approve", {})[0] == 409  # no double apply
     status, body = stack.call("POST", f"/decisions/{decision}/undo", {})
     assert status == 200 and body["status"] == "undone"
+
+
+def test_the_link_token_reads_two_routes_and_nothing_else(stack: Stack) -> None:
+    for path in ("/arrival", "/survey/frigate.json"):
+        status, _ = stack.call("GET", path, token=LINK_TOKEN)
+        assert status not in (401, 403), path
+    # Kestrel must never steer the camera or change Assist: every other route, and every other method, is refused.
+    for method, path in (("GET", "/status"), ("GET", "/settings"), ("GET", "/decisions?status=pending"), ("GET", "/insights"),
+                         ("GET", "/survey/status"), ("GET", "/survey/maps"), ("GET", "/frames/1.jpg"), ("GET", "/exemplars"),
+                         ("POST", "/survey/frigate.json"), ("POST", "/survey/start"), ("POST", "/decisions/1/approve"),
+                         ("POST", "/settings"), ("POST", "/arrival"), ("DELETE", "/arrival")):
+        status, body = stack.call(method, path, {} if method != "GET" else None, token=LINK_TOKEN)
+        assert status == 403 and body["error"]["code"] == "forbidden_scope", (method, path, status)
+    assert stack.call("GET", "/arrival", token="wrong")[0] == 401
+    assert stack.call("GET", "/arrival", token=None)[0] == 401
+    assert stack.call("GET", "/status")[0] == 200  # the console token still reaches everything
+    status, _ = stack.call("GET", "/arrival")
+    assert status == 200
+
+
+def test_without_a_link_token_file_the_link_route_stays_closed(tmp_path: Path) -> None:
+    s = Stack(tmp_path)
+    try:
+        s.server.link_token_file = None
+        assert s.call("GET", "/arrival", token=LINK_TOKEN)[0] == 401
+        assert s.call("GET", "/arrival", token="")[0] == 401  # an empty bearer never matches an empty token
+    finally:
+        s.close()
 
 
 def test_settings_change_modes_and_the_kill_switch(stack: Stack) -> None:
