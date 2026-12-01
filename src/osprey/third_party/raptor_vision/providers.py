@@ -182,7 +182,8 @@ class _Base:
         self.budget = Budget(cfg.max_calls_per_hour, cfg.max_calls_per_day, clock)
         self._clock = clock
         # Per-model cooldown, so a capped or rate-limited route is not called again on every check:
-        # a cap or budget answer waits for the next UTC day, other 429/5xx back off 60 s doubling to 1 h.
+        # a cap or budget answer waits for the next UTC day, other 429/5xx back off 60 s doubling to 1 h,
+        # and a refused key (401/403, e.g. blocked or revoked) backs off 1 h doubling to a day.
         self._cool: dict[str, tuple[float, float]] = {}  # model -> (until, last backoff seconds)
         self._cool_lock = threading.Lock()
 
@@ -200,6 +201,10 @@ class _Base:
             capped = status == 402 or any(m in text.lower() for m in _CAP_MARKERS)
             if capped and status in (400, 402, 403, 429):
                 self._cool[model] = (now - now % 86400 + 86400, 0.0)
+            elif status in (401, 403):
+                last = self._cool.get(model, (0.0, 0.0))[1]
+                wait = min(86400.0, max(3600.0, last * 2))
+                self._cool[model] = (now + wait, wait)
             elif status == 429 or status >= 500:
                 last = self._cool.get(model, (0.0, 0.0))[1]
                 wait = min(3600.0, last * 2 if last else 60.0)

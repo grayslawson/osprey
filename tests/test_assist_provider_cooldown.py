@@ -92,3 +92,20 @@ def test_rate_limit_backs_off_and_doubles_then_resets_on_success(gateway: _Gatew
     _ask(p, "m")  # success clears the cooldown
     _ask(p, "m")
     assert gateway.calls == ["m", "m", "m", "m"]
+
+
+def test_blocked_key_backs_off_an_hour_doubling_to_a_day(gateway: _Gateway) -> None:
+    # 2026-11-28: a blocked LiteLLM key made Assist ask on every patrol arrival (~1,700 401s a day).
+    now = [1_800_000_000.0]
+    p = _provider(gateway, now)
+    gateway.replies = [(401, {"error": {"message": "Authentication Error, Key is blocked."}})] * 3
+    for hours in (1, 2, 4):
+        with pytest.raises(ProviderError, match="http 401"):
+            _ask(p, "m")
+        now[0] += hours * 3600 - 1
+        with pytest.raises(ProviderError, match="cooling down"):
+            _ask(p, "m")
+        now[0] += 1
+    _ask(p, "m")  # unblocked: answered, and the cooldown clears
+    _ask(p, "m")
+    assert gateway.calls == ["m"] * 5
