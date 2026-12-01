@@ -25,6 +25,20 @@ from .types import MODES
 
 log = logging.getLogger("osprey.assist.http")
 MAX_BODY: Final = 4096
+def newest_frigate_suggestion(db: Any, camera: str) -> dict[str, Any]:
+    """The newest Frigate zone sets of either map (day or night), for a peer that does not care which survey made them.
+
+    Skips legacy rows from before 0.9.0b6 (a file note, no suggestion); {} when there is none.
+    """
+    best: dict[str, Any] | None = None
+    for kind in ("day", "night"):
+        smap = db.latest_map(camera, kind)
+        for p in (db.proposals(map_id=smap["id"]) if smap else []):
+            if p["type"] == "frigate" and "suggestion" in p and (best is None or p["ts"] >= best["ts"]):
+                best = p
+    return {**best["suggestion"], "writer": best.get("writer", "off")} if best else {}
+
+
 _EXEMPLAR = re.compile(r"/exemplars/(\d{1,12})/(pin|unpin)")
 MAX_RESTORE_BODY: Final = 8 * 1024 * 1024
 _DECISION = re.compile(r"/decisions/(\d{1,12})(?:/(approve|reject|snooze|undo))?")
@@ -226,6 +240,9 @@ class _Handler(BaseHTTPRequestHandler):
             if (m := _PROPOSAL.fullmatch(path)) and not m.group(2):
                 row = db.proposal(int(m.group(1)))
                 self._json(200, row) if row else self._error(404, "not_found", "no such proposal")
+                return
+            if path == "/survey/frigate.json" and "kind" not in query:
+                self._json(200, newest_frigate_suggestion(db, camera))
                 return
             kind = query.get("kind", "day")
             if kind not in ("day", "night"):
