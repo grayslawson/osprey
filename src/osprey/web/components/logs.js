@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
+import { Empty } from "./common.js";
 import { loadLogs } from "../actions.js";
 import { logEntries } from "../store.js";
 
@@ -64,7 +65,8 @@ export function LogsPage() {
         <button type="button" onClick=${() => download(lines)}>Download</button>
       </div>
       <p class="muted" role="status">${visible.length} record(s) shown. ${status}</p>
-      <ol class="log-list" tabindex="0" aria-label="Log records, newest first">
+      ${visible.length === 0 ? html`<${Empty} title="No log records match">${logEntries.value.length ? "Lower the minimum level or clear the search." : "Osprey has not logged anything yet."}</${Empty}>` : null}
+      <ol class="log-list" hidden=${visible.length === 0} tabindex="0" aria-label="Log records, newest first">
         ${visible.map((entry) => html`<li class="tone-${toneOf(entry.level)}" key=${entry.seq}>
           <span class="muted">${entry.timestamp}</span> <strong>${entry.level}</strong>
           <span class="muted">${entry.logger}</span> ${entry.message}</li>`)}

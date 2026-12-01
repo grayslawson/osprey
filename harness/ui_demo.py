@@ -7,6 +7,7 @@ a camera. A development tool: it is not shipped in the wheel or the image.
     pip install -e . pillow
     python3 harness/ui_demo.py --port 8000          # then open http://127.0.0.1:8000/
     python3 harness/ui_demo.py --port 8000 --no-assist
+    python3 harness/ui_demo.py --port 8000 --setup   # the first-run wizard: open /setup?token=demo
 
 The picture is drawn with Pillow, so the console shows a street scene instead of an empty box.
 """
@@ -14,6 +15,7 @@ The picture is drawn with Pillow, so the console shows a street scene instead of
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import logging
@@ -34,6 +36,7 @@ from osprey.sentry_manager import SentryManager
 from osprey.sentry_runtime import MovementGate, SentryConfig
 
 NOW = time.time()
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")  # 1x1 transparent
 VIEWS = {  # name -> (pan offset 0..1 across the scene, glare, blur)
     "Gate": (0.15, 0.0, 0.0),
     "Driveway": (0.5, 0.35, 0.0),
@@ -179,7 +182,7 @@ class Assist(BaseHTTPRequestHandler):
         elif url.path.startswith("/survey/panorama.jpg"):
             self._send(scene(0.5, size=(1600, 420)), "image/jpeg")
         elif url.path.startswith("/survey/overlay.png"):
-            self._send(b"", "image/png")
+            self._send(PNG, "image/png")
         elif url.path.endswith("preview.jpg"):
             self._send(scene(0.6, size=(480, 270)), "image/jpeg")
         elif url.path == "/survey/status":
@@ -225,6 +228,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--no-assist", action="store_true", help="run without the Assist stub (no Assist tabs)")
+    parser.add_argument("--setup", action="store_true", help="start in first-run setup mode (open /setup?token=demo)")
     parser.add_argument("--night", action="store_true", help="draw the picture as night")
     args = parser.parse_args()
 
@@ -247,6 +251,14 @@ def main() -> None:
         {"name": "Gate", "dwell_sec": 45}, {"name": "Driveway", "dwell_sec": 60}, {"name": "Porch", "dwell_sec": 30, "night_preset": "Porch"}]}))
     backend.sentry = lambda: manager
 
+    if args.setup:  # the first-run wizard, with two made-up cameras on the "network"
+        import tempfile
+        from osprey import camera_finder
+        from osprey.setup_wizard import SetupManager
+        service.setup = SetupManager(tempfile.mkdtemp(prefix="osprey-demo-") + "/osprey.json", token="demo")
+        camera_finder.scan = lambda: [  # type: ignore[assignment]
+            {"ip": "192.0.2.21", "mac": "AABBCCDDEE01", "model": "UVC G5 PTZ", "hostname": "Front gate", "firmware": "5.5.13", "firmware_status": "tested", "managed": False, "ptz": True},
+            {"ip": "192.0.2.22", "mac": "AABBCCDDEE02", "model": "UVC G5 PTZ", "hostname": "Back yard", "firmware": "5.5.13", "firmware_status": "tested", "managed": True, "ptz": True}]
     server = onvif.OnvifServer(service, port=args.port)
     stub = None
     if not args.no_assist:

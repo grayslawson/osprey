@@ -463,6 +463,7 @@ function PresetsPanel({ presets, ptz }) {
   }
 
   async function update(preset) {
+    if (!window.confirm(`Replace the saved view "${preset.name}" with where the camera is pointing now? Patrol and Assist use this view.`)) return;
     const result = await act(
       put(cameraPath(cam.value, `/presets/${preset.token}`)),
       `Updated ${preset.name} to the current view.`,

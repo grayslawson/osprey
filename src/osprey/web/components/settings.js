@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { html } from "./html.js";
-import { Card } from "./common.js";
+import { Card, Help } from "./common.js";
 import { BackupCard } from "./backup.js";
 import { act, refreshState } from "../actions.js";
 import { cameraPath, put } from "../api.js";
@@ -71,14 +71,7 @@ export function SettingsPage() {
           : html`<p class="muted">No camera is connected yet.</p>`}
       </${Card}>
 
-      <${Card} id="tracks-title" title="Video tracks"
-        actions=${html`<span class="muted">Changes ask for confirmation</span>`}>
-        ${camera && camera.tracks && camera.tracks.length
-          ? html`<div class="stack">${camera.tracks.map((track) => html`<${CodecSelect} track=${track} key=${track.name} />`)}</div>`
-          : html`<p class="muted">No tracks reported.</p>`}
-      </${Card}>
-
-      <${Card} id="frigate-title" title="Frigate">
+      <${Card} id="frigate-title" title="Frigate" actions=${html`<${Help} term="the Frigate address" doc="frigate-connection.md">Osprey uses this address to read and write Frigate settings for autotracking and Assist. It is the address of the Frigate web interface, not of the camera.</${Help}>`}>
         <${FrigateForm} frigate=${state ? state.frigate : null} />
       </${Card}>
 
@@ -86,9 +79,21 @@ export function SettingsPage() {
         <${BackupCard} />
       </${Card}>
 
+      <details class="advanced">
+        <summary>Advanced: video tracks and access</summary>
+        <div class="grid">
+      <${Card} id="tracks-title" title="Video tracks"
+        actions=${html`<span class="muted">Changes ask for confirmation</span>`}>
+        ${camera && camera.tracks && camera.tracks.length
+          ? html`<div class="stack">${camera.tracks.map((track) => html`<${CodecSelect} track=${track} key=${track.name} />`)}</div>`
+          : html`<p class="muted">No tracks reported.</p>`}
+      </${Card}>
+
       <${Card} id="access-title" title="Access">
         <p>Sign-in mode: <span class="mono">${value ? value.mode : "unknown"}</span></p>
         <p class="muted">Sign out from the header when you use a shared browser.</p>
       </${Card}>
+        </div>
+      </details>
     </div>`;
 }

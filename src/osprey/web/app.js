@@ -5,6 +5,7 @@ import { render } from "preact";
 import { html } from "./components/html.js";
 import { Loading, Toasts } from "./components/common.js";
 import { Locked, Login } from "./components/session.js";
+import { Icon } from "./components/icons.js";
 import { OverviewPage } from "./components/overview.js";
 import { LivePage } from "./components/live.js";
 import { HealthPage } from "./components/health.js";
@@ -41,12 +42,11 @@ function ThemeButton() {
   return html`<button type="button" class="quiet" onClick=${cycleTheme}
     title="Colour theme: Auto follows your device. Press to change."
     aria-label=${`Colour theme: ${THEME_TEXT[label]}. Press to change.`}>
-    <span aria-hidden="true">${label === "dark" ? "\u263E" : label === "light" ? "\u2600" : "\u25D0"}</span> ${THEME_TEXT[label]}</button>`;
+    <${Icon} name=${label === "dark" ? "moon" : label === "light" ? "sun" : "monitor"} /> ${THEME_TEXT[label]}</button>`;
 }
 
 function Logo() {
-  return html`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M3 12c3-5 6-7 9-7s6 2 9 7c-3 5-6 7-9 7s-6-2-9-7z" /><circle cx="12" cy="12" r="3" /></svg>`;
+  return html`<${Icon} name="eye" size=${26} />`;
 }
 
 function CameraSwitch() {

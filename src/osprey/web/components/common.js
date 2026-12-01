@@ -1,5 +1,6 @@
 import { html } from "./html.js";
 import { toasts } from "../store.js";
+import { Icon } from "./icons.js";
 
 export const TONE_LABEL = { ok: "OK", warn: "Warning", bad: "Problem", muted: "Unknown" };
 
@@ -61,7 +62,7 @@ export function ago(value, now = Date.now()) {
 // Inline help for jargon: a small disclosure button that opens a plain sentence and an optional doc link.
 export function Help({ term, children, doc }) {
   return html`<details class="help">
-    <summary aria-label=${`What is ${term}?`}><span aria-hidden="true">?</span></summary>
+    <summary aria-label=${`What is ${term}?`}><${Icon} name="help" size=${16} /></summary>
     <div class="help-body" role="note">${children}${doc ? html` <a href=${DOCS + doc} target="_blank" rel="noopener">Read more</a>` : null}</div>
   </details>`;
 }

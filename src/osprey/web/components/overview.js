@@ -2,6 +2,7 @@
 // tabs already use (state document, patrol, Assist status and insights); it writes nothing except the PTZ recover button.
 import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
+import { Icon } from "./icons.js";
 import { Badge, Card, Empty, Help, PTZ_LABEL, toneForPtz } from "./common.js";
 import { leaseState } from "./lease.js";
 import { SharpnessTable, trend } from "./insights.js";
@@ -42,7 +43,7 @@ function Banner({ items, online }) {
   const detail = !online ? "The page lost its connection, so this view may be out of date. It keeps trying."
     : items.length ? `${items.length} thing${items.length === 1 ? "" : "s"} below.` : "Health checks pass and nothing is waiting for you.";
   return html`<section class=${`banner tone-${tone}`} aria-labelledby="ov-status">
-    <span class="banner-icon" aria-hidden="true">${tone === "ok" ? "✓" : tone === "warn" ? "!" : "×"}</span>
+    <span class="banner-icon"><${Icon} name=${tone === "ok" ? "check" : tone === "warn" ? "alert" : "x"} size=${26} /></span>
     <div><h2 id="ov-status">${title}</h2><p>${detail}</p></div>
   </section>`;
 }
@@ -66,7 +67,7 @@ function GetStarted({ state, patrolOn }) {
   if (steps.every((s) => s[0])) return null;
   return html`<${Card} id="ov-start" title="Get started">
     <ol class="steps">${steps.map(([done, title, hint, to]) => html`<li key=${title} class=${done ? "done" : ""}>
-      <span class="step-mark" aria-hidden="true">${done ? "✓" : ""}</span>
+      <span class="step-mark">${done ? html`<${Icon} name="check" size=${14} />` : null}</span>
       <div><strong>${title}</strong>${done ? html` <span class="muted">Done</span>` : html`<p class="muted">${hint} <a href=${`#/${to}`}>Go</a></p>`}</div></li>`)}</ol>
   </${Card}>`;
 }
