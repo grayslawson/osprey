@@ -10,6 +10,7 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 
 ### Added
 - Insights tab: a Patrol table with visits and a time-parked sparkline per patrol point (`patrol` in `GET /insights`).
+- A NixOS VM test (`checks.<system>.nixos-vm`) that boots `services.osprey` with Assist and checks both units and LoadCredential; CI job `nixos-vm.yml`.
 
 #### Assist
 - Preset-arrival events: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival` and `GET /arrival`, each

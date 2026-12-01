@@ -1,0 +1,29 @@
+name: NixOS VM test
+
+on:
+  pull_request:
+    paths: ['nix/**', 'flake.nix', 'flake.lock', 'package.nix', '.github/workflows/nixos-vm.yml']
+  push:
+    branches: [main]
+    paths: ['nix/**', 'flake.nix', 'flake.lock', 'package.nix']
+
+permissions:
+  contents: read
+
+jobs:
+  vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Let the runner user use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - name: Boot services.osprey and services.osprey.assist in a VM
+        run: nix build .#checks.x86_64-linux.nixos-vm -L --no-link

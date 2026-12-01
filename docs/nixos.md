@@ -99,7 +99,16 @@ nix flake check               # builds the package and a NixOS configuration wit
 nixos-rebuild dry-build --flake .#example
 ```
 
-A VM test that boots the module and checks `/healthz` is not in the flake yet.
+The flake also has a VM test, `checks.<system>.nixos-vm` (`nix/vm-test.nix`): it boots a machine with
+`services.osprey` and Assist, waits for both units, checks the controller answers (with no camera attached `/healthz` says 503), and checks that `LoadCredential` hands
+Assist the controller's token and its secret files. It needs KVM, so a plain `nix flake check` on a machine
+without it fails that one check. Run it alone with:
+
+```sh
+nix build .#checks.x86_64-linux.nixos-vm -L
+```
+
+CI runs it in `.github/workflows/nixos-vm.yml` on GitHub-hosted runners, which offer `/dev/kvm`.
 
 Keep the flake input pinned with a lock file and review Osprey releases before
 updating it. Use your deployment's secret manager for admin, camera, and ONVIF
