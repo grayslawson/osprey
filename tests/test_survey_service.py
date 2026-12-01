@@ -63,6 +63,42 @@ def stack(tmp_path: Path) -> Iterator[Stack]:
             s.close()
 
 
+def test_frigate_json_skips_a_legacy_row_instead_of_failing(stack: Stack) -> None:
+    assert stack.call("POST", "/survey/start", {})[0] == 200
+    stack.finish()
+    good = stack.call("GET", "/survey/frigate.json?kind=day")[1]
+    assert good["presets"]
+    smap = stack.call("GET", "/survey/map?kind=day")[1]
+    # A map from before the suggestion field existed: a file note only, newer than the real row.
+    stack.svc.db.add_proposal(smap["id"], "default", "frigate", {"file": "frigate-suggestions.json", "presets": 2,
+                                                              "note": "A suggestion file only; Osprey does not edit Frigate."}, status="written")
+    status, body = stack.call("GET", "/survey/frigate.json?kind=day")
+    assert status == 200 and body["presets"] == good["presets"]
+    only_legacy = stack.call("GET", "/survey/frigate.json?kind=night")[0]
+    assert only_legacy == 404  # no night map is not an error of the legacy kind
+
+
+def test_frigate_json_without_a_kind_takes_the_newest_zone_sets_of_either_map() -> None:
+    from osprey.assist.server import newest_frigate_suggestion
+
+    class FakeDb:
+        maps = {"day": {"id": 1}, "night": {"id": 2}}
+        rows = {1: [{"type": "frigate", "ts": 1.0, "file": "x.json"}],  # legacy: no suggestion
+                2: [{"type": "frigate", "ts": 5.0, "suggestion": {"presets": {"home": {}}}, "writer": "kestrel"}]}
+
+        def latest_map(self, camera: str, kind: str) -> dict[str, int] | None:
+            return self.maps.get(kind)
+
+        def proposals(self, *, map_id: int) -> list[dict[str, Any]]:
+            return self.rows[map_id]
+
+    assert newest_frigate_suggestion(FakeDb(), "default") == {"presets": {"home": {}}, "writer": "kestrel"}
+    FakeDb.rows[1] = [{"type": "frigate", "ts": 9.0, "suggestion": {"presets": {"newer": {}}}}]
+    assert newest_frigate_suggestion(FakeDb(), "default") == {"presets": {"newer": {}}, "writer": "off"}
+    FakeDb.maps = {}
+    assert newest_frigate_suggestion(FakeDb(), "default") == {}
+
+
 def test_start_follow_review_apply_revert_over_http(stack: Stack) -> None:
     assert stack.call("GET", "/survey/status", token=None)[0] == 401
     assert stack.call("GET", "/survey/status")[1]["first_run"] is True

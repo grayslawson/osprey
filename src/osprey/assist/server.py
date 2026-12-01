@@ -25,6 +25,20 @@ from .types import MODES
 
 log = logging.getLogger("osprey.assist.http")
 MAX_BODY: Final = 4096
+def newest_frigate_suggestion(db: Any, camera: str) -> dict[str, Any]:
+    """The newest Frigate zone sets of either map (day or night), for a peer that does not care which survey made them.
+
+    Skips legacy rows from before 0.9.0b6 (a file note, no suggestion); {} when there is none.
+    """
+    best: dict[str, Any] | None = None
+    for kind in ("day", "night"):
+        smap = db.latest_map(camera, kind)
+        for p in (db.proposals(map_id=smap["id"]) if smap else []):
+            if p["type"] == "frigate" and "suggestion" in p and (best is None or p["ts"] >= best["ts"]):
+                best = p
+    return {**best["suggestion"], "writer": best.get("writer", "off")} if best else {}
+
+
 _EXEMPLAR = re.compile(r"/exemplars/(\d{1,12})/(pin|unpin)")
 MAX_RESTORE_BODY: Final = 8 * 1024 * 1024
 _DECISION = re.compile(r"/decisions/(\d{1,12})(?:/(approve|reject|snooze|undo))?")
@@ -227,6 +241,9 @@ class _Handler(BaseHTTPRequestHandler):
                 row = db.proposal(int(m.group(1)))
                 self._json(200, row) if row else self._error(404, "not_found", "no such proposal")
                 return
+            if path == "/survey/frigate.json" and "kind" not in query:
+                self._json(200, newest_frigate_suggestion(db, camera))
+                return
             kind = query.get("kind", "day")
             if kind not in ("day", "night"):
                 raise Refused("kind must be day or night")
@@ -241,8 +258,9 @@ class _Handler(BaseHTTPRequestHandler):
             elif path == "/survey/overlay.png":
                 self._send(200, db.map_file(smap, "overlay.png") or b"", "image/png")
             elif path == "/survey/frigate.json":
-                found = [p for p in db.proposals(map_id=smap["id"]) if p["type"] == "frigate"]
-                self._json(200, {**found[-1]["suggestion"], "writer": found[-1]["writer"]} if found else {})
+                # Maps from before 0.9.0b6 hold a legacy row (a file, no suggestion/writer): skip it rather than fail with a 500.
+                found = [p for p in db.proposals(map_id=smap["id"]) if p["type"] == "frigate" and "suggestion" in p]
+                self._json(200, {**found[-1]["suggestion"], "writer": found[-1].get("writer", "off")} if found else {})
             elif path == "/survey/preview.jpg":
                 try:
                     pan, tilt, zoom = (float(query.get(k, "0")) for k in ("pan", "tilt", "zoom"))
