@@ -1,6 +1,6 @@
 # Osprey Assist
 
-Status: phase 0 shipped, phase 1 implemented and awaiting a hardware run.
+Status: built and tested against simulators: picture quality, Survey, smart patrol, subject follow-up and self-tuning presets (glare, activity and framing re-aims, heat-based preset suggestions). The first acceptance run on the real camera (T111) and the first real labelled survey (T211) are still to do.
 
 ## User outcome
 
@@ -47,7 +47,7 @@ glare, the decision log in SQLite with frames, the learning loop, approvals in
 Home Assistant and the console, optional ntfy, guardrails and the kill switch,
 and an `eval` and `replay` command for model bake-offs.
 
-Out of scope for this phase: smart patrol, follow-up, self-tuning presets.
+Smart patrol, follow-up and self-tuning presets arrived later; see `docs/assist.md`.
 
 ## Phase 2: Survey
 

@@ -1,6 +1,6 @@
 # Operator web UI
 
-Status: phases 0 to 3 implemented; phases 4 to 7 planned.
+Status: phases 0 to 7 implemented. Open: camera-side privacy masks (needs a captured Protect message from a spare camera) and a wizard redesign (dropped, no design exists).
 Design notes: `specs/002-operator-web-ui/` and the contract in
 [`contracts/http-api.md`](contracts/http-api.md).
 
@@ -20,9 +20,9 @@ ingress, on a phone, and in light or dark themes, with no CDN or build step.
 | 2 | No-build Preact/htm/signals app in `osprey/web/`, vendored with pins, licences and checksums, CSP-safe, light and dark, mobile, WCAG basics | Done. Browser-checked (Chrome, phone width) but not run through axe or Lighthouse. |
 | 3 | Click-to-center, drag, wheel and pinch zoom, joystick, keys, preset gallery with thumbnails, PTZ health card with Recover | Done. Gestures checked in headless Chrome against the fixture camera; the committed tests do not drive the browser. |
 | 4 | Live video: MJPEG fan-out, WebCodecs over WebSocket, go2rtc option | Done: shared MJPEG feed (8 viewers) and WebCodecs for H.264 tracks. go2rtc dropped: WebCodecs does its job with no extra service. Tests: `test_livews.py`, `test_onvif.py`, `test_ui_browser.py`. |
-| 5 | Health checks and wizard with discovery and adoption tracker | Health checks and recover actions are done. The wizard is not redesigned. |
-| 6 | Patrol, lease pill, Frigate snippet, backup and restore, multi-camera grid | Not started. The Frigate URL is editable. |
-| 7 | Privacy zones | Done as console zones: rectangles per preset, blacked out of the console picture, snapshots, thumbnails and Assist's frames. No camera-side masks: the G5 firmware has no message Osprey knows for them (`docs/camera-models.md`), so none is ever written. Tests: `test_privacy.py`, `test_ui_browser_privacy.py`. |
+| 5 | Health checks and wizard with discovery and adoption tracker | Health checks and recover actions are done. The wizard already finds and adopts cameras (spec 005). A redesigned look is dropped: no design exists. |
+| 6 | Patrol, lease pill, Frigate snippet, backup and restore, multi-camera grid | Done: lease pill and Cameras grid (`test_ui_browser_cameras.py`), backup and restore (`test_webapi_backup.py`, `test_assist_backup.py`), patrol card, editable Frigate URL. Restore on a real G5 is not yet checked. |
+| 7 | Privacy zones | Done as console zones, plus an ask-first offer of each zone to Frigate as a mask (`test_privacy_offer.py`): rectangles per preset, blacked out of the console picture, snapshots, thumbnails and Assist's frames. No camera-side masks: the G5 firmware has no message Osprey knows for them (`docs/camera-models.md`), so none is ever written. Tests: `test_privacy.py`, `test_ui_browser_privacy.py`. |
 
 ## Acceptance checks
 

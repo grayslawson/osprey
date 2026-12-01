@@ -8,136 +8,111 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 
 ## [Unreleased]
 
-### Fixed
-- Assist `/status` showed `version: "unknown"` on a deployed host. The engine now reads the version itself (it looks beside the source tree, then at the package metadata, then at `OSPREY_VERSION`), and a test pins `/status` to the release version.
-- Osprey's own Frigate writes (zones, masks) are now checked against Frigate's config schema when `jsonschema` is installed (`pip install "osprey-ptz[validate]"`) and Frigate serves one; without either, the write goes ahead on the writer's other checks.
-- `GET /survey/frigate.json` answered 500 (KeyError `suggestion`) on a map whose Frigate row came from before 0.9.0b6; legacy rows are skipped, and without `?kind=` it now answers with the newest zone sets of either the day or the night map (it used to look at the day map only). Found live when Kestrel read the zone sets.
-
 ### Added
-- Self-tuning presets, the missing pieces (approval only, defaults unchanged): the `presets.compose` task asks a model once a week per preset how the view is framed and files a capped re-aim card; a weekly "Busy spot N" Survey proposal where Frigate keeps seeing events and no preset looks; and a re-aim card now names the Frigate zones that will sit off. See `docs/assist.md#self-tuning-presets`.
-- Assist `listen.link_token_file`: a second, read-only bearer token for Kestrel. It can read `GET /arrival` and `GET /survey/frigate.json` and gets 403 on everything else, so a peer that needs the zone sets never holds the token that steers the camera.
 
-### Privacy, focus and patrol
-- Console privacy zones are also offered to Frigate as privacy masks, always asking first: to Kestrel (`survey.frigate.offer_url`)
-  when present, otherwise through the shared raptor-vision writer after you accept in the console. Deleted zones are offered
-  for removal the same way. New routes `GET /privacy`, `POST /privacy/(sync|accept|reject)` on Assist.
-- Zone switching uses the shared `Writer.select_zones`; heat reads Frigate or Kestrel through raptor-vision's client and
-  `interest()` is raptor-vision's. Vendored raptor-vision is pinned by commit (`COMMIT` file); the sync script takes a tag or SHA.
-- Follow-up labels default to `person` only.
-- Rejecting the daily patrol card keeps the points it would have shortened at their configured dwell for a week.
-- `touch_focus` is wired (still off until listed under `levers`): it aims the autofocus, and saves the preset only when the
-  picture is at least as sharp. Preset listings carry the stored `focus`.
+#### Assist
+- Preset-arrival events: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival` and `GET /arrival`, each
+  with a per-camera `seq`, plus a sibling `preset_changed` event for edited presets. Other software (Kestrel, automations)
+  can switch per-preset settings on arrival. Events go out even when quality checks are off.
+- `listen.link_token_file`: a second, read-only bearer token for Kestrel. It can read `GET /arrival` and
+  `GET /survey/frigate.json` and gets 403 on everything else, so a peer that needs the zone sets never holds the token that
+  steers the camera.
+- A `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated, configurable Frigate
+  MQTT login. Assist ingests Frigate's MQTT (`frigate/events`, `ptz_autotracker/active`) and stands down while Frigate's
+  autotracker is tracking, or stopped less than `tracking_hold_sec` (default 120) ago, or while a moving event is in progress.
+- Smart patrol (`capabilities.patrol`, default `observe`): a per-context bandit shifts dwell time towards the patrol points
+  where Frigate sees people and vehicles. `suggest` adds a daily card, `act` applies a dwell override with a TTL. Rejecting the
+  daily card keeps the points it would have shortened at their configured dwell for a week. New `GET /patrol`.
+- Subject follow-up (`capabilities.followup`, default `off`): zooms in on a small, still subject that Frigate is not
+  tracking, keeps a frame, returns to the preset, and yields to Frigate or a person. Labels default to `person` only.
+  Optional `followup.grade` model task. New `GET /followup`.
+- Self-tuning presets (`capabilities.presets`, default `suggest`, always approval-only for a re-aim): a re-aim of at most 3%
+  of the range for lasting glare (the last glare rung), for where people are seen off-centre for days (one card a week), and
+  for poor framing (the new `presets.compose` task asks a model once a week per preset; off until set up). Sharpness is
+  measured before and after, a softer preset is put back, and Undo restores the position. A re-aim card names the Frigate zones
+  that will sit off. Where Frigate keeps seeing events and no preset looks, a weekly "Busy spot N" Survey proposal is filed.
+- Lever ladders have conservative rungs for `gain`, `shutter` and `icrSensitivity`. `touch_focus` is wired but off until
+  listed under `levers`; it saves the preset only when the picture is at least as sharp. Preset listings carry the stored `focus`.
+- An oscillation guard: more than 3 automatic setting changes to a view in an hour freeze it to suggest, with a notice,
+  until the scene changes.
+- Learning: approved and rejected decisions are kept as exemplars (50 per camera, pinnable; `GET /exemplars`,
+  `POST /exemplars/<id>/pin`), and the closest ones go to the diagnosis model, with their pictures only where the current
+  picture may go too. `privacy.debug_prompts` records prompts and replies (no pictures) in `prompts.jsonl`.
+- Home Assistant: a mode select for smart patrol, follow-up and self-tuning presets; with two or more cameras, per-camera Check
+  and Start survey buttons and a survey status sensor; `notify.ha_discovery_metrics` adds per-preset sharpness and glare
+  sensors (off by default); a blueprint, `homeassistant/blueprints/automation/osprey/assist_approve.yaml`, sends each
+  suggestion to a phone with Approve and Reject buttons.
+- `GET /insights`, behind the console's Insights tab.
+
+#### Survey
+- Per-preset PTZ zone sets: with writer `osprey`, accepting the Frigate proposal writes every preset's zones and Osprey keeps
+  only the arrived preset's set on (Frigate 0.18 per-zone ON/OFF, read back, re-asserted every two minutes, `rv_` zones
+  only). A preset-changed event proposes that preset's zones again. Frigate Profiles are not used: they are global and cannot
+  hold profile-only zones.
+- Heat can come from Kestrel (`survey.frigate.heat_from: kestrel`, `heat_url`, `heat_key_file`) or from Frigate, through
+  raptor-vision's client. Maps are stored with raptor-vision's `MapStore` (older maps are moved on first start; ids stay).
+- The weekly schedule is off until a `survey.label` model and `survey.frigate` are configured (an explicit `schedule` still
+  applies). `survey.interest` is retired; old configs naming it still load.
+- Docs: the label vocabulary is 16 (docs said 17), and a test shows that closer looks (`survey.max_zoom_ins`) find the small
+  door and cost camera moves.
+
+#### Operator console
+- Live video for more than one viewer: one shared FFmpeg picture preview per camera (up to eight viewers), and H.264 tracks
+  decoded in the browser with WebCodecs over a WebSocket (`/api/v1/cameras/{id}/live`), at full resolution with nothing
+  re-encoded. H.265 tracks and browsers without WebCodecs use the picture preview.
+- A header pill showing who has the camera (free, patrol or Assist, hand control, Frigate tracking), and a Cameras tab with a
+  tile per camera when there are two or more.
+- Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's share of the samples, model calls and cost by
+  task and day, and suggestion outcomes.
+- Privacy zones: draw rectangles per preset on the Live tab. Osprey blacks them out of the console's picture, snapshots,
+  preset thumbnails and the frames Assist reads. The camera, ONVIF and RTSP are unchanged, and nothing is written to the camera.
+  Separately, each zone can be offered to Frigate as a privacy mask, always asking first: to Kestrel
+  (`survey.frigate.offer_url`) when present, otherwise through the shared raptor-vision writer after you accept in the console.
+  Deleted zones are offered for removal the same way (`GET /privacy`, `POST /privacy/(sync|accept|reject)` on Assist).
+- Backup and restore in Settings, with `GET /api/v1/backup` and `POST /api/v1/backup/restore`. One file holds every camera's
+  presets with their focus values, the patrol, and Assist's settings and learning. A restore is checked in full first, keeps a
+  snapshot of what it replaces, and undoes every change if any step fails.
+
+#### Packaging and commands
+- The controller is a real Python package, `osprey`, under `src/osprey/` (`python -m osprey` runs the CLI). Tests moved to
+  `tests/`, the fake-camera harnesses to `harness/`, developer notes to `docs/development.md` and `docs/architecture.md`. The
+  `osprey-ptz` wheel installs the package and `unifiwire` directly. The image, Home Assistant app, Nix package and Proxmox
+  unit run `python -m osprey.main` with `src/` on the path.
+- One `osprey` dispatcher for every command: new `healthcheck`, `config validate`, `cert show|ensure`, `setup`, `manage`,
+  `custody` (`adopt` stays as an alias). `osprey doctor` is Python (`osprey.doctor`), with the same checks, prefixes and exit
+  codes as the shell script, which remains for the Homebrew and Chocolatey launchers. `/healthz` reports `version`.
+- `STATE_DIRECTORY` and systemd `CREDENTIALS_DIRECTORY` are understood.
+- Home Assistant app: an `assist` option runs Assist as a second process, with its MQTT device on the Supervisor's broker and
+  settings in `osprey-assist.json` in the app's config folder.
+- NixOS: `services.osprey.assist` adds `osprey-assist.service`. Both units add `PrivateUsers` and score 1.2 in
+  `systemd-analyze security` (was 1.4).
+- Compose: `docker compose --profile assist up -d` starts Assist from `compose.release.yaml`.
+- Optional `validate` extra (`pip install "osprey-ptz[validate]"`): Osprey's own Frigate writes are checked against Frigate's
+  config schema when `jsonschema` is installed and Frigate serves one; without either, the write relies on the writer's
+  other checks.
+
+### Changed
+- Zone switching uses the shared `Writer.select_zones`, and heat `interest()` is raptor-vision's. The vendored raptor-vision
+  is pinned by commit (`COMMIT` file); the sync script takes a tag or SHA.
 - G5 focus facts, measured 2026-11-30: a preset recall does not apply stored focus, ISP `focusPosition` is ignored,
-  `focusMode: manual` does not hold, and the reported raw `focus` does not reliably match the lens (soft at 223, sharp at
-  the same 223 after a reboot). Zoom nudges, touch focus, `enRefocus`, `afExtendRange`, `dnMode` and HDR did not restore
-  focus; a reboot did. Root cause unknown. Docs no longer claim that saving a preset fixes focus; the "never a lower
-  focus" guards are removed and the before/after sharpness check stays.
-- Activity re-aim for self-tuning presets: people seen off-centre at a preset for days earn one suggestion a week to re-aim by up
-  to 3% towards them (always approved by a person; same sharpness guard).
-- Example pictures of the closest past cases go to the diagnosis model, only where the current picture may go too.
-- Home Assistant gets a mode select for smart patrol, follow-up and self-tuning presets.
-- Survey maps are stored with raptor-vision's `MapStore` (older maps are moved on first start); the id stays the same.
+  `focusMode: manual` does not hold, and the reported raw `focus` does not reliably match the lens (soft at 223, sharp at the
+  same 223 after a reboot). Zoom nudges, touch focus, `enRefocus`, `afExtendRange`, `dnMode` and toggling HDR did not restore
+  focus; a reboot did. Root cause unknown. Docs no longer claim that saving a preset fixes focus, the "never a lower focus"
+  guards are removed, and the before/after sharpness check stays.
 
-### Packaging
-- The controller is now a real Python package, `osprey`, under `src/osprey/` (modules import each other relatively,
-  and `python -m osprey` runs the CLI). Tests moved to `tests/`, the fake-camera harnesses to `harness/`, the
-  developer notes to `docs/development.md` and `docs/architecture.md`, and `handoff.sh` to `scripts/`. The `osprey-ptz`
-  wheel installs the package and `unifiwire` directly (no more `osprey_ptz/_app` launcher). The container image, the Home
-  Assistant app, the Nix package and the Proxmox unit run the controller as `python -m osprey.main` with `src/` on the path.
+### Fixed
+- Assist `/status` showed `version: "unknown"` on a deployed host. The engine now reads the version itself (beside the source
+  tree, then package metadata, then `OSPREY_VERSION`), and a test pins `/status` to the release version.
+- `GET /survey/frigate.json` answered 500 (KeyError `suggestion`) on a map whose Frigate row came from before 0.9.0b6; legacy
+  rows are skipped, and without `?kind=` it answers with the newest zone sets of either the day or night map.
+- Assist's back-to-back camera calls no longer get a 409 `ptz_busy` while the server is still leaving the lease for the
+  previous one. Assist now shares its own movement lease; the patrol and MQTT still cannot.
 
 ### Tests and CI
-- The browser checks (WebCodecs live video, privacy-zone drawing, backup restore) now run in CI. CI installs
-  Playwright's Chromium, checks for ffmpeg with libx264, and sets `OSPREY_REQUIRE_BROWSER=1`, which turns a missing
-  browser into a failure instead of a quiet skip (`tests/browsers.py`).
-
-### Fixes
-- Assist's back-to-back camera calls no longer get a 409 `ptz_busy` when the next call arrives while the server is
-  still leaving the lease for the previous one (a CI-only failure of the night-view undo test). Assist now shares its
-  own movement lease; the patrol and MQTT still cannot.
-
-### Packaging and hardening
-- Compose: the `assist` service in `compose.release.yaml` is a real service behind the `assist` profile
-  (`docker compose --profile assist up -d`), no more commented-out block.
-- NixOS: both units add `PrivateUsers`; `systemd-analyze security` scores 1.2 for each (was 1.4).
-
-### Command line
-- `/healthz` reports the running `version`.
-- `osprey doctor` is now Python (`osprey.doctor`): the same checks, `OK`/`WARNING`/`ERROR` prefixes and exit code as
-  the shell script, so it also works in the wheel, the container and NixOS without a shell script on disk.
-  `scripts/osprey-doctor.sh` remains for the Homebrew and Chocolatey launchers.
-
-### Tests and CI
-- A `wheel-suite` CI job builds the wheel, installs it into a clean venv and runs the whole test suite against it (not
-  against `src/`).
-
-### Console
-- Header pill showing who has the camera (free, in use by the patrol or Assist, hand control, Frigate tracking), and a
-  Cameras tab with one tile per camera when there are two or more.
-- Insights tab (needs Assist): per-preset sharpness and glare trends, each preset's
-  share of the samples, model calls and cost by task and day, and suggestion
-  outcomes. Backed by `GET /insights` on Assist.
-
-### Home Assistant app
-- `assist` option: runs Assist as a second process in the app, with its MQTT
-  device on the Supervisor's broker and settings in `osprey-assist.json` in the
-  app's config folder. The image includes Pillow.
-
-### Survey
-- Docs: the label vocabulary is 16 (docs said 17). A test now shows that closer looks
-  (`survey.max_zoom_ins`) are what find the small door, and that they cost camera moves.
-- Per-preset PTZ zone sets: with writer `osprey`, accepting the Frigate proposal writes every preset's zones and Osprey keeps only the arrived preset's set on (Frigate 0.18 per-zone ON/OFF, verified by read-back, re-asserted every two minutes, `rv_` zones only). A preset-changed event proposes that preset's zones again. Frigate Profiles are not used (global, and cannot hold profile-only zones).
-- Survey heat can come from Kestrel: `survey.frigate.heat_from: kestrel` with `heat_url` (and `heat_key_file`).
-
-### Assist
-- A preset-arrival event: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival`, and
-  `GET /arrival` on Assist's API, each with a per-camera `seq`; a sibling `preset_changed` event for edited
-  presets. Other software (Kestrel, automations) can switch per-preset settings on arrival.
-- New `frigate` block in `osprey-assist.json`: the Osprey-camera to Frigate-camera map and a dedicated,
-  configurable Frigate MQTT login.
-- Lever ladders have rungs for `gain`, `shutter` and `icrSensitivity` under conservative limits.
-- Self-tuning presets (default `suggest`): a view with lasting glare gets a suggested re-aim of at most 3% as the last glare rung. Sharpness is measured before and after, and a softer preset is put back. Undo restores the position.
-- Oscillation guard: more than 3 automatic setting changes to a view in an hour freeze it to
-  suggest, with a notice, until the scene changes.
-- Frigate MQTT ingest (`frigate/events`, `ptz_autotracker/active`), and a gate that also stands down while
-  Frigate's autotracker is tracking or stopped less than the tracking hold ago, or while a moving Frigate event
-  is in progress. The hold is the longer of Assist's and the patrol's `tracking_hold_sec`.
-- Smart patrol (`capabilities.patrol`, default `observe`): a per-context Thompson-sampling bandit moves dwell
-  time towards the patrol points where Frigate sees people and vehicles. `suggest` adds a daily card, `act`
-  applies a dwell override with a TTL. New `GET /patrol`; the `activity` and `visits` tables hold the evidence.
-- Subject follow-up (`capabilities.followup`, default `off`): zooms in on a small, still subject that Frigate
-  is not tracking, keeps a frame, returns to the preset, and yields to Frigate or a person mid-trip. Optional
-  `followup.grade` model task. New `GET /followup`.
-- Preset-arrival events now go out even when quality checks are off.
-
-### Commands
-- One `osprey` dispatcher (`osprey/cli.py`) for every command, in the wheel, the
-  container, the Nix package and a checkout. New: `healthcheck`, `config validate`,
-  `cert show|ensure`, `setup`, `manage`, `custody`; `adopt` stays as an alias.
-- `STATE_DIRECTORY` and systemd `CREDENTIALS_DIRECTORY` are understood, so a unit
-  needs no extra flags for its state directory or secrets.
-- Exemplars: approved and rejected decisions are kept (50 per camera, pinnable) and the closest ones go into model prompts; `GET /exemplars`, `POST /exemplars/<id>/pin`.
-- `privacy.debug_prompts` works: prompts and replies (no pictures) go to `prompts.jsonl`.
-- The Survey weekly schedule is off until a `survey.label` model and `survey.frigate` are configured (an explicit `schedule` still applies).
-- `survey.interest` is retired (it was never called); old configs naming it still load.
-
-### Operator console
-- Live video for more than one viewer. The picture preview is one shared FFmpeg per camera (up to
-  eight viewers), and an H.264 track is decoded in the browser with WebCodecs over a WebSocket
-  (`/api/v1/cameras/{id}/live`), at full resolution and with nothing re-encoded. H.265 tracks and
-  browsers without WebCodecs use the picture preview.
-- Privacy zones. Draw rectangles per preset in the Live tab; Osprey blacks them out of the console's picture,
-  snapshots, preset thumbnails and the frames Assist reads. The camera, ONVIF and RTSP are not changed, and
-  nothing is written to the camera's firmware or to Frigate.
-- Backup and restore in Settings, and `GET /api/v1/backup` and `POST /api/v1/backup/restore`. One
-  file holds every camera's presets with their focus values, the patrol, and Assist's settings and
-  learning. A restore is checked in full first, keeps a snapshot of what it replaces, and undoes
-  every change if any step fails.
-
-- Home Assistant: with two or more cameras, each camera gets its own Check and
-  Start survey buttons and a survey status sensor. `notify.ha_discovery_metrics`
-  adds per-preset sharpness and glare sensors (off by default).
-- A Home Assistant blueprint, `homeassistant/blueprints/automation/osprey/assist_approve.yaml`,
-  sends each suggestion to a phone with Approve and Reject buttons.
+- The browser checks (WebCodecs live video, privacy-zone drawing, backup restore, Cameras grid) run in CI. CI installs
+  Playwright's Chromium, checks for ffmpeg with libx264, and sets `OSPREY_REQUIRE_BROWSER=1`, so a missing browser fails
+  instead of skipping quietly.
+- A `wheel-suite` job builds the wheel, installs it into a clean venv and runs the whole test suite against it.
 
 ## [0.9.0b7] - 2026-11-24
 
