@@ -241,8 +241,9 @@ class _Handler(BaseHTTPRequestHandler):
             elif path == "/survey/overlay.png":
                 self._send(200, db.map_file(smap, "overlay.png") or b"", "image/png")
             elif path == "/survey/frigate.json":
-                found = [p for p in db.proposals(map_id=smap["id"]) if p["type"] == "frigate"]
-                self._json(200, {**found[-1]["suggestion"], "writer": found[-1]["writer"]} if found else {})
+                # Maps from before 0.9.0b6 hold a legacy row (a file, no suggestion/writer): skip it rather than fail with a 500.
+                found = [p for p in db.proposals(map_id=smap["id"]) if p["type"] == "frigate" and "suggestion" in p]
+                self._json(200, {**found[-1]["suggestion"], "writer": found[-1].get("writer", "off")} if found else {})
             elif path == "/survey/preview.jpg":
                 try:
                     pan, tilt, zoom = (float(query.get(k, "0")) for k in ("pan", "tilt", "zoom"))

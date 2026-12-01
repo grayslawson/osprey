@@ -8,6 +8,9 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 
 ## [Unreleased]
 
+### Fixed
+- `GET /survey/frigate.json` answered 500 (KeyError `suggestion`) on a map whose Frigate row came from before 0.9.0b6; legacy rows are skipped. Found live when Kestrel read the zone sets.
+
 ### Added
 - Assist `listen.link_token_file`: a second, read-only bearer token for Kestrel. It can read `GET /arrival` and `GET /survey/frigate.json` and gets 403 on everything else, so a peer that needs the zone sets never holds the token that steers the camera.
 
