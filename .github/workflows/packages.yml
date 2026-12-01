@@ -30,7 +30,7 @@ jobs:
         run: python3 -c "import xml.etree.ElementTree as ET; ET.parse('packaging/chocolatey/osprey.nuspec')"
       - name: Parse NixOS package and module
         # Parse-only check: no build and no network fetch of nixpkgs. The
-        # VM test in the flake is run by a maintainer (see docs/nixos.md).
+        # VM test in the flake runs in nixos-vm.yml.
         run: |
           docker run --rm -v "$PWD:/src" -w /src nixos/nix:2.24.10 \
             sh -c 'for f in flake.nix package.nix nix/osprey.nix; do nix-instantiate --parse "$f" >/dev/null; done'

@@ -15,6 +15,9 @@
       checks = eachSystem (pkgs: {
         package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
 
+        # Boots the module in a NixOS VM (needs KVM; see nix/vm-test.nix and docs/nixos.md).
+        nixos-vm = import ./nix/vm-test.nix { inherit pkgs; module = self.nixosModules.default; };
+
         # Evaluates the module in a real NixOS configuration, with Assist on, and checks
         # the units it renders: no VM, so it runs wherever the package builds.
         nixos-module =
