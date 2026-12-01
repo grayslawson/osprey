@@ -119,6 +119,21 @@ before and after sharpness check is the only guard. See [Troubleshooting](troubl
 that preset: re-aim by up to 3% of the range towards them. It is always a card to approve, at every level, and it passes
 the same sharpness check. It needs `preset_aim` in `levers` (the default) and `capabilities.presets.mode` above `off`.
 
+**Compose probe.** With the task `presets.compose` set up (a model, `send_frames: true`; off otherwise), Assist asks the model
+once a week per preset how that view is framed: well framed, too much sky, too much ground, or the subject too far left or
+right. Any answer but "well framed" becomes the same capped re-aim card (at most 3% of the range, towards the better
+framing), which you approve and which passes the same sharpness check. It needs `preset_aim` in `levers` and
+`capabilities.presets.mode` above `off`.
+
+**New presets where Frigate looks.** With `survey.frigate` set up, Survey keeps a heat map of where Frigate sees events. Once a
+week, if a 10 degree block of it has seen at least 10 recent events and no preset (and no pending suggestion) looks there,
+Assist files one Survey proposal "Busy spot N" in the Survey tab. It is a pending proposal at every autonomy level: nothing is
+saved on the camera until you apply it. Needs `capabilities.presets.mode` above `off`.
+
+**Frigate zones on a re-aim.** A re-aim card says which Frigate zones Survey drew for that preset (it names up to four) and that
+they will sit off until new ones are drawn. After you approve, Osprey proposes new zones for the preset, which you accept as
+usual. With no zones known, the card carries the general note instead.
+
 **`touch_focus`** (off until listed under `levers`) aims the camera's autofocus at a point in the middle of the frame
 (`limits.touch_focus` `lo` to `hi`, 0.2 to 0.8) as the rung after the zoom nudge for a soft picture. A trial puts the camera
 back to the preset. When you approve, the preset is saved only if the picture is at least as sharp as before;
@@ -200,7 +215,8 @@ Each task picks how it decides, in `tasks`:
 
 The quality tasks are `quality.diagnose` (what is wrong, and which fix) and
 `quality.judge` (is the after picture better). Survey adds `survey.label`
-and `survey.change`; see [Survey](survey.md#model-tasks). A model answer that fails
+and `survey.change`; see [Survey](survey.md#model-tasks). `presets.compose` is the framing probe for
+[self-tuning presets](#self-tuning-presets). A model answer that fails
 validation is logged and the rules decide, so a bad reply cannot change the
 camera.
 

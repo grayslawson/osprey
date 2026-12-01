@@ -105,6 +105,7 @@ class WritableFrigate:
     def __init__(self) -> None:
         self.cfg: dict[str, Any] = {"cameras": {"ptz": {"zones": {}}}}
         self.puts: list[dict[str, Any]] = []
+        self.schema: dict[str, Any] | None = None   # served at /api/config/schema.json when set, else 404
         self.toggles: list[tuple[str, str, str]] = []
         self._srv: ThreadingHTTPServer | None = None
         self.url = ""
@@ -130,6 +131,8 @@ class WritableFrigate:
                     self._send(json.dumps(json.dumps(stub.cfg, sort_keys=True)).encode())
                 elif path == "/api/config":
                     self._send(json.dumps(stub.cfg).encode())
+                elif path == "/api/config/schema.json" and stub.schema is not None:
+                    self._send(json.dumps(stub.schema).encode())
                 else:
                     self.send_response(404)
                     self.end_headers()

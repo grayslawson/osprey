@@ -171,3 +171,25 @@ def test_the_console_may_reach_the_privacy_routes_and_assist_may_read_the_zones(
         assert assist_scope.proxy_allowed(method, path)
     assert assist_scope.route_scope("GET", "/cameras/default/privacy") == assist_scope.SCOPE_QUALITY
     assert assist_scope.route_scope("PUT", "/cameras/default/privacy") is None      # Assist never edits the zones
+
+
+def test_the_writer_checks_frigates_schema_when_it_can_and_goes_without_when_it_cannot(frigate: WritableFrigate) -> None:
+    from osprey.assist.frigate_writer import make_writer
+    from osprey.third_party.raptor_vision.frigate import FrigateClient
+
+    pytest.importorskip("jsonschema")
+    assert make_writer(FrigateClient(frigate.url, None)).validate_schema is False   # 404: no schema, no error
+    frigate.schema = {"type": "object", "$defs": {}}
+    assert make_writer(FrigateClient(frigate.url, None)).validate_schema is True
+
+
+def test_the_writer_skips_the_schema_check_without_jsonschema(frigate: WritableFrigate, monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+
+    from osprey.assist.frigate_writer import make_writer
+    from osprey.third_party.raptor_vision.frigate import FrigateClient
+
+    frigate.schema = {"type": "object"}
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n, *a: None if n == "jsonschema" else real(n, *a))
+    assert make_writer(FrigateClient(frigate.url, None)).validate_schema is False

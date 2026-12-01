@@ -32,6 +32,11 @@ def _near(a: dict[str, Any], b: dict[str, Any], frac: float) -> bool:
                 and abs(a["el"] - b["el"]) <= frac * min(a["fv"], b["fv"]))
 
 
+def covers(view: dict[str, Any], az: float, el: float) -> bool:
+    """Is the direction (az, el) inside this view?"""
+    return bool(abs(az - view["az"]) <= view["fh"] / 2 and abs(el - view["el"]) <= view["fv"] / 2)
+
+
 def preset_proposals(geo: sp.Geometry, regions: list[dict[str, Any]], existing: list[dict[str, Any]], *,
                      max_presets: int = 10, min_interest: float = 0.35, zoom_max: float = 0.6) -> list[dict[str, Any]]:
     """One proposal per interesting region (or per view of a wide one), skipping what an existing preset covers.

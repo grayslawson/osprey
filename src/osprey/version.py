@@ -7,16 +7,22 @@ src/; the wheel carries it as package metadata instead.
 
 from __future__ import annotations
 
+import os
 from importlib import metadata
 from pathlib import Path
 
 
 def get_version() -> str:
-    try:
-        return (Path(__file__).resolve().parents[2] / "VERSION").read_text(encoding="utf-8").strip()
-    except OSError:
-        pass
+    here = Path(__file__).resolve()
+    # src/osprey/version.py: the root is two levels up in a checkout, the image and Nix; try one more for odd mounts.
+    for parent in here.parents[2:4]:
+        try:
+            text = (parent / "VERSION").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text:
+            return text
     try:
         return metadata.version("osprey-ptz")
     except metadata.PackageNotFoundError:
-        return "unknown"
+        return os.environ.get("OSPREY_VERSION", "").strip() or "unknown"

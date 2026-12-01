@@ -27,9 +27,10 @@ import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from ..third_party.raptor_vision.frigate import Change, FrigateClient, FrigateError, Removal, Writer
+from ..third_party.raptor_vision.frigate import Change, FrigateClient, FrigateError, Removal
 from .client import OspreyError
 from .config import Frigate
+from .frigate_writer import make_writer
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -193,7 +194,7 @@ class PrivacyOffers:
             Change("motion_mask", fcam, mask_name(i), _pts(z), friendly_name=str(z["name"])[:80], privacy=True)
             for i, z in row["add"].items()]
         changes += [Removal("motion_mask", fcam, mask_name(i)) for i in row["remove"]]
-        writer = Writer(FrigateClient(fr.url, fr.api_key_file), allow_write=True)
+        writer = make_writer(FrigateClient(fr.url, fr.api_key_file), allow_write=True)
         try:
             plan = writer.plan(changes)
             writer.apply(plan, approved_by=principal, backup_dir=self.e.store.dir / "frigate-backups")

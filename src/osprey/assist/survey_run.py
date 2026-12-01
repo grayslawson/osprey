@@ -27,6 +27,7 @@ from . import survey_understand as und
 from . import zoneset
 from .client import OspreyError
 from .config import Frigate, Schedule
+from .frigate_writer import make_writer
 from .survey_frigate import heat_client, refresh_heat
 from .survey_map import LABELS, LabelGrid, Mosaic, diff_maps, ncc
 from .survey_store import OPEN_STATUSES, SurveyStore
@@ -43,6 +44,8 @@ POS_TOL: Final = 0.02
 RESUME_MAX_AGE: Final = 6 * 3600
 SCENE_CELLS: Final = 2        # pictures in a row in the other scene that end a run
 MAX_CHANGES: Final = 6
+
+HEAT_MIN_EVENTS: Final = 10.0   # decayed Frigate events in one 10 degree block before it earns a preset suggestion
 
 
 class Refused(Exception):
@@ -586,7 +589,7 @@ class SurveyService:
         return out
 
     def _frigate_writer(self, fr: Frigate, allow_write: bool) -> Writer:
-        return Writer(FrigateClient(fr.url, fr.api_key_file), allow_write=allow_write, settle=zoneset.SETTLE_SEC)
+        return make_writer(FrigateClient(fr.url, fr.api_key_file), allow_write=allow_write, settle=zoneset.SETTLE_SEC)
 
     def _frigate_plan(self, fr: Frigate, sug: dict[str, Any]) -> Plan:
         changes = self._frigate_changes(fr, sug)
@@ -941,6 +944,7 @@ class SurveyService:
             geo = self._geo.get(cam)
             if geo is not None:
                 refresh_heat(self.db, heat_client(fr), cam, geo, fr, now, self.cfg.projection)
+                self.propose_from_heat(cam, now)
         if now - self._last_zones >= 30:   # Frigate forgets the runtime switch on restart and on a profile change
             self._last_zones = now
             if (w := self._osprey_writes()) is not None:
@@ -951,6 +955,58 @@ class SurveyService:
             self._last_clean = now
             self.db.cleanup(frames_days=self.cfg.frames_days)
         self._scheduled(cs, now)
+
+    def zone_names(self, camera: str, preset: str) -> list[str]:
+        """The Frigate zone names Survey proposed for a preset (pending, offered or applied), newest set; empty when none."""
+        found = [p for p in self.db.proposals(camera=camera) if p["type"] == "frigate" and p["status"] in ("applied", "offered", "pending")]
+        if not found:
+            return []
+        for name, entry in found[-1]["suggestion"].get("presets", {}).items():
+            if name.casefold() == preset.casefold():
+                return sorted(entry.get("zones", {}))
+        return []
+
+    def propose_from_heat(self, cam: str, now: float) -> int | None:
+        """Self-tuning presets, weekly: where Frigate keeps seeing something and no preset looks, suggest one more preset.
+
+        One card a week at most. It is a pending Survey proposal like any other: nothing is saved on the camera until you
+        apply it, at every autonomy level. Needs Frigate heat, a map to attach it to and ``capabilities.presets`` above ``off``.
+        """
+        fr, geo = self.cfg.frigate, self._geo.get(cam)
+        if fr is None or geo is None or self.e.mode("presets") == "off" or now - float(self.db.s.get(f"heat_proposal:{cam}", 0)) < 7 * 86400:
+            return None
+        heat = self.db.heat(cam, fr.half_life_days, scaled=False)
+        smap = self.db.latest_map(cam, "day") or self.db.latest_map(cam, "night")
+        if smap is None or not heat:
+            return None
+        cs = self.e.cams[cam]
+        seen = [prop.view_of(geo, p["position"]["pan"], p["position"]["tilt"], p["position"]["zoom"])
+                for p in cs.camera.presets() if isinstance(p.get("position"), dict)]
+        taken = {str(p["name"]).casefold() for p in cs.camera.presets()}
+        for q in self.db.proposals(camera=cam, statuses=("pending", "applied")):
+            if q["type"] == "preset" and q.get("action") == "create":
+                seen.append(prop.view_of(geo, q["pan"], q["tilt"], q["zoom"]))
+                taken.add(str(q["name"]).casefold())
+        for (bx, by), weight in sorted(heat.items(), key=lambda kv: -kv[1]):
+            if weight < HEAT_MIN_EVENTS:
+                break
+            az0, el0 = bx * 10.0, by * 10.0
+            pan, tilt, zoom = sp.frame_view(geo, az0, el0, az0 + 10, el0 + 10, fill=0.7, zoom_max=self.cfg.zoom_in_max)
+            view = prop.view_of(geo, pan, tilt, zoom)
+            if any(prop.covers(s, view["az"], view["el"]) for s in seen):
+                continue
+            n = 1
+            while f"busy spot {n}" in taken:
+                n += 1
+            body = {"action": "create", "name": f"Busy spot {n}", "covers": None, "label": "activity", "interest": 1.0,
+                    "pan": round(pan, 5), "tilt": round(tilt, 5), "zoom": round(zoom, 3), "region": "heat",
+                    "az": round(view["az"], 2), "el": round(view["el"], 2),
+                    "reason": f"Frigate saw about {weight:.0f} events here recently and no preset looks here"}
+            self.db.s.put(f"heat_proposal:{cam}", now)
+            pid = self.db.add_proposal(smap["id"], cam, "preset", body, "pending")
+            self.e._announce()
+            return pid
+        return None
 
     def _local_minutes(self, now: float, hhmm: str) -> tuple[int, int]:
         t = time.localtime(now)

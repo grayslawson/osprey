@@ -15,6 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from .. import version as _v
+from . import compose as compose_mod
 from . import metrics as metrics_mod
 from .client import Camera, OspreyError
 from .config import IMPLEMENTED, AssistConfig
@@ -104,7 +106,7 @@ class Engine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._last_cleanup = 0.0
-        self.version = ""
+        self.version = _v.get_version()
         self.survey = SurveyService(self)
         self.patrol = SmartPatrol(self)
         self.privacy = PrivacyOffers(self)
@@ -458,7 +460,7 @@ class Engine:
                 ctx = self._context(cs, preset, scene, metrics, z, findings, night_presets)
                 diag = self.decider.diagnose(ctx, rules, frame)
             if diag.problem in ("ok", "unknown"):
-                diag = self._activity_aim(cs, preset, scene) or diag   # a picture with no fault may still be aimed off where people are
+                diag = self._activity_aim(cs, preset, scene) or self._compose_aim(cs, preset, frame) or diag   # a picture with no fault may still be aimed off where people are
                 if diag.problem != "aim":
                     return None
             elif diag.problem not in q.problems:
@@ -588,6 +590,34 @@ class Engine:
         return Diagnosis("aim", 0.8, "activity", f"{len(pts)} people seen, typically {mx:.0%} across and {my:.0%} down the picture",
                          (Action("preset_aim", 0.0, pan, tilt),))
 
+    def _compose_aim(self, cs: _Cam, preset: str, frame: bytes) -> Diagnosis | None:
+        """Self-tuning presets, third reason: a model (task ``presets.compose``) says the view is framed badly. One probe a week per preset.
+
+        A re-aim by up to the same 3% of the range, always a card to approve, checked for sharpness like the others.
+        """
+        if preset == "(free)" or self.mode("presets") == "off" or "preset_aim" not in self.levers or not self.decider.available(compose_mod.TASK):
+            return None
+        key = f"aim_compose_at:{cs.id}:{preset}"
+        if self.clock() - float(self.store.get(key, 0)) < 7 * 86400:
+            return None
+        self.store.put(key, self.clock())
+        framing = compose_mod.probe(self.decider, frame, f"Camera view named {preset}.")
+        nudge = compose_mod.NUDGES.get(framing or "ok", (0, 0))
+        if nudge == (0, 0):
+            return None
+        cap = self.levers["preset_aim"].hi
+        return Diagnosis("aim", 0.7, "compose", f"a model finds the view framed badly ({framing})",
+                         (Action("preset_aim", 0.0, nudge[0] * cap, nudge[1] * cap),))
+
+    def _aim_warning(self, cs: _Cam, preset: str) -> str:
+        """The note on a re-aim card. When Osprey knows Frigate zones for this preset it names them."""
+        zones = self.survey.zone_names(cs.id, preset)
+        if not zones:
+            return AIM_WARNING
+        return (f"Frigate has {len(zones)} zone(s) drawn for this view ({', '.join(zones[:4])}"
+                f"{', ...' if len(zones) > 4 else ''}). They will sit off after the re-aim until Survey draws new ones: "
+                f"once you approve, Osprey proposes new zones for this preset for you to accept. " + AIM_WARNING)
+
     def _aim_wanted(self, cs: _Cam, preset: str, scene: str) -> bool:
         """Self-tuning presets: only a glare that has been there for days, in a view that is a real preset, earns a re-aim."""
         if preset == "(free)" or self.mode("presets") == "off":
@@ -679,7 +709,7 @@ class Engine:
         aim = any(s.get("lever") == "preset_aim" for s in plan["steps"])
         body: dict[str, Any] = {
             "summary": self._summary(diag, preset, scene), "change": plan["change"], "expect": plan["expect"],
-            "warning": (AIM_WARNING if aim else FRIGATE_WARNING) if structural else None, "plan": plan, "reason": reason,
+            "warning": (self._aim_warning(cs, preset) if aim else FRIGATE_WARNING) if structural else None, "plan": plan, "reason": reason,
             "metrics": metrics.as_dict(), "glare_map": list(metrics.glare_map) or None,
             "model_json": {"problem": diag.problem, "confidence": diag.confidence, "source": diag.source,
                            "evidence": diag.evidence, "disagree": diag.disagree},

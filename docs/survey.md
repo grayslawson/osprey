@@ -254,6 +254,10 @@ so the dwell weights follow what really happens.
 
 ## Frigate zones
 
+When Osprey is the writer, each change is also checked against Frigate's own config schema if the `validate`
+extra (`pip install "osprey-ptz[validate]"`) is installed and Frigate serves its schema. Without either, the write relies on
+the writer's other checks (version, locked config, read-back).
+
 One writer per Frigate. `survey.frigate.writer` says who:
 
 | `writer` | What happens |

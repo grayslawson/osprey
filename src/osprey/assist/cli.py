@@ -244,11 +244,6 @@ def _run(cfg: config_mod.AssistConfig) -> int:
         print("Assist is off. Set \"enabled\": true in osprey-assist.json to run it.", file=sys.stderr)
         return 2
     engine, server, notifier = build(cfg)
-    try:
-        from ..version import get_version  # src/osprey/version.py, a plain module beside this package
-        engine.version = get_version()
-    except ImportError:
-        engine.version = ""
     done = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: done.set())

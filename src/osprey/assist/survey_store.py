@@ -244,12 +244,14 @@ class SurveyStore:
         old = float(row["weight"]) * 0.5 ** ((now - float(row["updated"])) / (half_life_days * 86400)) if row else 0.0
         self.s._run("INSERT OR REPLACE INTO survey_heat VALUES(?,?,?,?,?)", (camera, bx, by, old + amount, now))
 
-    def heat(self, camera: str, half_life_days: float) -> dict[tuple[int, int], float]:
-        """Decayed weights per block, scaled so the busiest block is 1. Empty when nothing has been learned."""
+    def heat(self, camera: str, half_life_days: float, *, scaled: bool = True) -> dict[tuple[int, int], float]:
+        """Decayed weights per block, scaled so the busiest block is 1 (``scaled=False``: the decayed event counts)."""
         now = self.s.clock()
         rows = self.s._run("SELECT bx, by, weight, updated FROM survey_heat WHERE camera=?", (camera,)).fetchall()
         raw = {(r["bx"], r["by"]): float(r["weight"]) * 0.5 ** ((now - float(r["updated"])) / (half_life_days * 86400))
                for r in rows}
+        if not scaled:
+            return {k: v for k, v in raw.items() if v > 0.001}
         top = max(raw.values(), default=0.0)
         return {k: v / top for k, v in raw.items() if top > 0 and v / top > 0.001}
 
