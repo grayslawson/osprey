@@ -195,6 +195,12 @@ dialog.confirm p { margin: 0 0 1rem; line-height: 1.45; }
 .log-list li { padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .log-list li.tone-bad { color: var(--bad); }
 .log-list li.tone-warn { color: var(--warn); }
+.log-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
+.log-group-head > div { flex: 1 1 14rem; min-width: 0; }
+.log-toggle { font: inherit; padding: 0.1rem 0.5rem; }
+.log-count { font-weight: 650; }
+.log-members { list-style: none; margin: 0.35rem 0 0; padding: 0 0 0 0.9rem; border-left: 2px solid var(--line); }
+.log-members li { padding: 0.25rem 0.4rem; border-bottom: 0; }
 
 /* ---- patrol panel ---- */
 .point-name { flex: 1 1 8rem; min-width: 0; }
