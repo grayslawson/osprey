@@ -343,3 +343,57 @@ def test_a_configured_patrol_survives_a_restart(tmp_path: Any) -> None:
         assert "AAA" in restarted._runtimes
     finally:
         restarted.stop()
+
+
+def test_status_gives_a_wall_clock_next_move_while_patrolling() -> None:
+    import time
+
+    world = World()
+    manager = make_manager(world)
+    manager.configure("AAA", config_for("AAA", ["driveway", "gate"]))
+    try:
+        patrol = manager._runtimes["AAA"].patrol
+        patrol.enable()
+        state = state_of(manager.snapshot("AAA"))
+        assert state["holding_reason"] == ""
+        assert state["next_point"] == "driveway"
+        assert isinstance(state["next_move_at"], float) and isinstance(state["as_of"], float)
+        interval = manager.config("AAA").interval_sec  # type: ignore[union-attr]
+        assert state["next_move_at"] - state["as_of"] == pytest.approx(interval, abs=1.0)
+        assert abs(state["as_of"] - time.time()) < 5  # epoch seconds, not monotonic
+    finally:
+        manager.stop()
+
+
+@pytest.mark.parametrize(
+    ("setup", "reason"),
+    [("tracking", "tracking"), ("busy", "manual"), ("assist", "assist")],
+)
+def test_status_names_why_the_patrol_is_holding(setup: str, reason: str) -> None:
+    world = World()
+    manager = make_manager(world)
+    manager.configure("AAA", config_for("AAA", ["driveway"]))
+    try:
+        patrol = manager._runtimes["AAA"].patrol
+        patrol.enable(now=0)
+        if setup == "assist":
+            manager.hold("AAA", 60, "trial")
+            patrol.step()
+        else:
+            getattr(world, setup).add("AAA")
+            patrol._next_move_at = 0.0
+            patrol.step()
+        state = state_of(manager.snapshot("AAA"))
+        assert state["holding_reason"] == reason
+        assert state["next_move_at"] is None
+    finally:
+        manager.stop()
+
+
+def test_status_says_off_when_the_patrol_is_not_running() -> None:
+    world = World()
+    manager = make_manager(world)
+    manager.configure("AAA", config_for("AAA", ["driveway"], enabled=False))
+    state = state_of(manager.snapshot("AAA"))
+    assert state["holding_reason"] == "off"
+    assert state["next_move_at"] is None and state["next_point"] is None

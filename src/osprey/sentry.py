@@ -60,14 +60,34 @@ class SentrySnapshot:
     hold_reason: str = ""
     dwell_override: dict[str, float] = field(default_factory=dict)
     dwell_remaining_sec: float = 0.0
+    next_point: str | None = None
+
+    def holding_reason(self) -> str:
+        """Why no move is scheduled: off, assist, tracking, manual, error; empty while patrolling."""
+        if not self.enabled:
+            return "off"
+        if self.hold_remaining_sec > 0 or self.state == "assist":
+            return "assist"
+        return {"tracking": "tracking", "camera_busy": "manual", "busy": "manual", "error": "error"}.get(self.state, "")
 
     def as_dict(self) -> dict[str, object]:
+        reason = self.holding_reason()
+        # next_move_at is monotonic internally; the API reports wall-clock epoch seconds
+        # (None while holding, since the retry tick is not a real move) plus as_of so
+        # a browser with a skewed clock can still count down.
+        wall = (
+            time.time() + (self.next_move_at - time.monotonic())
+            if self.next_move_at is not None and not reason else None
+        )
         return {
+            "holding_reason": reason,
+            "next_point": self.next_point if self.enabled else None,
+            "as_of": time.time(),
             "enabled": self.enabled,
             "state": self.state,
             "point": self.point,
             "points": list(self.points),
-            "next_move_at": self.next_move_at,
+            "next_move_at": wall,
             "last_error": self.last_error,
             "moves": self.moves,
             "hold_remaining_sec": round(self.hold_remaining_sec, 1),
@@ -216,6 +236,7 @@ class SentryPatrol:
                 max(0.0, self._hold_until - time.monotonic()), self._hold_reason,
                 dict(self._dwell_override) if time.monotonic() < self._dwell_until else {},
                 max(0.0, self._dwell_until - time.monotonic()),
+                self._points[self._index % len(self._points)].name if self._points else None,
             )
 
     def _night_now(self, clock: float) -> bool:

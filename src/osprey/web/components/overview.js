@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Icon } from "./icons.js";
 import { Badge, Card, Empty, Help, PTZ_LABEL, toneForPtz } from "./common.js";
+import { PatrolNow, usePatrolStatus } from "./patrolnow.js";
 import { leaseState } from "./lease.js";
 import { SharpnessTable, trend } from "./insights.js";
 import { act, refreshPending } from "../actions.js";
@@ -75,7 +76,8 @@ function GetStarted({ state, patrolOn }) {
 export function OverviewPage() {
   const state = snapshot.value;
   const camId = cam.value;
-  const [patrol, setPatrol] = useState(null);
+  const patrolStatus = usePatrolStatus(camId);
+  const patrol = patrolStatus ? patrolStatus.body : patrolStatus;
   const [assist, setAssist] = useState(null);
   const [sharp, setSharp] = useState([]);
   const [tick, setTick] = useState(0);
@@ -84,7 +86,6 @@ export function OverviewPage() {
   useEffect(() => {
     let live = true;
     const load = async () => {
-      get(cameraPath(camId, "/sentry")).then((v) => live && setPatrol(v)).catch(() => live && setPatrol(false));
       if (!assistOn) return;
       refreshPending();
       get("api/v1/assist/status").then((v) => live && setAssist(v)).catch(() => live && setAssist(false));
@@ -131,6 +132,7 @@ export function OverviewPage() {
           ${patrol === null ? html`<p class="muted">Loading…</p>`
             : !patrolOn ? html`<${Empty} title="No patrol yet" action=${html`<a class="button" href="#/patrol">Set up a patrol</a>`}>Choose presets for the camera to visit on its own.</${Empty}>`
             : html`<p><${Badge} tone=${ps && ps.state === "assist" ? "warn" : "ok"}>${PATROL_STATE[ps && ps.state] || "On"}</${Badge}></p>
+              <${PatrolNow} status=${patrolStatus} />
               <dl class="kv"><dt>Now at</dt><dd>${ps && ps.point ? ps.point : "n/a"}</dd><dt>Points</dt><dd>${(patrol.config.points || []).map((p) => p.name).join(", ")}</dd><dt>Moves so far</dt><dd>${ps ? ps.moves : 0}</dd></dl>
               ${ps && ps.last_error ? html`<p class="alert tone-bad" role="alert">Last error: ${ps.last_error}</p>` : null}
               <a href="#/patrol">Edit patrol</a>`}

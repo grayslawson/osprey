@@ -22,6 +22,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Mapping
@@ -326,6 +327,9 @@ class SentryManager:
                 "point": None,
                 "points": [point.name for point in (config.points if config else ())],
                 "next_move_at": None,
+                "next_point": None,
+                "holding_reason": "off",
+                "as_of": time.time(),
                 "last_error": None,
                 "moves": 0,
             }

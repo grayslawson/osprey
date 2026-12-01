@@ -6,7 +6,8 @@ import { html } from "./html.js";
 import { confirmAction } from "./confirm.js";
 import { Badge, Card } from "./common.js";
 import { act, errorText } from "../actions.js";
-import { ApiError, cameraPath, del, get, post } from "../api.js";
+import { ApiError, cameraPath, del, get, pageUrl, post } from "../api.js";
+import { Icon } from "./icons.js";
 import { cam, sentry, snapshot, toast } from "../store.js";
 
 const POLL_MS = 5000; // the app's poll cadence, the same as actions.js
@@ -55,6 +56,17 @@ function presetNames(body) {
   const state = snapshot.value;
   const list = state && state.presets ? state.presets : [];
   return list.map((preset) => preset.name);
+}
+
+// The saved view for a patrol position: the same preset snapshot the Live preset list shows. Nothing is captured here.
+function PointThumb({ name }) {
+  const state = snapshot.value;
+  const wanted = name.trim().toLowerCase();
+  const preset = ((state && state.presets) || []).find((item) => item.name.toLowerCase() === wanted);
+  return html`<span class="point-thumb">${preset && preset.thumbnail
+    ? html`<img alt="" loading="lazy" decoding="async" width="72" height="40"
+        src=${pageUrl(cameraPath(cam.value, `/presets/${preset.token}/thumbnail.jpg`))} />`
+    : html`<${Icon} name="image" size=${18} /><span class="sr-only">No snapshot saved for this position</span>`}</span>`;
 }
 
 function draftFrom(config) {
@@ -330,6 +342,7 @@ export function SentryPage() {
                           return html`<li key=${index}>
                             <div class="row">
                               <span class="muted mono">${index + 1}</span>
+                              <${PointThumb} name=${point.name} />
                               <select aria-label=${`Position for patrol position ${index + 1}`}
                                 value=${known ? point.name : ""}
                                 onChange=${(event) => {
