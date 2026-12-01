@@ -88,3 +88,25 @@ def test_panel_has_no_accessibility_violations(served: Any, scheme: str) -> None
         browser.close()
     assert not found, [v["id"] for v in found]
 
+
+
+def y_of(tab: Any) -> Any:
+    return lambda sel: tab.locator(sel).first.bounding_box()["y"]
+
+
+def test_phone_live_puts_the_pad_and_zoom_before_the_presets(served: Any) -> None:
+    server, _ = served
+    with sync_api.sync_playwright() as p:
+        browser = browsers.launch(p)
+        for width, phone in ((390, True), (1280, False)):
+            tab = browser.new_page(viewport={"width": width, "height": 900})
+            tab.goto(f"http://127.0.0.1:{server.port}/#/live")
+            tab.locator(".pad").wait_for()
+            top = y_of(tab)
+            stage = tab.locator(".stage").bounding_box()
+            assert (top(".pad") < top(".live-presets")) == phone
+            if phone:
+                assert stage["y"] < top(".pad") < top(".zoom") < top(".live-presets")
+                assert top(".pad") < 600  # steerable without scrolling on a phone
+            tab.close()
+        browser.close()

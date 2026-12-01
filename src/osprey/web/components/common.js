@@ -23,9 +23,9 @@ export const PTZ_LABEL = {
   UNAVAILABLE: "Not available",
 };
 
-export function Card({ title, actions, children, id }) {
+export function Card({ title, actions, children, id, class: extra = "" }) {
   return html`
-    <section class="card" aria-labelledby=${id}>
+    <section class=${`card ${extra}`.trim()} aria-labelledby=${id}>
       <div class="card-head">
         <h2 id=${id}>${title}</h2>
         ${actions}
