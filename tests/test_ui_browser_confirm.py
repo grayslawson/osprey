@@ -110,3 +110,16 @@ def test_phone_live_puts_the_pad_and_zoom_before_the_presets(served: Any) -> Non
                 assert top(".pad") < 600  # steerable without scrolling on a phone
             tab.close()
         browser.close()
+
+
+def test_phone_tab_bar_shows_every_tab_inside_the_screen(served: Any) -> None:
+    server, _ = served
+    with sync_api.sync_playwright() as p:
+        browser = browsers.launch(p)
+        tab = browser.new_page(viewport={"width": 390, "height": 900})
+        tab.goto(f"http://127.0.0.1:{server.port}/#/live")
+        tab.locator(".tabs a").first.wait_for()
+        boxes = [link.bounding_box() for link in tab.locator(".tabs a").all()]
+        assert len(boxes) == 6  # Overview, Live, Health, Logs, Settings, Patrol
+        assert all(box and box["x"] >= 0 and box["x"] + box["width"] <= 390 for box in boxes), boxes
+        browser.close()
