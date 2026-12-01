@@ -334,7 +334,7 @@ class Store:
 
     # ------------------------------------------------------------ insights
     def insights(self, camera: str, days: float = 7.0, points: int = 40) -> dict[str, Any]:
-        """Per-preset sharpness and glare trends, each preset's share of the samples, and model use.
+        """Per-preset sharpness and glare trends, each preset's share of the samples, time spent at each patrol point, and model use.
 
         A trend is ``points`` averages over the window, oldest first, ``None`` where nothing was
         sampled. Reads at most 50,000 rows, so a long window on a busy camera is a sample, not all.
@@ -359,6 +359,14 @@ class Store:
                     "sharp": [round(t / n, 4) if n else None for t, n in a["sharp"]],
                     "glare": [round(t / n, 4) if n else None for t, n in a["glare"]]}
                    for name, a in sorted(acc.items(), key=lambda kv: -kv[1]["n"])]
+        dwell: dict[str, dict[str, Any]] = {}
+        for v in self.visits(camera, start):   # seconds parked at each patrol point, per slot (a visit counts where it began)
+            d = dwell.setdefault(v["point"], {"visits": 0, "seconds": 0.0, "series": [0.0] * points})
+            d["visits"] += 1
+            d["seconds"] += max(0.0, v["end"] - v["start"])
+            d["series"][min(points - 1, int((v["start"] - start) / width))] += max(0.0, v["end"] - v["start"])
+        patrol = [{"point": k, "visits": d["visits"], "seconds": round(d["seconds"], 1), "series": [round(x, 1) for x in d["series"]]}
+                  for k, d in sorted(dwell.items(), key=lambda kv: -kv[1]["seconds"])]
         days_back = max(1, int(days))
         by_day = [{"day": time.strftime("%Y-%m-%d", time.localtime(r["d"] * 86400)), "calls": r["calls"], "cost": r["cost"] or 0.0,
                    "errors": r["errors"]}
@@ -370,7 +378,7 @@ class Store:
             "GROUP BY task, model ORDER BY calls DESC", (start,)).fetchall()]
         counts = {r["status"]: r["c"] for r in self._run(
             "SELECT status, COUNT(*) AS c FROM decisions WHERE camera=? AND ts>? GROUP BY status", (camera, start)).fetchall()}
-        return {"camera": camera, "days": days, "start": start, "end": now, "presets": presets,
+        return {"camera": camera, "days": days, "start": start, "end": now, "presets": presets, "patrol": patrol,
                 "model": {"by_day": by_day, "by_task": by_task, "cost": sum(d["cost"] for d in by_day), "calls": sum(d["calls"] for d in by_day)},
                 "decisions": counts}
 
