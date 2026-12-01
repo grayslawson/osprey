@@ -9,6 +9,7 @@ and the 0.9.0b4 to 0.9.0b7 sections were rewritten by hand from the git-cliff ou
 ## [Unreleased]
 
 ### Added
+- Insights tab: a Patrol table with visits and a time-parked sparkline per patrol point (`patrol` in `GET /insights`).
 
 #### Assist
 - Preset-arrival events: `Engine.on_arrival`, MQTT `<base>/<device>/assist/<camera>/preset_arrival` and `GET /arrival`, each

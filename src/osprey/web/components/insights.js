@@ -50,6 +50,17 @@ function Presets({ presets }) {
   </table>`;
 }
 
+function Patrol({ patrol }) {
+  if (!patrol.length) return html`<p class="muted">No patrol visits in this window yet.</p>`;
+  return html`<table class="insights-table">
+    <thead><tr><th scope="col">Patrol point</th><th scope="col">Visits</th><th scope="col">Time parked</th></tr></thead>
+    <tbody>${patrol.map((p) => html`<tr key=${p.point}>
+      <th scope="row">${p.point}</th><td>${p.visits}</td>
+      <td><${Sparkline} values=${p.series} label=${`${p.point} seconds parked`} /> <span class="mono">${Math.round(p.seconds / 60)} min</span></td>
+    </tr>`)}</tbody>
+  </table>`;
+}
+
 function Models({ model }) {
   if (!model.calls) return html`<p class="muted">No model calls in this window. With rules only, Assist makes none.</p>`;
   return html`<p>${model.calls} calls, ${money(model.cost)} in total.</p>
@@ -89,6 +100,7 @@ export function InsightsTab() {
     ${error ? html`<p class="alert tone-bad" role="alert">${error}</p>` : null}
     ${data ? html`
       <h3>Views</h3><${Presets} presets=${data.presets} />
+      <h3>Patrol</h3><${Patrol} patrol=${data.patrol || []} />
       <h3>Models</h3><${Models} model=${data.model} />
       <h3>Suggestions</h3>
       <p>${Object.keys(data.decisions).length ? Object.entries(data.decisions).map(([k, v]) => `${v} ${k}`).join(", ") : "None in this window."}</p>` : (error ? null : html`<p class="muted">Loading.</p>`)}

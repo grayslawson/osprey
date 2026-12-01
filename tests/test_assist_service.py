@@ -299,6 +299,14 @@ def test_insights_report_trends_shares_and_model_cost(stack: Stack) -> None:
     assert preset["samples"] >= 10 and 0 < preset["share"] <= 1
     assert len(preset["sharp"]) == 40 and any(v is not None for v in preset["sharp"])
     assert abs(sum(p["share"] for p in body["presets"]) - 1) < 1e-9
+    assert body["patrol"] == []
+    now = stack.clock()
+    stack.store.add_visit("default", "Gate", "day", now - 7200, now - 6600)
+    stack.store.add_visit("default", "Gate", "day", now - 600, now - 300)
+    stack.store.add_visit("default", "Yard", "day", now - 3000, now - 2900)
+    gate, yard = stack.call("GET", "/insights?days=1")[1]["patrol"]
+    assert (gate["point"], gate["visits"], gate["seconds"]) == ("Gate", 2, 900.0) and yard["point"] == "Yard"
+    assert len(gate["series"]) == 40 and sum(gate["series"]) == 900.0 and gate["series"][-1] == 300.0
     assert body["model"]["calls"] == 2 and abs(body["model"]["cost"] - 0.006) < 1e-9
     assert body["model"]["by_day"][-1]["errors"] == 1
     assert body["model"]["by_task"][0]["task"] == "quality.diagnose"

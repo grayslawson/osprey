@@ -94,7 +94,8 @@ refreshes every 10 seconds while it is visible.
 
 Beside the Assist tab, for the selected camera. Over a day, week or month it shows
 each preset's share of Assist's samples, with a sharpness line and a glare line
-(the number beside each is the latest value), then the model calls, cost and
+(the number beside each is the latest value), then, for each patrol point, how many visits it had and how long the camera stayed (a line of seconds parked, with
+the total beside it), then the model calls, cost and
 average time per task and model, calls and failures by day, and how many
 suggestions ended in each state. It is read-only and refreshes every minute. A
 preset that was not sampled in the window is left out, and a gap in a line means
