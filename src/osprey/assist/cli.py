@@ -16,6 +16,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .. import logfile
 from . import config as config_mod
 from . import evalcmd
 from .client import OspreyClient
@@ -122,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     pg = sub.add_parser("purge", help="forget every frame and everything learned")
     pg.add_argument("--yes", action="store_true", help="really do it")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logfile.console(logging.INFO, "%(asctime)s %(name)s %(message)s")
     try:
         cfg = config_mod.load(args.config)
     except ValueError as exc:

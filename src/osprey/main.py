@@ -1095,14 +1095,10 @@ def main(argv: list[str] | None = None) -> int:
         print(get_version())
         return 0
     args = parse_args(argv)
-    # Configure the deployment's stderr/journal first, then attach the bounded
+    # Configure the deployment's console/journal first (INFO to stdout, warnings to stderr), then attach the bounded
     # redacted tail used by the authenticated operator console.  ``basicConfig``
     # is a no-op when handlers already exist, so this order is intentional.
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)-7s %(name)s %(message)s",
-        stream=sys.stderr,
-    )
+    logfile.console(logging.DEBUG if args.verbose else logging.INFO, "%(asctime)s %(levelname)-7s %(name)s %(message)s")
     logbuffer.install()
 
     options = resolve_options(args)
