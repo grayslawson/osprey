@@ -344,3 +344,14 @@ thead th { border-top: 0; color: var(--muted); font-weight: 600; font-size: var(
 .preset-grid { list-style: none; padding: 0; margin: 0; }
 .survey-progress { margin: var(--s-3) 0; }
 .assist-seg { margin: var(--s-2) 0; }
+
+/* ---- patrol countdown (Live, Overview) and editor thumbnails ---- */
+.patrol-now { display: flex; gap: var(--s-3, 0.75rem); align-items: flex-start; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.patrol-now.is-holding { border-color: var(--warn); background: var(--warn-bg); }
+.patrol-now > svg { flex: 0 0 auto; margin-top: 0.15rem; }
+.patrol-now p { margin: 0; }
+.patrol-now-main { display: flex; flex-wrap: wrap; column-gap: 0.9rem; row-gap: 0.1rem; }
+.patrol-now-sub { font-size: var(--fs-sm, 0.85rem); }
+.point-thumb { flex: 0 0 auto; width: 4.5rem; aspect-ratio: 16 / 9; border-radius: var(--r-sm); background: var(--stage); border: 1px solid var(--line); overflow: hidden; display: grid; place-items: center; color: #9aabb8; }
+.point-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.point-thumb svg { opacity: 0.7; }

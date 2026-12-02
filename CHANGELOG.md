@@ -8,6 +8,10 @@ and the 0.9.0b4 to 0.9.0b8 sections were rewritten by hand from the git-cliff ou
 
 ## [Unreleased]
 
+### Added
+- Patrol countdown on Live and Overview (current point, dwell, next point, seconds to the next move, or why it is holding: person tracked, manual control, Assist trial, off). The sentry status now reports `next_move_at` as wall-clock epoch seconds (it was an internal monotonic value), plus `as_of`, `next_point` and `holding_reason`. Read-only; patrol behaviour and timings are unchanged.
+- Preset thumbnails on each position in the Patrol editor (lazy loaded, placeholder when no snapshot exists).
+
 ## [0.9.0b8] - 2026-12-01
 
 ### Added

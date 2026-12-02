@@ -87,7 +87,7 @@ curl -s --cookie cookies.txt -H "X-CSRF-Token: $TOKEN" \
 | GET | `/api/v1/logs?limit=&level=&before=` | Redacted log records, newest first. `limit` is 1 to 500. |
 | GET | `/api/v1/events?camera=&log_level=` | Server sent events. `503 busy` above 16 clients. |
 | GET | `/api/v1/sentry` | Every camera's patrol and the movement gate. |
-| GET | `/api/v1/cameras/{cam}/sentry` | One patrol: config, live state and available presets. |
+| GET | `/api/v1/cameras/{cam}/sentry` | One patrol: config, live state and available presets. | State includes `next_move_at` (epoch seconds, null while holding), `as_of`, `next_point` and `holding_reason` (`""`, `tracking`, `manual`, `assist`, `error`, `off`).
 | POST | `/api/v1/cameras/{cam}/sentry` | Configure or enable the patrol. |
 | DELETE | `/api/v1/cameras/{cam}/sentry` | Disable the patrol and drop its points. |
 | POST | `/api/v1/cameras/{cam}/sentry/hold` | `{"seconds": 1-300, "reason"?}` stands the patrol down. It resumes on its own when the time is up. |

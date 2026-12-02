@@ -9,6 +9,7 @@ import { ApiError, cameraPath, del, pageUrl, post, put } from "../api.js";
 import { cam, cameras, snapshot, toast } from "../store.js";
 import { LiveCanvas, canDecode } from "./player.js";
 import { PrivacyCard } from "./privacy.js";
+import { PatrolNow, usePatrolStatus } from "./patrolnow.js";
 
 const SNAPSHOT_MS = 5000;
 const HOLD_MS = 200;
@@ -553,6 +554,7 @@ export function LivePage() {
   const [note, setNote] = useState("");
   const dialog = useRef(null);
   const phone = usePhone();
+  const patrolStatus = usePatrolStatus(cam.value);
   const current = cameras.value.find((c) => c.id === cam.value);
   const name = state && state.camera ? state.camera.name || cam.value : current ? current.name : cam.value;
 
@@ -576,6 +578,7 @@ export function LivePage() {
   const waitNote = waiting ? html`<div class="alert tone-warn" role="status">
           Waiting for the camera to connect and be adopted. Live video starts after that.</div>` : null;
   const stage = html`<${Stage} name=${name} ptz=${ptz} onHelp=${openHelp} announce=${setNote} />`;
+  const patrolNow = html`<${PatrolNow} status=${patrolStatus} />`;
   const help = html`<${StageHelp} />`;
   const srNote = html`<p class="sr-only" aria-live="polite">${note}</p>`;
   const presets = html`<${PresetsPanel} presets=${state.presets} ptz=${ptz} />`;
@@ -587,9 +590,9 @@ export function LivePage() {
     <${Fragment}>
       <div class="live">
         ${phone
-          ? html`<${Fragment}>${waitNote}${stage}${controls}${presets}${help}${srNote}${streams}${health}${privacy}</${Fragment}>`
+          ? html`<${Fragment}>${waitNote}${stage}${controls}${patrolNow}${presets}${help}${srNote}${streams}${health}${privacy}</${Fragment}>`
           : html`<${Fragment}>
-            <div class="stack">${waitNote}${stage}${help}${srNote}${presets}${streams}</div>
+            <div class="stack">${waitNote}${stage}${patrolNow}${help}${srNote}${presets}${streams}</div>
             <aside class="stack" aria-label="Controls">${health}${privacy}${controls}</aside>
           </${Fragment}>`}
       </div>
