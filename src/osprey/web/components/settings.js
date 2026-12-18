@@ -4,7 +4,7 @@ import { confirmAction } from "./confirm.js";
 import { Card, Help } from "./common.js";
 import { BackupCard } from "./backup.js";
 import { act, refreshState } from "../actions.js";
-import { cameraPath, put } from "../api.js";
+import { cameraPath, post, put } from "../api.js";
 import { cam, session, snapshot } from "../store.js";
 
 const CODECS = ["h264", "h265", "mjpg"];
@@ -61,17 +61,47 @@ export function SettingsPage() {
   const state = snapshot.value;
   const value = session.value;
   const camera = state ? state.camera : null;
+  const [rebooting, setRebooting] = useState(false);
+
+  async function reboot() {
+    if (!camera || camera.connected === false || rebooting) return;
+    const confirmed = await confirmAction({
+      title: "Reboot camera?",
+      message: "The camera will disconnect and reconnect in about a minute. Live video and PTZ control will pause briefly.",
+      confirmLabel: "Reboot camera",
+      danger: true,
+    });
+    if (!confirmed) return;
+    setRebooting(true);
+    try {
+      const result = await act(
+        post(cameraPath(cam.value, "/reboot")),
+        (r) => r.message || "Camera reboot requested.",
+      );
+      if (result) await refreshState().catch(() => {});
+    } finally {
+      setRebooting(false);
+    }
+  }
+
   return html`
     <div class="grid">
       <${Card} id="camera-title" title="Camera">
-        ${camera
-          ? html`<dl class="kv">
-              <dt>Name</dt><dd>${camera.name}</dd>
-              <dt>Model</dt><dd>${camera.model || "unknown"}</dd>
-              <dt>Firmware</dt><dd>${camera.firmware || "unknown"}</dd>
-              <dt>Adopted</dt><dd>${camera.adopted ? "yes" : "no"}</dd>
-            </dl>`
-          : html`<p class="muted">No camera is connected yet.</p>`}
+        <div class="stack">
+          ${camera
+            ? html`<dl class="kv">
+                <dt>Name</dt><dd>${camera.name}</dd>
+                <dt>Model</dt><dd>${camera.model || "unknown"}</dd>
+                <dt>Firmware</dt><dd>${camera.firmware || "unknown"}</dd>
+                <dt>Adopted</dt><dd>${camera.adopted ? "yes" : "no"}</dd>
+              </dl>`
+            : html`<p class="muted">No camera is connected yet.</p>`}
+          <div class="row">
+            <button type="button" class="danger"
+              disabled=${!camera || camera.connected === false || rebooting}
+              onClick=${reboot}>${rebooting ? "Rebooting…" : "Reboot camera"}</button>
+          </div>
+        </div>
       </${Card}>
 
       <${Card} id="frigate-title" title="Frigate" actions=${html`<${Help} term="the Frigate address" doc="frigate-connection.md">Osprey uses this address to read and write Frigate settings for autotracking and Assist. It is the address of the Frigate web interface, not of the camera.</${Help}>`}>

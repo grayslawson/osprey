@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from osprey import assist_scope
 from osprey import onvif
 from osprey import webapi
 from osprey import websecurity
@@ -342,7 +343,7 @@ def test_cameras_and_state_snapshot(served: Any) -> None:
     status, body = client.json("GET", "/api/v1/cameras")
     assert status == 200
     assert body["cameras"] == [{"id": "default", "name": "front gate", "model": "UVC G5 PTZ", "support": "supported",
-                                "adopted": True, "ptz": True, "status": "IDLE"}]
+                                "adopted": True, "connected": True, "ptz": True, "status": "IDLE"}]
     status, state = client.json("GET", "/api/v1/cameras/default/state")
     assert status == 200
     assert state["ptz"]["status"] == "IDLE" and state["ptz"]["error"] is None
@@ -528,6 +529,95 @@ def test_stop_and_recover_paths(served: Any) -> None:
     server.web.recover_hook = lambda _services: (False, "watchdog busy")
     status, body = client.json("POST", "/api/v1/cameras/default/ptz/recover")
     assert status == 409 and body["error"]["message"] == "watchdog busy"
+
+
+def test_camera_reboot_auth_scope_and_readonly(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert assist_scope.route_scope("POST", "/cameras/default/reboot") is None
+
+    monkeypatch.delenv("OSPREY_ADMIN_PASSWORD_HASH", raising=False)
+    monkeypatch.delenv("OSPREY_ADMIN_PASSWORD_FILE", raising=False)
+    monkeypatch.delenv("OSPREY_ADMIN_AUTH", raising=False)
+    locked_service, _ = make(auth=onvif.AdminAuth.from_environment())
+    locked_server = started(locked_service)
+    try:
+        status, body = Client(locked_server).json("POST", "/api/v1/cameras/default/reboot")
+        assert status == 503 and body["error"]["code"] == "auth_not_configured"
+    finally:
+        locked_server.stop()
+
+    auth = onvif.AdminAuth(onvif.AdminAuth.hash_password("correct horse", iterations=100_000))
+    service, _ = make(auth=auth)
+    service.backend.reboot_camera = lambda: (True, "ok", 0)
+    server = started(service)
+    server.web.assist = assist_scope.AssistLink("t" * 20, frozenset(assist_scope.SCOPES), "http://127.0.0.1:9")
+    try:
+        client = Client(server)
+        assert client.json("POST", "/api/v1/cameras/default/reboot")[0] == 401
+        bearer = Client(server, {"Authorization": "Bearer " + "t" * 20})
+        status, body = bearer.json("POST", "/api/v1/cameras/default/reboot")
+        assert status == 403 and body["error"]["code"] == "assist_scope"
+        assert client.login("correct horse") == 200
+        status, body = client.json("POST", "/api/v1/cameras/default/reboot", csrf=False)
+        assert status == 403 and body["error"]["code"] == "csrf"
+    finally:
+        server.stop()
+
+    _, ro_recorder = make()
+    readonly = onvif.Services(ro_recorder.backend(), host="192.0.2.10", port=8001, read_only=True)
+    ro_server = started(readonly)
+    try:
+        status, body = Client(ro_server).json("POST", "/api/v1/cameras/default/reboot")
+        assert status == 404 and body["error"]["code"] == "disabled"
+    finally:
+        ro_server.stop()
+
+
+def test_camera_reboot_paths_and_status_codes(served: Any) -> None:
+    server, service, recorder = served
+    client = Client(server)
+    client.session()
+
+    assert client.json("POST", "/api/v1/cameras/nope/reboot")[0] == 404
+
+    service.backend.camera_connected = lambda: False
+    status, body = client.json("POST", "/api/v1/cameras/default/reboot")
+    assert status == 409 and body["error"]["code"] == "camera_disconnected"
+
+    service.backend.camera_connected = lambda: True
+    service.backend.reboot_camera = None
+    status, body = client.json("POST", "/api/v1/cameras/default/reboot")
+    assert status == 409 and body["error"]["code"] == "reboot_refused"
+
+    service.backend.reboot_camera = lambda: (False, "throttled", 42)
+    status, headers, raw = client.request("POST", "/api/v1/cameras/default/reboot", {})
+    assert status == 429 and headers["retry-after"] == "42"
+    assert json.loads(raw)["error"]["code"] == "throttled"
+
+    service.backend.reboot_camera = lambda: (False, "write_error", 0)
+    status, body = client.json("POST", "/api/v1/cameras/default/reboot")
+    assert status == 502 and body["error"]["code"] == "reboot_failed"
+
+    calls: list[int] = []
+
+    def do_reboot() -> tuple[bool, str, int]:
+        calls.append(1)
+        return True, "ok", 0
+
+    service.backend.reboot_camera = do_reboot
+    status, body = client.json("POST", "/api/v1/cameras/default/reboot")
+    assert status == 202 and body["ok"] is True and "minute" in body["message"]
+    assert calls == [1]
+
+    # Non-PTZ cameras can still be rebooted over the management channel.
+    fixed_service, _ = make(a_camera(ptz=False))
+    fixed_service.backend.reboot_camera = lambda: (True, "ok", 0)
+    fixed_server = started(fixed_service)
+    try:
+        fixed_client = Client(fixed_server)
+        fixed_client.session()
+        assert fixed_client.json("POST", "/api/v1/cameras/default/reboot")[0] == 202
+    finally:
+        fixed_server.stop()
 
 
 def test_watchdog_health_signal_is_surfaced(served: Any) -> None:

@@ -194,6 +194,12 @@ disabled. It never asks for video again, and nothing streams. Report your real
 values, with `enabled: true`, and the controller arms the stream immediately.
 `[MEASURED]`
 
+### 2.6 Reboot
+
+`Reboot {}` on the `secure_transfer` control channel asks the camera to reboot.
+The camera drops its WebSocket connections without sending a reply and dials back
+after booting. `[INFERRED]`
+
 ---
 
 ## 3. Media

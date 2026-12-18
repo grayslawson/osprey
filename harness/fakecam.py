@@ -51,6 +51,8 @@ class Camera:
     def __init__(self, mac: str, ip: str, media: Path, managed: bool, password: str) -> None:
         self.mac, self.ip, self.media, self.managed, self.password = mac, ip, media, managed, password
         self.pushing: set[str] = set()
+        self._stop_push = threading.Event()
+        self._push_threads: list[threading.Thread] = []
 
     # ------------------------------------------------------------ discovery
 
@@ -69,7 +71,19 @@ class Camera:
 
     # ------------------------------------------------------ control channel
 
+    def _stop_pushing(self) -> None:
+        self._stop_push.set()
+        for thread in self._push_threads:
+            thread.join(timeout=2)
+        self._push_threads.clear()
+        self.pushing.clear()
+        self._stop_push = threading.Event()
+
     def adopt(self, host: str, port: int) -> None:
+        while self._adopt_once(host, port):
+            time.sleep(0.5)
+
+    def _adopt_once(self, host: str, port: int) -> bool:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.check_hostname = False
@@ -82,66 +96,93 @@ class Camera:
                 time.sleep(1)
         else:
             print(f"fakecam: cannot reach the controller at {host}:{port}", file=sys.stderr)
-            return
-        sock.sendall(
-            b"GET /camera/1.0/ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: close, Upgrade\r\n"
-            b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: secure_transfer\r\n"
-            + f"camera-mac: {self.mac.replace(':', '').upper()}\r\n".encode()
-            + b"camera-model: UVC G5 PTZ\r\nadopted: false\r\n\r\n"
-        )
-        if b"101" not in sock.recv(1024):
-            print("fakecam: the controller refused the upgrade", file=sys.stderr)
-            return
-        ids = iter(range(1001, 10**9))
+            return False
+        rebooted = False
+        try:
+            sock.sendall(
+                b"GET /camera/1.0/ws HTTP/1.1\r\nUpgrade: websocket\r\nConnection: close, Upgrade\r\n"
+                b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Protocol: secure_transfer\r\n"
+                + f"camera-mac: {self.mac.replace(':', '').upper()}\r\n".encode()
+                + b"camera-model: UVC G5 PTZ\r\nadopted: false\r\n\r\n"
+            )
+            if b"101" not in sock.recv(1024):
+                print("fakecam: the controller refused the upgrade", file=sys.stderr)
+                return False
+            ids = iter(range(1001, 10**9))
 
-        def send(name: str, payload: dict[str, Any], reply_to: int = 0) -> None:
-            message = envelope.Envelope(function_name=name, payload=payload, message_id=next(ids),
-                                        in_response_to=reply_to, sender=envelope.CAMERA,
-                                        recipient=envelope.CONTROLLER)
-            ws.send(sock, message.to_json())
+            def send(name: str, payload: dict[str, Any], reply_to: int = 0) -> None:
+                message = envelope.Envelope(function_name=name, payload=payload, message_id=next(ids),
+                                            in_response_to=reply_to, sender=envelope.CAMERA,
+                                            recipient=envelope.CONTROLLER)
+                ws.send(sock, message.to_json())
 
-        send(envelope.HELLO, HELLO)
-        print(f"fakecam: connected to {host}:{port} and said hello", file=sys.stderr)
-        reader = ws.FrameReader()
-        sock.settimeout(None)
-        while True:
-            chunk = sock.recv(65536)
-            if not chunk:
-                print("fakecam: the controller closed the control channel", file=sys.stderr)
-                return
-            for frame in reader.feed(chunk):
-                if frame.opcode not in (ws.Opcode.BINARY, ws.Opcode.TEXT):
-                    continue
-                try:
-                    message = envelope.decode(frame.payload)
-                except envelope.DecodeError:
-                    continue
-                if message.function_name == envelope.HELLO:
-                    continue
-                send(message.function_name, {}, reply_to=message.message_id)
-                if message.function_name == "ChangeVideoSettings":
-                    self.arm(message.payload.get("video") or {})
+            send(envelope.HELLO, HELLO)
+            print(f"fakecam: connected to {host}:{port} and said hello", file=sys.stderr)
+            reader = ws.FrameReader()
+            sock.settimeout(None)
+            while not rebooted:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    print("fakecam: the controller closed the control channel", file=sys.stderr)
+                    return False
+                for frame in reader.feed(chunk):
+                    if frame.opcode not in (ws.Opcode.BINARY, ws.Opcode.TEXT):
+                        continue
+                    try:
+                        message = envelope.decode(frame.payload)
+                    except envelope.DecodeError:
+                        continue
+                    if message.function_name == envelope.HELLO:
+                        continue
+                    if message.function_name == "Reboot":
+                        print("fakecam: reboot requested; stopping push and reconnecting", file=sys.stderr)
+                        rebooted = True
+                        break
+                    send(message.function_name, {}, reply_to=message.message_id)
+                    if message.function_name == "ChangeVideoSettings":
+                        self.arm(message.payload.get("video") or {})
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            if rebooted:
+                self._stop_pushing()
+        return rebooted
 
     def arm(self, video: dict[str, Any]) -> None:
+        stop_event = self._stop_push
         for name, track in video.items():
             for destination in (track.get("avSerializer") or {}).get("destinations") or []:
                 target = urlsplit(destination)
                 if name not in self.pushing and target.hostname and target.port:
                     self.pushing.add(name)
-                    threading.Thread(target=self.push, args=(name, target.hostname, target.port),
-                                     daemon=True).start()
+                    thread = threading.Thread(
+                        target=self.push,
+                        args=(name, target.hostname, target.port, stop_event),
+                        daemon=True,
+                    )
+                    self._push_threads.append(thread)
+                    thread.start()
 
-    def push(self, name: str, host: str, port: int) -> None:
+    def push(self, name: str, host: str, port: int, stop_event: threading.Event) -> None:
         spec = stubcam.CODECS["h264"]
-        with socket.create_connection((host, port), timeout=10) as sock:
-            sock.sendall(stubcam.opening(self.media, name, spec))
-            print(f"fakecam: pushing {name} to {host}:{port}", file=sys.stderr)
-            timestamp = 0
-            while True:
-                for chunk in stubcam.picture_tags(self.media, 15, spec, timestamp):
-                    sock.sendall(chunk)
-                    timestamp += 67
-                    time.sleep(1 / 15)
+        try:
+            with socket.create_connection((host, port), timeout=10) as sock:
+                sock.sendall(stubcam.opening(self.media, name, spec))
+                print(f"fakecam: pushing {name} to {host}:{port}", file=sys.stderr)
+                timestamp = 0
+                while not stop_event.is_set():
+                    for chunk in stubcam.picture_tags(self.media, 15, spec, timestamp):
+                        if stop_event.is_set():
+                            return
+                        sock.sendall(chunk)
+                        timestamp += 67
+                        if stop_event.wait(1 / 15):
+                            return
+        except OSError:
+            if not stop_event.is_set():
+                raise
 
 
 def management_api(camera: Camera, cert: Path) -> None:
