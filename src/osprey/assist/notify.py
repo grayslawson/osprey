@@ -22,7 +22,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 log = logging.getLogger("osprey.assist.notify")
 
 MODES = ("off", "observe", "suggest", "act", "auto")
-EVENT_TYPES = ("suggested", "applied", "reverted", "expired")
+EVENT_TYPES = ("suggested", "applied", "reverted", "expired", "rejected")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 

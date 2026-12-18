@@ -80,11 +80,14 @@ class SurveyService:
         self._active: int | None = None
         self._geo: dict[str, sp.Geometry] = {}
         self._first: dict[str, tuple[float, bool]] = {}
-        self._last_heat = 0.0
-        self._last_zones = 0.0
+        self._last_heat: dict[str, float] = {}
+        self._last_zones: dict[str, float] = {}
         self._hooked = False
         self._zone_lock = threading.Lock()
-        self._last_dwell = 0.0
+        self._last_dwell: dict[str, float] = {}
+        for cam in list(self.e.cams):
+            self._get_geo(cam)
+        self._hook()
 
     # ------------------------------------------------------------ settings
     def mode(self) -> str:
@@ -98,6 +101,38 @@ class SurveyService:
         self._cancel.set()
 
     # --------------------------------------------------------------- start
+    @staticmethod
+    def _parse_geo(raw: Any) -> sp.Geometry | None:
+        if not isinstance(raw, dict):
+            return None
+        try:
+            geo = sp.Geometry.from_dict(raw)
+        except (KeyError, TypeError, ValueError):
+            return None
+        return geo if geo.valid() else None
+
+    def _get_geo(self, camera: str) -> sp.Geometry | None:
+        geo = self._geo.get(camera)
+        if geo is not None:
+            return geo
+        geo = self._parse_geo(self.e.store.get(f"survey_geo:{camera}"))
+        if geo is None:
+            smap = self.db.latest_map(camera, "day") or self.db.latest_map(camera, "night")
+            if smap is not None:
+                geo = self._parse_geo(smap.get("geometry"))
+        if geo is None:
+            runs = self.db.runs(camera, None, 1)
+            if runs:
+                geo = self._parse_geo(runs[0].get("geometry"))
+        if geo is None and self.cfg.fov:
+            try:
+                geo = sp.Geometry.from_config(self.cfg.fov)
+            except (KeyError, TypeError, ValueError):
+                geo = None
+        if geo is not None:
+            self._geo[camera] = geo
+        return geo
+
     def geometry(self, cs: _Cam, state: dict[str, Any] | None = None) -> sp.Geometry:
         state = state if state is not None else cs.camera.state()
         geo = sp.Geometry.from_state((state.get("ptz") or {}).get("fov"))
@@ -106,6 +141,7 @@ class SurveyService:
         if geo is None:
             raise Refused("this camera has no field-of-view calibration; give one under survey.fov")
         self._geo[cs.id] = geo
+        self.e.store.put(f"survey_geo:{cs.id}", geo.as_dict())
         return geo
 
     def start(self, camera: str, trigger: str = "manual", *, sync: bool = False) -> int:
@@ -713,7 +749,7 @@ class SurveyService:
         except OspreyError as exc:
             log.warning("survey: dwell override refused: %s", exc.code)
             return False
-        self._last_dwell = self.e.clock()
+        self._last_dwell[camera] = self.e.clock()
         return True
 
     def apply_all(self, camera: str, principal: str) -> dict[str, Any]:
@@ -939,17 +975,17 @@ class SurveyService:
     def _maintain(self, cam: str, now: float) -> None:
         cs = self.e.cams[cam]
         fr = self.cfg.frigate
-        if fr is not None and now - self._last_heat >= fr.refresh_min * 60:
-            self._last_heat = now
-            geo = self._geo.get(cam)
+        if fr is not None and now - self._last_heat.get(cam, 0.0) >= fr.refresh_min * 60:
+            self._last_heat[cam] = now
+            geo = self._get_geo(cam)
             if geo is not None:
                 refresh_heat(self.db, heat_client(fr), cam, geo, fr, now, self.cfg.projection)
                 self.propose_from_heat(cam, now)
-        if now - self._last_zones >= 30:   # Frigate forgets the runtime switch on restart and on a profile change
-            self._last_zones = now
+        if now - self._last_zones.get(cam, 0.0) >= 30:   # Frigate forgets the runtime switch on restart and on a profile change
+            self._last_zones[cam] = now
             if (w := self._osprey_writes()) is not None:
                 self.switch_zones(w.camera or "")
-        if self.mode() in ("act", "auto") and now - self._last_dwell >= 3600 * 3:
+        if self.mode() in ("act", "auto") and now - self._last_dwell.get(cam, 0.0) >= 3600 * 3:
             self.apply_dwell(cam)
         if now - getattr(self, "_last_clean", 0.0) >= 3600:
             self._last_clean = now
@@ -972,7 +1008,7 @@ class SurveyService:
         One card a week at most. It is a pending Survey proposal like any other: nothing is saved on the camera until you
         apply it, at every autonomy level. Needs Frigate heat, a map to attach it to and ``capabilities.presets`` above ``off``.
         """
-        fr, geo = self.cfg.frigate, self._geo.get(cam)
+        fr, geo = self.cfg.frigate, self._get_geo(cam)
         if fr is None or geo is None or self.e.mode("presets") == "off" or now - float(self.db.s.get(f"heat_proposal:{cam}", 0)) < 7 * 86400:
             return None
         heat = self.db.heat(cam, fr.half_life_days, scaled=False)
@@ -1106,7 +1142,7 @@ class SurveyService:
             view = {k: run.get(k) for k in ("id", "kind", "status", "trigger", "phase", "done", "total", "reason", "ts",
                                             "updated", "estimate", "moves", "map")}
         sched = self.schedule()
-        geo = self._geo.get(camera)
+        geo = self._get_geo(camera)
         return {"mode": self.mode(), "run": view, "maps": maps, "pending": self.db.count_pending(camera),
                 "busy": self.busy, "first_run": self.first_run(self.e.cams[camera]) if camera in self.e.cams else False,
                 "runs_today": self.db.runs_since(camera, 86400), "runs_limit": self.cfg.max_runs_per_day,
@@ -1119,8 +1155,11 @@ class SurveyService:
         for run in self.db.runs(None, OPEN_STATUSES, 20):
             self.db.update_run(run["id"], "interrupted", reason="Assist restarted")
         self._active = None
+        for cam in list(self.e.cams):
+            self._get_geo(cam)
 
     def purge(self) -> None:
+        self._geo.clear()
         self.db.purge()
 
 

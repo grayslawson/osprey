@@ -72,6 +72,21 @@ def _plan_moves(steps: list[dict[str, Any]]) -> bool:
     return any(step.get("lever") in ("night_view", "zoom_nudge", "preset_aim", "touch_focus") for step in steps)
 
 
+def _preset_poses(raw: list[Any]) -> dict[str, tuple[str, tuple[float, float, float]]]:
+    out: dict[str, tuple[str, tuple[float, float, float]]] = {}
+    for p in raw:
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name") or "")
+        pos = p.get("position")
+        if name and isinstance(pos, dict):
+            out[name.casefold()] = (
+                name,
+                (float(pos.get("pan", 0.0)), float(pos.get("tilt", 0.0)), float(pos.get("zoom", 0.0))),
+            )
+    return out
+
+
 @dataclass
 class _Cam:
     id: str
@@ -88,6 +103,7 @@ class _Cam:
     survey: bool = False   # a survey owns the camera: quality checks wait
     arrival_reason: str = "patrol"
     last_preset: str | None = None
+    last_presets: dict[str, tuple[str, tuple[float, float, float]]] | None = None
     sentry_hold: float = 0.0   # the patrol's own tracking_hold_sec, read from its config
 
 
@@ -107,6 +123,10 @@ class Engine:
         self._thread: threading.Thread | None = None
         self._last_cleanup = 0.0
         self.version = _v.get_version()
+        self._arrival_cbs: list[Callable[[dict[str, Any]], None]] = []
+        self._changed_cbs: list[Callable[[dict[str, Any]], None]] = []
+        self.last_events: dict[str, dict[str, dict[str, Any]]] = {}   # camera -> {"arrival": ev, "changed": ev}
+        self._seq: dict[str, int] = {}
         self.survey = SurveyService(self)
         self.patrol = SmartPatrol(self)
         self.privacy = PrivacyOffers(self)
@@ -115,10 +135,6 @@ class Engine:
             frigate.listen(self.patrol.on_event)
             frigate.listen(self.followup.on_event)
             frigate.listen(self.on_person)
-        self._arrival_cbs: list[Callable[[dict[str, Any]], None]] = []
-        self._changed_cbs: list[Callable[[dict[str, Any]], None]] = []
-        self.last_events: dict[str, dict[str, dict[str, Any]]] = {}   # camera -> {"arrival": ev, "changed": ev}
-        self._seq: dict[str, int] = {}
 
     # ------------------------------------------------------------ settings
     @property
@@ -213,6 +229,7 @@ class Engine:
             return
         with cs.lock:
             state = cs.camera.state()
+            self._check_preset_changes(cs, state)
             here = (state.get("ptz") or {}).get("position")
             if here:  # where the camera is, so a Frigate event can be placed on the survey map later
                 self.survey.db.log_position(cam_id, float(here["pan"]), float(here["tilt"]), float(here["zoom"]))
@@ -273,6 +290,29 @@ class Engine:
 
     def emit_preset_changed(self, cam_id: str, preset: str, reason: str) -> None:
         self._emit(cam_id, "changed", {"preset": preset, "reason": reason})
+
+    def _remember_preset(self, cs: _Cam, name: str, pos: dict[str, Any] | None) -> None:
+        if cs.last_presets is None or not isinstance(pos, dict):
+            return
+        cs.last_presets[name.casefold()] = (
+            name,
+            (float(pos.get("pan", 0.0)), float(pos.get("tilt", 0.0)), float(pos.get("zoom", 0.0))),
+        )
+
+    def _check_preset_changes(self, cs: _Cam, state: dict[str, Any]) -> None:
+        raw = state.get("presets")
+        if not isinstance(raw, list):
+            return
+        current = _preset_poses(raw)
+        if cs.last_presets is None:
+            cs.last_presets = current
+            return
+        prev = cs.last_presets
+        cs.last_presets = current
+        for key, (name, pose) in current.items():
+            old = prev.get(key)
+            if old is not None and any(abs(a - b) > 1e-4 for a, b in zip(pose, old[1], strict=True)):
+                self.emit_preset_changed(cs.id, name, "operator")
 
     def _emit(self, cam_id: str, kind: str, body: dict[str, Any]) -> None:
         self._seq[cam_id] = seq = self._seq.get(cam_id, 0) + 1
@@ -1072,6 +1112,9 @@ class Engine:
             self.store.update_decision(row["id"], status="failed", resolved_at=self.clock(), body={
                 "reason": f"the picture got softer ({sharp_before:.0f} to {sharp_after:.0f}), so the preset was put back"})
             raise Refused("the picture got softer after the re-aim, so the preset was put back")
+        new_pos = next((p.get("position") for p in cs.camera.presets() if int(p["token"]) == token), None)
+        self._remember_preset(cs, row["preset"], new_pos)
+        self.emit_preset_changed(cs.id, row["preset"], "assist")
         return applied
 
     def _restore_aim(self, cs: _Cam, aim: dict[str, Any]) -> None:
@@ -1190,6 +1233,8 @@ class Engine:
                     self._restore_aim(cs, applied["aim"])
                 except OspreyError as exc:
                     raise Refused(f"cannot put the preset back: {exc.code}") from None
+                self._remember_preset(cs, row["preset"], applied["aim"].get("old"))
+                self.emit_preset_changed(cs.id, row["preset"], "assist")
             if applied.get("night_view"):
                 try:
                     cs.camera.set_night_view(str(applied["point"]), None)

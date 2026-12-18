@@ -80,15 +80,19 @@ def run_eval(cfg: AssistConfig, cases_dir: str | Path, task: str = "quality.diag
     rules_answers: list[str] = []
     detail: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmp:
-        book = Baselines(Store(tmp))
-        for case in cases:
-            if task == "quality.diagnose":
-                got, rule = _diagnose_case(cfg, decider, book, levers, root, case)
-            else:
-                got, rule = _judge_case(decider, root, case)
-            results.append((case["label"], got, str(case.get("id", ""))))
-            rules_answers.append(rule)
-            detail.append({"id": case.get("id"), "label": case["label"], "answer": got, "rules": rule})
+        store = Store(tmp)
+        try:
+            book = Baselines(store)
+            for case in cases:
+                if task == "quality.diagnose":
+                    got, rule = _diagnose_case(cfg, decider, book, levers, root, case)
+                else:
+                    got, rule = _judge_case(decider, root, case)
+                results.append((case["label"], got, str(case.get("id", ""))))
+                rules_answers.append(rule)
+                detail.append({"id": case.get("id"), "label": case["label"], "answer": got, "rules": rule})
+        finally:
+            store.close()
     out = _stats(calls, results, rules_answers)
     out.update({"task": task, "mode": chosen.mode, "provider": chosen.provider, "model": chosen.model,
                 "send_frames": chosen.send_frames, "detail": detail})

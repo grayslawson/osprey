@@ -378,7 +378,7 @@ PowerShell:
 
 ```powershell
 New-Item -ItemType Directory -Force C:\osprey-pkg | Out-Null
-Invoke-WebRequest https://github.com/grayslawson/chocolatey-packages/raw/main/osprey.0.9.0-beta3.nupkg -OutFile C:\osprey-pkg\osprey.0.9.0-beta3.nupkg
+Invoke-WebRequest https://github.com/grayslawson/chocolatey-packages/raw/main/osprey.0.9.0-beta8.nupkg -OutFile C:\osprey-pkg\osprey.0.9.0-beta8.nupkg
 choco install osprey --source C:\osprey-pkg --pre
 ```
 

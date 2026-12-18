@@ -92,3 +92,82 @@ def test_the_frigate_block_needs_a_camera_map_and_keeps_its_own_login() -> None:
                 {"camera_map": {"default": "p"}, "detect_size": {"p": [0, 5]}}, {"camera_map": {"default": "p"}, "x": 1}):
         with pytest.raises(ValueError):
             acfg.parse({**OFFSET, "frigate": bad})
+
+
+def test_reaim_and_operator_preset_edits_emit_changed_and_repropose_zones(tmp_path: Path) -> None:
+    from test_assist_loop import aim_rig, aim_suggestion
+    from test_survey import SRig
+
+    # 1. Successful re-aim emits preset_changed ("assist"); failed re-aim does not.
+    (tmp_path / "aim").mkdir()
+    rig = aim_rig(tmp_path / "aim")
+    try:
+        seen: list[dict[str, Any]] = []
+        rig.engine.on_preset_changed(seen.append)
+        found = aim_suggestion(rig)
+        assert found is not None
+        rig.engine.approve(found, "console")
+        assert len(seen) == 1 and seen[0]["preset"] == "Gate" and seen[0]["reason"] == "assist"
+        seq_after_aim = rig.engine.last_events["default"]["changed"]["seq"]
+        assert seq_after_aim == 1
+        # Next tick after Assist edited the preset must not double-emit as an operator edit.
+        rig.engine.tick("default")
+        rig.engine.tick("default")
+        assert len(seen) == 1
+    finally:
+        rig.close()
+
+    (tmp_path / "soft").mkdir()
+    rig_soft = aim_rig(tmp_path / "soft")
+    try:
+        seen_soft: list[dict[str, Any]] = []
+        rig_soft.engine.on_preset_changed(seen_soft.append)
+        found = aim_suggestion(rig_soft)
+        assert found is not None
+        before = rig_soft.cam.presets[2].position
+        rig_soft.world.soften = lambda: rig_soft.cam.presets[2].position != before
+        from osprey.assist.engine import Refused
+        with pytest.raises(Refused):
+            rig_soft.engine.approve(found, "console")
+        assert seen_soft == []
+    finally:
+        rig_soft.close()
+
+    # 2. Operator preset edits detected in tick() increment /arrival changed seq and trigger repropose_preset.
+    (tmp_path / "op").mkdir()
+    srig = SRig(tmp_path / "op", presets=True,
+                survey={"frigate": {"url": "http://127.0.0.1:1", "camera": "ptz", "writer": "kestrel"}})
+    try:
+        srig.run()
+        fprop = next(p for p in srig.svc.db.proposals(camera="default") if p["type"] == "frigate")
+        first = next(iter(fprop["suggestion"]["presets"]))
+        token = next(p["token"] for p in srig.world.client.presets() if p["name"] == first)
+        srig.engine.tick("default")  # baseline snapshot of presets
+        assert "changed" not in srig.engine.last_events.get("default", {})
+
+        srig.world.client.move_absolute(pan=-0.25, tilt=0.1, zoom=0.2)
+        srig.world.client.update_preset(token)
+        srig.engine.tick("default")
+
+        ev = srig.engine.last_events["default"]["changed"]
+        assert ev["preset"] == first and ev["reason"] == "operator" and ev["seq"] == 1
+        srig.engine.tick("default")  # unchanged on next tick -> no duplicate event
+        assert srig.engine.last_events["default"]["changed"]["seq"] == 1
+
+        token_file = tmp_path / "tok"
+        token_file.write_text("t" * 40)
+        server = AssistServer(("127.0.0.1", 0), srig.engine, str(token_file))
+        server.start()
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/arrival",
+                                         headers={"Authorization": "Bearer " + "t" * 40})
+            arrival = json.load(urllib.request.urlopen(req))  # noqa: S310
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert arrival["cameras"]["default"]["changed"]["seq"] == 1
+
+        newest_fprop = [p for p in srig.svc.db.proposals(camera="default") if p["type"] == "frigate"][-1]
+        assert newest_fprop["id"] != fprop["id"] and newest_fprop["why"] == f"preset {first} changed"
+    finally:
+        srig.close()

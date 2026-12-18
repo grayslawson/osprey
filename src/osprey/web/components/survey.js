@@ -159,7 +159,7 @@ export function SurveyTab() {
 
   function choose(item) {
     return async (what) => {
-      if (what === "accept") await run(`proposals/${item.id}/accept`, {}, `${item.name} saved.`);
+      if (what === "accept") await run(`proposals/${item.id}/accept`, {}, `${item.name || (item.type === "route" ? "Patrol route" : item.type)} saved.`);
       else if (what === "reject") await run(`proposals/${item.id}/reject`, {}, "Rejected.");
       else setOpen(null);
       if (what === "accept" || what === "reject") setOpen(null);
