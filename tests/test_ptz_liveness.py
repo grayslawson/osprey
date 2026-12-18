@@ -498,6 +498,75 @@ def test_operator_recovery_needs_a_management_channel() -> None:
     assert not ctl.recover_ptz("AABBCCDDEEFF")
 
 
+def test_operator_reboot_sends_reboot_and_clears_ptz_state() -> None:
+    ctl, control, wire = _harness()
+    adoption.apply_hello(control.camera, HELLO_PAYLOAD)
+    mac = control.camera.mac
+    ctl._continuous_moves[mac] = controller.ContinuousMove(Position(), 500, time.monotonic() + 5)
+    ctl._ptz_recovery[mac] = controller.PtzRecovery(attempts=3, exhausted=True)
+    ctl._watchdog_strikes[mac] = 2
+    ctl._rearm_sec[mac] = 1200.0
+
+    accepted, code, retry_after = ctl.reboot_camera(mac)
+    assert (accepted, code, retry_after) == (True, "ok", 0)
+    assert wire.names() == [ptz.REBOOT]
+    assert wire.sent()[0].payload == {}
+    assert ctl.reboot_requests_total == 1
+    assert len(ctl._reboot_times[mac]) == 1
+    assert mac not in ctl._continuous_moves
+    assert mac not in ctl._ptz_recovery
+    assert mac not in ctl._watchdog_strikes
+    assert mac not in ctl._rearm_sec
+
+
+def test_operator_reboot_requires_a_management_channel() -> None:
+    ctl = controller.Controller(cert=Path("unused.pem"), ingest_host="10.0.0.1")
+    assert ctl.reboot_camera("AABBCCDDEEFF") == (False, "disconnected", 0)
+
+    ptz_ctl, ptz_session, _ = _harness(subprotocol=ptz.PTZ_SUBPROTOCOL)
+    assert ptz_ctl.reboot_camera(ptz_session.camera.mac) == (False, "disconnected", 0)
+
+
+def test_operator_reboot_enforces_cooldown_and_hourly_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    ctl, control, wire = _harness()
+    mac = control.camera.mac
+
+    assert ctl.reboot_camera(mac) == (True, "ok", 0)
+    now[0] = 1020.0
+    assert ctl.reboot_camera(mac) == (False, "throttled", 40)
+    assert ctl.reboot_suppressed_total == 1
+
+    now[0] = 1000.0 + controller.REBOOT_COOLDOWN_SEC + 1.0
+    assert ctl.reboot_camera(mac) == (True, "ok", 0)
+    assert ctl.reboot_requests_total == 2
+
+    now[0] = 1200.0
+    accepted, code, retry_after = ctl.reboot_camera(mac)
+    assert accepted is False and code == "throttled"
+    assert retry_after == 3400
+    assert ctl.reboot_suppressed_total == 2
+    assert wire.names().count(ptz.REBOOT) == 2
+
+    now[0] = 1000.0 + controller.REBOOT_WINDOW_SEC + 1.0
+    assert ctl.reboot_camera(mac) == (True, "ok", 0)
+    assert ctl.reboot_requests_total == 3
+
+
+def test_operator_reboot_handles_write_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    ctl, control, wire = _harness()
+    mac = control.camera.mac
+
+    def fail(_data: bytes) -> None:
+        raise OSError("broken pipe")
+
+    monkeypatch.setattr(wire, "sendall", fail)
+    assert ctl.reboot_camera(mac) == (False, "write_error", 0)
+    assert ctl.reboot_requests_total == 0
+    assert ctl._reboot_times.get(mac, []) == []
+
+
 def test_watchdog_config_is_bounded() -> None:
     with pytest.raises(ValueError):
         controller.PtzWatchdog(reply_timeout_sec=0.0)

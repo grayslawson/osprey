@@ -590,6 +590,8 @@ class Backend:
     # PTZ watchdog contract). None means the backend has none, and recovery
     # falls back to a position poll, whose motor-state reply clears a timeout.
     recover_ptz: Callable[[], bool] | None = None
+    # Request a camera reboot over the management channel: (accepted, code, retry_after_sec).
+    reboot_camera: Callable[[], tuple[bool, str, int]] | None = None
     # Machine-readable PTZ liveness (see Controller.ptz_health).
     ptz_health: Callable[[], dict[str, object]] = dict
     # Whether the camera's management socket is up right now (for /healthz, /metrics).

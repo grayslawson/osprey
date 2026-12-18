@@ -95,12 +95,14 @@ _PRESET_NAME_MAX: Final = 64
 class ApiError(Exception):
     """A request the API refuses, rendered as ``{error:{code,message,hint}}``."""
 
-    def __init__(self, status: HTTPStatus, code: str, message: str, hint: str = "") -> None:
+    def __init__(self, status: HTTPStatus, code: str, message: str, hint: str = "",
+                 headers: tuple[tuple[str, str], ...] = ()) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
         self.hint = hint
+        self.headers = headers
 
     def body(self) -> dict[str, object]:
         error: dict[str, object] = {"code": self.code, "message": self.message}
@@ -641,6 +643,9 @@ class WebApp:
         elif rest == "/ptz/recover" and method == "POST":
             self._drain(h)
             status, result = self.ptz_recover(services)
+        elif rest == "/reboot" and method == "POST":
+            self._drain(h)
+            status, result = self.camera_reboot(services)
         elif rest == "/presets" and method == "GET":
             status, result = HTTPStatus.OK, {"presets": self._presets(services)}
         elif rest == "/presets" and method == "POST":
@@ -1092,6 +1097,7 @@ class WebApp:
             "model": camera.model if camera is not None else "",
             "support": camera.support if camera is not None else "",
             "adopted": bool(camera is not None and camera.adopted),
+            "connected": bool(services.backend.camera_connected()),
             "ptz": services.ptz_enabled,
             "status": ptz_state(camera, enabled=services.ptz_enabled)["status"],
         }
@@ -1380,6 +1386,54 @@ class WebApp:
         log.info("operator requested PTZ recovery: %s", message)
         return HTTPStatus.ACCEPTED, {"ok": True, "message": message}
 
+    def camera_reboot(self, services: "Services") -> tuple[HTTPStatus, dict[str, object]]:
+        """Request a camera reboot over its management channel."""
+        camera = services.backend.camera()
+        if camera is None or not services.backend.camera_connected():
+            raise ApiError(
+                HTTPStatus.CONFLICT,
+                "camera_disconnected",
+                "the camera is not connected",
+                "Wait for the camera to connect before rebooting it.",
+            )
+        hook = services.backend.reboot_camera
+        if hook is None:
+            raise ApiError(
+                HTTPStatus.CONFLICT,
+                "reboot_refused",
+                "this backend cannot reboot the camera",
+            )
+        accepted, code, retry_after = hook()
+        self._wake()
+        if accepted:
+            log.warning("operator requested camera reboot: mac=%s", camera.mac)
+            return HTTPStatus.ACCEPTED, {
+                "ok": True,
+                "message": "Reboot requested. The camera will disconnect and reconnect in about a minute.",
+            }
+        if code == "throttled":
+            wait = max(1, int(retry_after))
+            raise ApiError(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                "throttled",
+                f"reboot rate limit reached; try again in {wait} s",
+                "At most 2 reboots per hour (with a 60 s cooldown) are allowed.",
+                headers=(("Retry-After", str(wait)),),
+            )
+        if code == "disconnected":
+            raise ApiError(
+                HTTPStatus.CONFLICT,
+                "camera_disconnected",
+                "the camera is not connected",
+                "Wait for the camera to connect before rebooting it.",
+            )
+        raise ApiError(
+            HTTPStatus.BAD_GATEWAY,
+            "reboot_failed",
+            "could not send the reboot command to the camera",
+            "Check the camera connection and try again.",
+        )
+
     # ------------------------------------------------------------ presets
 
     def _thumb_key(self, services: "Services", token: int) -> tuple[int, int]:
@@ -1601,7 +1655,7 @@ class WebApp:
 
     def _send_error(self, h: "_Handler", error: ApiError) -> None:
         self._drain(h)
-        self._send_json(h, error.status, error.body())
+        self._send_json(h, error.status, error.body(), headers=error.headers)
 
     # ------------------------------------------------------------- static
 
@@ -1725,6 +1779,8 @@ class WebApp:
         last_presets = state["presets"]
         last_adopted = state["camera"] is not None and bool(
             isinstance(state["camera"], dict) and state["camera"].get("adopted"))
+        last_connected = state["camera"] is not None and bool(
+            isinstance(state["camera"], dict) and state["camera"].get("connected"))
         now = time.monotonic()
         last_write = now
         last_streams = now
@@ -1745,9 +1801,11 @@ class WebApp:
                 seq = max(seq, int(str(entry.get("seq", seq))))
                 frames.append(sse_frame("log", entry, event_id=seq))
             adopted = camera is not None and camera.adopted
-            if adopted != last_adopted:
+            connected = bool(services.backend.camera_connected())
+            if adopted != last_adopted or connected != last_connected:
                 frames.append(sse_frame("adoption", {"adopted": adopted, "camera": self._camera_summary(camera_id, services)}))
                 last_adopted = adopted
+                last_connected = connected
             presets = self._presets(services)
             if presets != last_presets:
                 frames.append(sse_frame("preset", {"presets": presets}))

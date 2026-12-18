@@ -231,3 +231,48 @@ def test_phone_live_tab_order_follows_the_screen(optional_tabs: Any) -> None:
         browser.close()
     assert zones == ["picture", "pad", "zoom", "controls", "presets"], zones
 
+
+def test_settings_reboot_camera_confirms_before_posting() -> None:
+    service, _ = make()
+    reboot_calls: list[int] = []
+
+    def do_reboot() -> tuple[bool, str, int]:
+        reboot_calls.append(1)
+        return True, "ok", 0
+
+    service.backend.reboot_camera = do_reboot
+    server = onvif.OnvifServer(service, port=0)
+    server.start()
+    try:
+        with sync_api.sync_playwright() as p:
+            browser = browsers.launch(p)
+            tab = browser.new_page(viewport={"width": 1280, "height": 900})
+            tab.goto(f"http://127.0.0.1:{server.port}/#/settings")
+            tab.locator("section[aria-labelledby='camera-title'] dl.kv").wait_for()
+            reboot_btn = tab.get_by_role("button", name="Reboot camera")
+            reboot_btn.wait_for()
+            assert not reboot_btn.is_disabled()
+
+            reboot_btn.click()
+            dialog = tab.get_by_role("alertdialog", name="Reboot camera?")
+            dialog.wait_for()
+            assert tab.evaluate("document.activeElement.textContent") == "Cancel"
+            tab.get_by_role("button", name="Cancel").click()
+            dialog.wait_for(state="detached")
+            assert reboot_calls == []
+
+            reboot_btn.click()
+            dialog.wait_for()
+            dialog.get_by_role("button", name="Reboot camera").click()
+            dialog.wait_for(state="detached")
+            wait_until(tab, "() => document.body.textContent.includes('Reboot requested.')")
+            assert reboot_calls == [1]
+
+            service.backend.camera_connected = lambda: False
+            tab.reload()
+            tab.locator("section[aria-labelledby='camera-title'] dl.kv").wait_for()
+            assert tab.get_by_role("button", name="Reboot camera").is_disabled()
+            browser.close()
+    finally:
+        server.stop()
+

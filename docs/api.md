@@ -51,6 +51,9 @@ curl -s --cookie cookies.txt -H "X-CSRF-Token: $TOKEN" \
   `GET /api/v1/cameras`. An unknown ID returns `404`.
 - Five failed sign ins from one address start an exponential lockout of up
   to five minutes, answered with `429` and `Retry-After`.
+- Camera reboots are capped at 2 per rolling hour per camera (with a 60 second
+  cooldown between operator requests), answered with `429 throttled` and
+  `Retry-After`.
 - A PTZ command from the API counts as a person for arbitration, so it holds
   Frigate off for `ptz.manual_hold_sec`. See
   [Frigate integration](frigate-integration.md#manual-control-and-autotracking).
@@ -62,7 +65,7 @@ curl -s --cookie cookies.txt -H "X-CSRF-Token: $TOKEN" \
 | GET | `/api/v1/session` | Auth mode (`locked`, `password` or `disabled`), whether you are signed in, and the CSRF token. |
 | POST | `/api/v1/session` | Sign in with `{"password"}`. `401` for a wrong password, `429` when throttled. |
 | DELETE | `/api/v1/session` | Sign out. |
-| GET | `/api/v1/cameras` | Registered cameras with adoption and PTZ status. |
+| GET | `/api/v1/cameras` | Registered cameras with connection, adoption and PTZ status. |
 | GET | `/api/v1/cameras/{cam}/state` | One snapshot: `camera`, `ptz`, `streams`, `presets`, `health`, `frigate`, `media`, `endpoints` and `server`. |
 | GET | `/api/v1/cameras/{cam}/health` | Plain language checks. Each has `id`, `label`, `status` (`ok`, `warn` or `bad`), `detail` and `actions`. |
 | GET | `/api/v1/cameras/{cam}/live?track=` | WebSocket upgrade: live H.264 for WebCodecs (first message JSON `{codec}`, then one binary message per frame: key flag, 8 byte time in microseconds, Annex B). `409 no_live` for an H.265 or idle track. Eight viewers at most. |
@@ -75,6 +78,7 @@ curl -s --cookie cookies.txt -H "X-CSRF-Token: $TOKEN" \
 | POST | `/api/v1/cameras/{cam}/ptz/home` | Go to the preset named `home`. `404 no_home` if there is none. |
 | POST | `/api/v1/cameras/{cam}/ptz/home/save` | Save the current view as `home`. |
 | POST | `/api/v1/cameras/{cam}/ptz/recover` | Recycle a stuck PTZ channel. Same as **Recover PTZ** in the console. |
+| POST | `/api/v1/cameras/{cam}/reboot` | Reboot the camera over its management channel. `202` accepted, `409 camera_disconnected`, `429 throttled` (with `Retry-After`). |
 | GET | `/api/v1/cameras/{cam}/presets` | Presets with `token`, `name`, `home`, `position` and `thumbnail`. |
 | POST | `/api/v1/cameras/{cam}/presets` | `{"name"}` saves the current view. `201`. |
 | PUT | `/api/v1/cameras/{cam}/presets/{token}` | Update the preset to the current view. |

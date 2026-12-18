@@ -22,7 +22,7 @@ camera ID.
 | GET | `/api/v1/session` | Mode (`locked`, `password`, `disabled`), authentication state, CSRF token. |
 | POST | `/api/v1/session` | Sign in with `{"password"}`. `401` wrong password, `429` throttled. |
 | DELETE | `/api/v1/session` | Sign out. |
-| GET | `/api/v1/cameras` | Registered cameras with adoption and PTZ status. |
+| GET | `/api/v1/cameras` | Registered cameras with connection, adoption and PTZ status. |
 | GET | `/api/v1/cameras/{cam}/state` | Full snapshot: camera, `ptz`, `streams`, `presets`, `health`, `frigate`, `media`, `endpoints`, `server`. |
 | GET | `/api/v1/cameras/{cam}/health` | Plain-language checks, each with `id`, `label`, `status` (`ok`, `warn`, `bad`), `detail`, `actions`. |
 | GET | `/api/v1/cameras/{cam}/snapshot.jpg` | Latest JPEG. `503` until one exists. |
@@ -32,6 +32,7 @@ camera ID.
 | POST | `/api/v1/cameras/{cam}/ptz/home` | Go to the preset named Home. `404 no_home` if none. |
 | POST | `/api/v1/cameras/{cam}/ptz/home/save` | Save the current view as Home. |
 | POST | `/api/v1/cameras/{cam}/ptz/recover` | Recover a stuck PTZ state. Uses the `recover_hook` or backend `recover_ptz()` when installed (the watchdog seam), otherwise a position poll. |
+| POST | `/api/v1/cameras/{cam}/reboot` | Reboot the camera over its management channel. `202` accepted, `409 camera_disconnected`, `429 throttled` (with `Retry-After`). |
 | GET | `/api/v1/cameras/{cam}/presets` | Presets with `token`, `name`, `home`, `position`, `thumbnail`. |
 | POST | `/api/v1/cameras/{cam}/presets` | `{name}` saves the current view. `201`. |
 | PUT | `/api/v1/cameras/{cam}/presets/{token}` | Update the preset to the current view. |
@@ -66,3 +67,5 @@ Heartbeat comments are sent every 15 seconds.
 - Request sockets time out after 30 seconds of inactivity.
 - Login: five free failures per client address, then exponential lockout up to
   five minutes.
+- Reboot: at most two requests per rolling hour per camera, with a 60 second
+  cooldown between operator requests (`429 throttled` with `Retry-After`).

@@ -13,6 +13,7 @@ ask for it.
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import re
 import selectors
@@ -62,6 +63,7 @@ PTZ_RECOVERY_REARM_MAX_SEC: Final = 3600.0
 # at most this many requests per rolling hour per camera.
 REBOOT_MAX_PER_HOUR: Final = 2
 REBOOT_WINDOW_SEC: Final = 3600.0
+REBOOT_COOLDOWN_SEC: Final = 60.0
 # How long a preset write waits for the camera's acknowledgement. The G5's
 # reply shape for `Preset` config is not fully characterised, so a missing ack
 # is logged but not treated as a refusal; an explicit error reply is.
@@ -349,6 +351,7 @@ class Controller:
         # Reboot throttle: request times (monotonic) in the rolling window, the
         # next re-arm wait, and lifetime counters for /metrics.
         self._reboot_times: dict[str, list[float]] = {}
+        self._reboot_lock = threading.Lock()
         self._rearm_sec: dict[str, float] = {}
         self.reboot_requests_total = 0
         self.reboot_suppressed_total = 0
@@ -891,22 +894,62 @@ class Controller:
 
     def _maybe_reboot(self, session: Session, mac: str, now: float) -> None:
         """Ask the camera to reboot unless the hourly cap is reached."""
-        recent = [t for t in self._reboot_times.get(mac, []) if now - t < REBOOT_WINDOW_SEC]
-        self._reboot_times[mac] = recent
-        if len(recent) >= REBOOT_MAX_PER_HOUR:
-            self.reboot_suppressed_total += 1
-            log.warning(
-                "camera reboot skipped: mac=%s: already requested %d reboot(s) in the last hour (cap %d)",
-                mac, len(recent), REBOOT_MAX_PER_HOUR,
-            )
-            return
-        self._reboot_times[mac].append(now)
-        self.reboot_requests_total += 1
+        with self._reboot_lock:
+            recent = [t for t in self._reboot_times.get(mac, []) if now - t < REBOOT_WINDOW_SEC]
+            self._reboot_times[mac] = recent
+            if len(recent) >= REBOOT_MAX_PER_HOUR:
+                self.reboot_suppressed_total += 1
+                log.warning(
+                    "camera reboot skipped: mac=%s: already requested %d reboot(s) in the last hour (cap %d)",
+                    mac, len(recent), REBOOT_MAX_PER_HOUR,
+                )
+                return
+            self._reboot_times[mac].append(now)
+            self.reboot_requests_total += 1
         log.error("requesting camera reboot: mac=%s", mac)
         try:
             session.request(ptz.REBOOT, ptz.reboot())
         except (OSError, ssl.SSLError):
             pass
+
+    def reboot_camera(self, mac: str) -> tuple[bool, str, int]:
+        """Operator request: ask the camera to reboot over its management socket."""
+        session = self._control_session(mac)
+        if session is None:
+            return False, "disconnected", 0
+        with self._reboot_lock:
+            now = time.monotonic()
+            recent = [t for t in self._reboot_times.get(mac, []) if now - t < REBOOT_WINDOW_SEC]
+            self._reboot_times[mac] = recent
+            if recent and now - recent[-1] < REBOOT_COOLDOWN_SEC:
+                retry_after = max(1, math.ceil(REBOOT_COOLDOWN_SEC - (now - recent[-1])))
+                self.reboot_suppressed_total += 1
+                log.warning(
+                    "camera reboot skipped: mac=%s: cooldown active (%d s remaining)",
+                    mac, retry_after,
+                )
+                return False, "throttled", retry_after
+            if len(recent) >= REBOOT_MAX_PER_HOUR:
+                retry_after = max(1, math.ceil(REBOOT_WINDOW_SEC - (now - recent[0])))
+                self.reboot_suppressed_total += 1
+                log.warning(
+                    "camera reboot skipped: mac=%s: already requested %d reboot(s) in the last hour (cap %d)",
+                    mac, len(recent), REBOOT_MAX_PER_HOUR,
+                )
+                return False, "throttled", retry_after
+            self._continuous_moves.pop(mac, None)
+            self._ptz_recovery.pop(mac, None)
+            self._watchdog_strikes.pop(mac, None)
+            self._rearm_sec.pop(mac, None)
+            try:
+                session.request(ptz.REBOOT, ptz.reboot())
+            except (OSError, ssl.SSLError) as exc:
+                log.warning("camera reboot write failed: mac=%s: %s", mac, exc)
+                return False, "write_error", 0
+            self._reboot_times[mac].append(now)
+            self.reboot_requests_total += 1
+        log.warning("operator requested camera reboot: mac=%s", mac)
+        return True, "ok", 0
 
     # --------------------------------------------------------------------- timers
 

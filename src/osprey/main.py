@@ -707,6 +707,10 @@ def build(options: Options) -> Stack:
             mac = selected_mac()
             return control.recover_ptz(mac) if mac else False
 
+        def selected_reboot() -> tuple[bool, str, int]:
+            mac = selected_mac()
+            return control.reboot_camera(mac) if mac else (False, "disconnected", 0)
+
         def selected_health() -> dict[str, object]:
             mac = selected_mac()
             return control.ptz_health(mac) if mac else {
@@ -742,6 +746,7 @@ def build(options: Options) -> Stack:
             move_refusal=selected_refusal,
             set_encoder=selected_encoder,
             recover_ptz=selected_recover,
+            reboot_camera=selected_reboot,
             ptz_health=selected_health,
             camera_connected=lambda: (mac := selected_mac()) is not None and control.is_connected(mac),
             reboot_counters=lambda: {
