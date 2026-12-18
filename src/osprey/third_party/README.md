@@ -1,7 +1,7 @@
 # Vendored code
 
 `raptor_vision/` is the core of [raptor-vision](https://github.com/grayslawson/raptor-vision) (MIT), copied unchanged at the
-commit in `raptor_vision/COMMIT` (0.4.0 is untagged, so the SHA is the pin; `VERSION` is the library version): `types`, `providers`,
+commit in `raptor_vision/COMMIT` (`VERSION` is `0.4.0`, pinned at commit `4cfbddac8d0f99c3da2ee23eb349f82ee661b3ab`): `types`, `providers`,
 `tasks`, `labels`, `label`, `geometry`, `interest`, `frigate`, `heat`, `mapstore` and `schema`. It is
 standard library plus Pillow. The optional extras (`segment`, `entry`) are not copied.
 

@@ -264,7 +264,7 @@ One writer per Frigate. `survey.frigate.writer` says who:
 |---|---|
 | `off` (default) | Nothing is proposed to Frigate. Survey still reads Frigate's events for heat. |
 | `osprey` | Each survey adds a **Frigate zones** proposal. You accept it in the Survey tab; Osprey then writes the zones through raptor-vision's Frigate writer. It needs `survey.frigate.camera`, the camera's name in Frigate, and for Frigate's admin API an `api_key_file` if auth is on. |
-| `kestrel` | Osprey does not write. Kestrel fetches the zones from `GET /api/v1/assist/survey/frigate.json?camera=<id>&kind=day` (same bearer token as the rest of Assist's API) and writes them, with the camera's presets for switching sets. |
+| `kestrel` | Osprey does not write. Kestrel fetches the zones from `GET /survey/frigate.json?camera=<id>&kind=day` (Assist's link-token route; use `listen.link_token_file` or Assist's bearer token) and writes them, with the camera's presets for switching sets. |
 
 With `osprey`, the writer reads Frigate first and refuses anything it should not do: an unsupported Frigate
 version (0.17 and 0.18 only), a zone or camera that is locked (a name ending `_locked`, or `[locked]` in

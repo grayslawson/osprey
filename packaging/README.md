@@ -5,7 +5,6 @@ install steps are in [`docs/installation.md`](../docs/installation.md).
 
 | Path | What it builds | Published to |
 |---|---|---|
-| `pypi/` | The `osprey` entry point of the `osprey-ptz` wheel built from the root `pyproject.toml`. A transitional launcher until `specs/002-python-package-cli` lands. | PyPI |
 | `npm/` | `@osprey-ptz/cli`, a launcher that runs `doctor`, `probe`, `protect-guard` and `version` from the release image. | npm, by the release workflow |
 | `homebrew/osprey.rb` | A formula that installs the `osprey doctor` launcher. | The `grayslawson/homebrew-osprey` tap, via `scripts/sync-homebrew-tap.sh` |
 | `chocolatey/` | A package that copies `compose.release.yaml` to `%ProgramData%\osprey` and starts nothing. | A Chocolatey feed, via `scripts/sync-chocolatey-feed.sh` |

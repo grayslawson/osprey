@@ -120,7 +120,7 @@ def test_discovery_payloads() -> None:
     img = cfgs["homeassistant/image/osprey_cam1_assist/suggestion_before/config"]
     assert img["image_topic"] == f"{P}/image/before" and img["content_type"] == "image/jpeg"
     ev = cfgs["homeassistant/event/osprey_cam1_assist/suggestion/config"]
-    assert ev["event_types"] == ["suggested", "applied", "reverted", "expired"]
+    assert ev["event_types"] == ["suggested", "applied", "reverted", "expired", "rejected"]
     pend = cfgs["homeassistant/sensor/osprey_cam1_assist/pending/config"]
     assert pend["json_attributes_topic"] == f"{P}/state/pending_attrs"
     assert cfgs["homeassistant/button/osprey_cam1_assist/approve_newest/config"]["command_topic"].endswith("approve_newest")
@@ -199,8 +199,10 @@ def test_publish_decision_sensors_event_images() -> None:
     n.publish_decision({**DECISION, "status": "applied"}, "applied")
     assert json.loads(ad.last(f"{P}/event/suggestion"))["event_type"] == "applied"
     assert ad.topics().count(f"{P}/image/after") == 1  # images only for suggested
+    n.publish_decision({**DECISION, "status": "rejected"}, "rejected")
+    assert json.loads(ad.last(f"{P}/event/suggestion")) == {"event_type": "rejected", "id": 7}
     n.publish_decision(DECISION, "weird")
-    assert ad.topics().count(f"{P}/event/suggestion") == 2
+    assert ad.topics().count(f"{P}/event/suggestion") == 3
 
 
 def test_frames_not_published_when_disabled() -> None:

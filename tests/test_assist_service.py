@@ -200,7 +200,10 @@ def test_without_a_link_token_file_the_link_route_stays_closed(tmp_path: Path) -
 def test_settings_change_modes_and_the_kill_switch(stack: Stack) -> None:
     status, body = stack.call("POST", "/settings", {"capabilities": {"quality": {"mode": "observe"}}})
     assert status == 200 and body["capabilities"]["quality"]["mode"] == "observe"
-    assert stack.call("POST", "/settings", {"capabilities": {"patrol": {"mode": "act"}}})[0] == 409
+    for cap in ("patrol", "followup", "presets", "survey"):
+        status, body = stack.call("POST", "/settings", {"capabilities": {cap: {"mode": "act"}}})
+        assert status == 200 and body["capabilities"][cap]["mode"] == "act", cap
+    assert stack.call("POST", "/settings", {"capabilities": {"bogus": {"mode": "act"}}})[0] == 409
     assert stack.call("POST", "/settings", {"capabilities": {"quality": {"mode": "reckless"}}})[0] == 409
     assert stack.call("POST", "/settings", {"surprise": 1})[0] == 409
     status, body = stack.call("POST", "/settings", {"enabled": False})

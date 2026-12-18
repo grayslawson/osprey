@@ -328,7 +328,7 @@ def test_the_set_is_asserted_again_after_a_frigate_restart_or_a_profile_change(t
             for cause in ("restart", "profile change"):
                 for z in zones.values():
                     z["enabled"] = True                      # what Frigate does on either
-                rig.svc._last_zones, rig.svc._last_heat = 0.0, rig.svc.e.clock()   # heat has its own pass
+                rig.svc._last_zones["default"], rig.svc._last_heat["default"] = 0.0, rig.svc.e.clock()   # heat has its own pass
                 rig.svc._maintain("default", rig.svc.e.clock())
                 assert {n for n, z in zones.items() if z["enabled"]} == {n for n in zones if n.startswith("rv_door_1_")}, cause
         finally:
@@ -359,3 +359,109 @@ def test_heat_can_come_from_kestrel() -> None:
     assert fr is not None and heat_client(fr).base == "http://k"
     with pytest.raises(ValueError):
         acfg.parse({"survey": {"frigate": {"url": "http://f", "heat_from": "kestrel"}}})
+
+
+def test_geo_persists_across_restart_so_heat_refresh_and_status_keep_working(tmp_path: Path) -> None:
+    from osprey.assist.decide import Decider
+    from osprey.assist.engine import Engine
+    from osprey.assist.providers import build_provider
+    from osprey.assist.store import Store
+    from survey_world import GEO, StubFrigate
+
+    with StubFrigate() as frigate:
+        rig = SRig(tmp_path, survey={"frigate": {"url": frigate.url, "camera": "ptz"}})
+        try:
+            rig.run()
+            assert rig.svc.status("default")["calibrated"] is True
+            state_dir = rig.cfg.state_dir
+            raw_cfg = {
+                "enabled": True,
+                "storage": {"dir": str(state_dir)},
+                "capabilities": {"survey": {"mode": "suggest"}, "quality": {"mode": "off"}, "presets": {"mode": "suggest"}},
+                "survey": {"settle_sec": 1, "zoom_settle_sec": 1, "panorama_ppd": 4, "max_zoom_ins": 4,
+                           "schedule": None, "frigate": {"url": frigate.url, "camera": "ptz"}},
+            }
+        finally:
+            rig.store.close()
+
+        # Simulate an Assist restart: new Store + Engine against the same state_dir, without running a new survey.
+        try:
+            cfg = acfg.parse(raw_cfg)
+            store2 = Store(state_dir, clock=rig.clock)
+            try:
+                providers = {n: build_provider(n, p) for n, p in cfg.providers.items()}
+                eng2 = Engine(cfg, store2, {"default": rig.world.client},
+                              Decider(cfg.tasks, providers, store2.log_call), clock=rig.clock, sleep=rig.clock.sleep)
+                assert eng2.survey._geo.get("default") is not None
+                assert eng2.survey.status("default")["calibrated"] is True
+
+                # Even if survey_geo kv was missing (legacy DB), it reconstructs from the stored map.
+                store2._run("DELETE FROM kv WHERE key='survey_geo:default'")
+                eng2.survey._geo.clear()
+                assert eng2.survey.status("default")["calibrated"] is True
+                assert eng2.survey._geo.get("default") is not None
+
+                now = rig.clock()
+                pan, tilt = GEO.pan_of(-100), GEO.tilt_of(20)
+                eng2.survey.db.log_position("default", pan, tilt, 0.0)
+                rig.clock.now += 10
+                frigate.events = [{"start_time": now + 5, "label": "car", "data": {"box": [0.4, 0.4, 0.2, 0.2]}}] * 15
+                eng2.survey._maintain("default", rig.clock())
+
+                assert eng2.survey.db.heat("default", 14, scaled=False)
+                busy = [p for p in eng2.survey.db.proposals(camera="default") if p.get("region") == "heat"]
+                assert busy and busy[0]["name"] == "Busy spot 1"
+            finally:
+                store2.close()
+        finally:
+            rig.world.close()
+
+
+def test_maintain_tracks_timers_per_camera_without_starvation(tmp_path: Path) -> None:
+    from osprey.assist.decide import Decider
+    from osprey.assist.engine import Engine
+    from osprey.assist.store import Store
+    from assist_world import Clock
+    from survey_world import GEO, PanoWorld, StubFrigate
+
+    clock = Clock()
+    with StubFrigate() as frigate:
+        (tmp_path / "c1").mkdir()
+        (tmp_path / "c2").mkdir()
+        w1 = PanoWorld(tmp_path / "c1", clock, presets=True)
+        w2 = PanoWorld(tmp_path / "c2", clock, presets=True)
+        try:
+            (tmp_path / "state").mkdir()
+            cfg = acfg.parse({
+                "enabled": True,
+                "storage": {"dir": str(tmp_path / "state")},
+                "capabilities": {"survey": {"mode": "act"}, "quality": {"mode": "off"}, "presets": {"mode": "suggest"}},
+                "survey": {"schedule": None, "frigate": {"url": frigate.url, "camera": "ptz"}},
+            })
+            store = Store(cfg.state_dir, clock=clock)
+            try:
+                eng = Engine(cfg, store, {"north": w1.client, "south": w2.client},
+                             Decider(cfg.tasks, {}, store.log_call), clock=clock, sleep=clock.sleep)
+                for cam in ("north", "south"):
+                    eng.survey._geo[cam] = GEO
+                    eng.survey.db.log_position(cam, 0.0, 0.0, 0.0)
+                    smap = eng.survey.db.add_map(1, cam, "day", {"geometry": GEO.as_dict(), "coverage": 1.0,
+                                                                 "regions": [], "extent": [-180, -90, 180, 90]})
+                    eng.survey.db.add_proposal(smap, cam, "route", {"dwell": {"BackPorch": 15.0}}, "pending")
+
+                now = clock() + 10
+                clock.now = now
+                frigate.events = [{"start_time": now - 5, "label": "car", "data": {"box": [0.4, 0.4, 0.2, 0.2]}}] * 12
+
+                eng.survey.housekeeping()
+
+                for cam in ("north", "south"):
+                    assert eng.survey._last_heat.get(cam) == now, cam
+                    assert eng.survey._last_zones.get(cam) == now, cam
+                    assert eng.survey._last_dwell.get(cam) == now, cam
+                    assert eng.survey.db.heat(cam, 14, scaled=False), cam
+            finally:
+                store.close()
+        finally:
+            w1.close()
+            w2.close()

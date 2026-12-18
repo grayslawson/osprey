@@ -18,6 +18,7 @@ from typing import Any, Final
 from urllib.parse import parse_qs, urlsplit
 
 from . import backup
+from .config import IMPLEMENTED
 from .engine import Engine, Refused
 from .privacy_offer import PrivacyRefused
 from .survey_run import Refused as SurveyRefused
@@ -351,8 +352,8 @@ class _Handler(BaseHTTPRequestHandler):
             mode = body.get("mode") if isinstance(body, dict) else None
             if mode not in MODES:
                 raise Refused(f"mode must be one of {', '.join(MODES)}")
-            if name not in ("quality", "survey"):
-                raise Refused(f"{name} arrives in a later release")
+            if name not in IMPLEMENTED:
+                raise Refused(f"unknown capability {name}")
         if "enabled" in data:
             if not isinstance(data["enabled"], bool):
                 raise Refused("enabled must be true or false")
