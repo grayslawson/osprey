@@ -8,7 +8,7 @@ paho-mqtt==2.1.0
 pillow==13.0.0
 playwright==1.66.0
 pytest==9.1.1
-ruff==0.17.6
+ruff==0.17.7
 twine==7.0.0
 zeep==5.0.0
 types-paho-mqtt==1.6.0.20240321
