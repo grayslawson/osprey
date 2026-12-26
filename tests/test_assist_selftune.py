@@ -25,7 +25,7 @@ def compose_rig(tmp: Path, stub: StubModels, **over: Any) -> Rig:
     rig.engine.decider = Decider(rig.cfg.tasks, providers, rig.store.log_call)
     goto(rig, "Gate")
     rig.warm()
-    rig.store._run("DELETE FROM decisions")          # warming asked the model once and may have filed a card: start clean
+    rig.store._execute("DELETE FROM decisions")          # warming asked the model once and may have filed a card: start clean
     rig.store.put("aim_compose_at:default:Gate", 0)
     return rig
 
@@ -51,7 +51,7 @@ def test_a_badly_framed_view_becomes_a_small_reaim_card_once_a_week(tmp_path: Pa
             assert rig.cam.presets[2].position == before                                              # nothing moved yet
             assert row["model_json"]["source"] == "compose"
             asked = len(stub.requests)
-            rig.store._run("DELETE FROM decisions")
+            rig.store._execute("DELETE FROM decisions")
             rig.clock.now += 3 * 86400
             assert rig.engine._compose_aim(rig.engine.cams["default"], "Gate", b"x") is None          # asked this week already
             assert len(stub.requests) == asked

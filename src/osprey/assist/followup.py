@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
+import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
@@ -69,6 +70,7 @@ def zoom_step(area: float, target: float, base: float, cap: float) -> float:
 class Followup:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
+        self._lock = threading.Lock()
         self.cands: dict[str, _Cand] = {}
         self.done: dict[str, float] = {}
 
@@ -85,46 +87,57 @@ class Followup:
         if self.mode() == "off" or ev.label not in self.cfg.labels or ev.score < self.cfg.min_score or ev.box is None:
             return
         if ev.kind == "end":
-            self.cands.pop(ev.id, None)
+            with self._lock:
+                self.cands.pop(ev.id, None)
             return
         size = self.engine.cfg.frigate.detect_size.get(ev.camera) if self.engine.cfg.frigate else None
-        if size is None or ev.id in self.done:
+        if size is None:
             return
         cx, cy, _ = box_geometry(ev.box, size)
-        cand = self.cands.get(ev.id)
-        if cand is None:
-            if len(self.cands) >= MAX_CANDIDATES:
-                self.cands.pop(next(iter(self.cands)))
-            self.cands[ev.id] = _Cand(ev, ev.ts, (cx, cy, ev.ts))
-            return
-        if cand.prev and ev.ts > cand.prev[2]:
-            cand.speed = math.hypot(cx - cand.prev[0], cy - cand.prev[1]) / (ev.ts - cand.prev[2])
-        cand.prev = (cx, cy, ev.ts)
-        cand.event = ev
+        with self._lock:
+            if ev.id in self.done:
+                return
+            cand = self.cands.get(ev.id)
+            if cand is None:
+                if len(self.cands) >= MAX_CANDIDATES:
+                    self.cands.pop(next(iter(self.cands)))
+                self.cands[ev.id] = _Cand(ev, ev.ts, (cx, cy, ev.ts))
+                return
+            if cand.prev and ev.ts > cand.prev[2]:
+                cand.speed = math.hypot(cx - cand.prev[0], cy - cand.prev[1]) / (ev.ts - cand.prev[2])
+            cand.prev = (cx, cy, ev.ts)
+            cand.event = ev
 
     # ---------------------------------------------------------------- tick
     def tick(self, cs: _Cam, state: dict[str, Any], sentry: dict[str, Any]) -> None:
         """Called each poll with the camera lock held. At most one follow-up per call."""
-        if self.mode() == "off" or not self.cands:
+        if self.mode() == "off":
             return
         fcam = self.engine.frigate_camera(cs.id)
         now = self.engine.clock()
-        for eid, cand in list(self.cands.items()):
-            if cand.event.camera != fcam:
-                continue
-            if now - cand.event.ts > (self.engine.cfg.frigate.event_fresh_sec if self.engine.cfg.frigate else 30):
-                del self.cands[eid]          # went quiet: Frigate stopped updating it
-                continue
-            if now - cand.first < self.cfg.min_event_age_sec:
-                continue
-            if not self._eligible(cand):
-                continue
-            del self.cands[eid]
-            self.done[eid] = now
-            if len(self.done) > 1000:
-                self.done = {k: v for k, v in self.done.items() if now - v < 3600}
-            self._follow(cs, state, sentry, cand)
-            return
+        fresh_sec = self.engine.cfg.frigate.event_fresh_sec if self.engine.cfg.frigate else 30
+        picked: _Cand | None = None
+        with self._lock:
+            if not self.cands:
+                return
+            for eid, cand in list(self.cands.items()):
+                if cand.event.camera != fcam:
+                    continue
+                if now - cand.event.ts > fresh_sec:
+                    del self.cands[eid]          # went quiet: Frigate stopped updating it
+                    continue
+                if now - cand.first < self.cfg.min_event_age_sec:
+                    continue
+                if not self._eligible(cand):
+                    continue
+                del self.cands[eid]
+                self.done[eid] = now
+                if len(self.done) > 1000:
+                    self.done = {k: v for k, v in self.done.items() if now - v < 3600}
+                picked = cand
+                break
+        if picked is not None:
+            self._follow(cs, state, sentry, picked)
 
     def _frac(self, cand: _Cand) -> float:
         size = self.engine.cfg.frigate.detect_size[cand.event.camera]  # type: ignore[union-attr]  # checked in on_event
@@ -170,20 +183,21 @@ class Followup:
         base = float(eng.store.get(f"fu_zoom:{cs.id}:{preset}:{ev.label}", self.cfg.zoom))
         zoom = zoom_step(area, self.cfg.target_box_frac, base, self.cfg.max_zoom)
         started = eng.clock()
-        eng.store.spend(cs.id, "followup")
-        eng.store.spend(cs.id, "move")
-        eng.store.spend(cs.id, "move")
         frame: bytes | None = None
         outcome = "done"
+        held = False
         try:
             try:
-                held = cs.camera.hold(self.cfg.max_away_sec + 10, "assist-followup")
+                held = bool(cs.camera.hold(self.cfg.max_away_sec + 10, "assist-followup"))
             except OspreyError as exc:
                 outcome = f"skipped: cannot pause the patrol ({exc.code})"
                 return
             if not held:
                 outcome = "skipped: could not pause the patrol"
                 return
+            eng.store.spend(cs.id, "followup")
+            eng.store.spend(cs.id, "move")
+            eng.store.spend(cs.id, "move")
             try:
                 cs.camera.center(x, y, zoom)
                 eng.sleep(self.cfg.settle_sec)
@@ -202,10 +216,11 @@ class Followup:
             except OspreyError as exc:
                 outcome = f"could not return: {exc.code}"
         finally:
-            try:
-                cs.camera.release()
-            except OspreyError:
-                pass
+            if held:
+                try:
+                    cs.camera.release()
+                except OspreyError:
+                    pass
             extra: dict[str, Any] = {"preset": preset, "zoom": zoom}
             if frame is not None:
                 extra.update(self._keep(cs, ev, preset, frame))
@@ -229,4 +244,6 @@ class Followup:
         return extra
 
     def status(self, cam: str) -> dict[str, Any]:
-        return {"mode": self.mode(), "waiting": len(self.cands), "log": self.engine.store.get(f"followup_log:{cam}", [])[-10:]}
+        with self._lock:
+            waiting = len(self.cands)
+        return {"mode": self.mode(), "waiting": waiting, "log": self.engine.store.get(f"followup_log:{cam}", [])[-10:]}

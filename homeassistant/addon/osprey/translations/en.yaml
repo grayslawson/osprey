@@ -44,6 +44,25 @@ configuration:
       Password for the console on the direct port (the Web UI button). The
       sidebar panel does not need it: Home Assistant signs you in. Leave it
       empty to keep the direct port locked.
+  onvif_username:
+    name: "ONVIF username"
+    description: >-
+      Username for ONVIF authentication. Defaults to frigate so Frigate
+      autotracking commands are recognised as the autotracker.
+  onvif_password:
+    name: "ONVIF password"
+    description: >-
+      Password for ONVIF authentication. Leave empty to keep generated or
+      existing credentials.
+  rtsp_username:
+    name: "RTSP username"
+    description: >-
+      Username for RTSP stream authentication.
+  rtsp_password:
+    name: "RTSP password"
+    description: >-
+      Password for RTSP stream authentication. Leave empty to keep generated or
+      existing credentials.
   security:
     name: "Security mode"
     description: >-

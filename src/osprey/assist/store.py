@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS people_xy(camera TEXT, preset TEXT, ts REAL, event_id
 CREATE INDEX IF NOT EXISTS people_xy_at ON people_xy(camera, preset, ts);
 CREATE TABLE IF NOT EXISTS visits(camera TEXT, point TEXT, scene TEXT, start REAL, end REAL);
 CREATE INDEX IF NOT EXISTS visits_start ON visits(camera, start);
-CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 _NAME = re.compile(r"^[0-9]{8}[a-z]?_[0-9a-f]{8}$")
 
@@ -66,8 +66,10 @@ class Store:
         path = self.dir / "assist.db"
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.executescript(_SCHEMA)
+        with self._lock:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.executescript(_SCHEMA)
+            self._db.execute("DELETE FROM kv WHERE value IS NULL")
         for suffix in ("", "-wal", "-shm"):
             try:
                 os.chmod(str(path) + suffix, 0o600)
@@ -78,17 +80,32 @@ class Store:
         with self._lock:
             self._db.close()
 
-    def _run(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Cursor:
+    def _fetchone(self, sql: str, args: tuple[Any, ...] = ()) -> sqlite3.Row | None:
         with self._lock:
-            return self._db.execute(sql, args)
+            row: sqlite3.Row | None = self._db.execute(sql, args).fetchone()
+            return row
+
+    def _fetchall(self, sql: str, args: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
+    def _execute(self, sql: str, args: tuple[Any, ...] = ()) -> tuple[int, int]:
+        with self._lock:
+            cur = self._db.execute(sql, args)
+            return int(cur.rowcount), int(cur.lastrowid or 0)
 
     # ------------------------------------------------------------------ kv
     def get(self, key: str, default: Any = None) -> Any:
-        row = self._run("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
-        return json.loads(row["value"]) if row else default
+        row = self._fetchone("SELECT value FROM kv WHERE key=?", (key,))
+        if row is None or row["value"] is None:
+            return default
+        try:
+            return json.loads(row["value"])
+        except (ValueError, TypeError):
+            return default
 
     def put(self, key: str, value: Any) -> None:
-        self._run("INSERT OR REPLACE INTO kv(key, value) VALUES(?, ?)", (key, json.dumps(value)))
+        self._execute("INSERT OR REPLACE INTO kv(key, value) VALUES(?, ?)", (key, json.dumps(value)))
 
     # -------------------------------------------------------------- frames
     def save_frame(self, jpeg: bytes, kind: str = "q") -> str:
@@ -121,35 +138,35 @@ class Store:
                    frame: str | None = None) -> int:
         now = self.clock()
         hour = time.localtime(now).tm_hour
-        cur = self._run("INSERT INTO samples(ts,camera,preset,scene,hour,source,metrics,frame) VALUES(?,?,?,?,?,?,?,?)",
-                        (now, camera, preset, scene, hour, source, json.dumps(metrics), frame))
-        return int(cur.lastrowid or 0)
+        _, lastrowid = self._execute("INSERT INTO samples(ts,camera,preset,scene,hour,source,metrics,frame) VALUES(?,?,?,?,?,?,?,?)",
+                                     (now, camera, preset, scene, hour, source, json.dumps(metrics), frame))
+        return lastrowid
 
     def samples_since(self, camera: str, preset: str, scene: str, since: float) -> list[tuple[float, dict[str, Any]]]:
-        rows = self._run("SELECT ts, metrics FROM samples WHERE camera=? AND preset=? AND scene=? AND ts>? ORDER BY ts",
-                         (camera, preset, scene, since)).fetchall()
+        rows = self._fetchall("SELECT ts, metrics FROM samples WHERE camera=? AND preset=? AND scene=? AND ts>? ORDER BY ts",
+                              (camera, preset, scene, since))
         return [(r["ts"], json.loads(r["metrics"])) for r in rows]
 
     # ----------------------------------------------------------- baselines
     def baseline(self, camera: str, preset: str, scene: str, hour: int, metric: str) -> tuple[int, float, float] | None:
-        row = self._run("SELECT n,mean,var FROM baselines WHERE camera=? AND preset=? AND scene=? AND hour=? AND metric=?",
-                        (camera, preset, scene, hour, metric)).fetchone()
+        row = self._fetchone("SELECT n,mean,var FROM baselines WHERE camera=? AND preset=? AND scene=? AND hour=? AND metric=?",
+                             (camera, preset, scene, hour, metric))
         return (int(row["n"]), float(row["mean"]), float(row["var"])) if row else None
 
     def set_baseline(self, camera: str, preset: str, scene: str, hour: int, metric: str,
                      n: int, mean: float, var: float) -> None:
-        self._run("INSERT OR REPLACE INTO baselines VALUES(?,?,?,?,?,?,?,?,?)",
-                  (camera, preset, scene, hour, metric, n, mean, var, self.clock()))
+        self._execute("INSERT OR REPLACE INTO baselines VALUES(?,?,?,?,?,?,?,?,?)",
+                      (camera, preset, scene, hour, metric, n, mean, var, self.clock()))
 
     # ----------------------------------------------------------- decisions
     def add_decision(self, row: dict[str, Any], body: dict[str, Any]) -> int:
-        cur = self._run(
+        _, lastrowid = self._execute(
             "INSERT INTO decisions(ts,camera,capability,preset,scene,trigger,problem,confidence,source,status,"
             "structural,expires_at,before_frame,after_frame,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (self.clock(), row["camera"], row.get("capability", "quality"), row["preset"], row["scene"], row["trigger"],
              row["problem"], row["confidence"], row["source"], row["status"], int(bool(row.get("structural"))),
              row.get("expires_at"), row.get("before_frame"), row.get("after_frame"), json.dumps(body)))
-        return int(cur.lastrowid or 0)
+        return lastrowid
 
     def update_decision(self, decision_id: int, **fields: Any) -> None:
         body_patch = fields.pop("body", None)
@@ -167,7 +184,7 @@ class Store:
             self._db.execute(f"UPDATE decisions SET {names} WHERE id=?", (*fields.values(), decision_id))  # noqa: S608
 
     def decision(self, decision_id: int) -> dict[str, Any] | None:
-        row = self._run("SELECT * FROM decisions WHERE id=?", (decision_id,)).fetchone()
+        row = self._fetchone("SELECT * FROM decisions WHERE id=?", (decision_id,))
         return self._decision(row) if row else None
 
     def decisions(self, *, statuses: tuple[str, ...] | None = None, camera: str | None = None,
@@ -183,12 +200,13 @@ class Store:
         if before:
             where.append("id<?")
             args.append(before)
-        rows = self._run(f"SELECT * FROM decisions WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",  # noqa: S608
-                         (*args, max(1, min(limit, 500)))).fetchall()
+        rows = self._fetchall(f"SELECT * FROM decisions WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",  # noqa: S608
+                              (*args, max(1, min(limit, 500))))
         return [self._decision(r) for r in rows]
 
     def count_decisions(self, status: str) -> int:
-        return int(self._run("SELECT COUNT(*) AS c FROM decisions WHERE status=?", (status,)).fetchone()["c"])
+        row = self._fetchone("SELECT COUNT(*) AS c FROM decisions WHERE status=?", (status,))
+        return int(row["c"]) if row else 0
 
     @staticmethod
     def _decision(row: sqlite3.Row) -> dict[str, Any]:
@@ -199,14 +217,14 @@ class Store:
 
     # ------------------------------------------------------------ feedback
     def add_feedback(self, decision_id: int, principal: str, verdict: str, reason: str = "", note: str = "") -> None:
-        self._run("INSERT INTO feedback(decision_id,ts,principal,verdict,reason,note) VALUES(?,?,?,?,?,?)",
-                  (decision_id, self.clock(), principal, verdict, reason, note[:500]))
+        self._execute("INSERT INTO feedback(decision_id,ts,principal,verdict,reason,note) VALUES(?,?,?,?,?,?)",
+                      (decision_id, self.clock(), principal, verdict, reason, note[:500]))
 
     def feedback_for(self, camera: str, preset: str, problem: str, limit: int = 3) -> list[dict[str, Any]]:
-        rows = self._run(
+        rows = self._fetchall(
             "SELECT f.verdict, f.reason, d.scene, d.body FROM feedback f JOIN decisions d ON d.id=f.decision_id "
             "WHERE d.camera=? AND d.preset=? AND d.problem=? ORDER BY f.id DESC LIMIT ?",
-            (camera, preset, problem, limit)).fetchall()
+            (camera, preset, problem, limit))
         return [{"verdict": r["verdict"], "reason": r["reason"], "scene": r["scene"],
                  "change": json.loads(r["body"]).get("change", "")} for r in rows]
 
@@ -215,27 +233,33 @@ class Store:
         """Remember an approved or rejected decision as a few-shot example. Beyond ``limit`` per camera the oldest unpinned goes."""
         if limit <= 0:
             return
-        self._run("INSERT OR REPLACE INTO exemplars(decision_id,ts,camera,preset,scene,problem,verdict,reason,change,features,frame,pinned) "
-                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT pinned FROM exemplars WHERE decision_id=?),0))",
-                  (decision_id, self.clock(), row["camera"], row["preset"], row["scene"], row["problem"], verdict, reason,
-                   row.get("change") or "", json.dumps(row.get("metrics") or {}), row.get("before_frame"), decision_id))
-        self._run("DELETE FROM exemplars WHERE pinned=0 AND camera=? AND id NOT IN "
-                  "(SELECT id FROM exemplars WHERE camera=? ORDER BY pinned DESC, id DESC LIMIT ?)",
-                  (row["camera"], row["camera"], limit))
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO exemplars(decision_id,ts,camera,preset,scene,problem,verdict,reason,change,features,frame,pinned) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,COALESCE((SELECT pinned FROM exemplars WHERE decision_id=?),0))",
+                (decision_id, self.clock(), row["camera"], row["preset"], row["scene"], row["problem"], verdict, reason,
+                 row.get("change") or "", json.dumps(row.get("metrics") or {}), row.get("before_frame"), decision_id))
+            self._db.execute(
+                "DELETE FROM exemplars WHERE pinned=0 AND camera=? AND id NOT IN "
+                "(SELECT id FROM exemplars WHERE camera=? ORDER BY pinned DESC, id DESC LIMIT ?)",
+                (row["camera"], row["camera"], limit))
 
     def exemplars(self, camera: str) -> list[dict[str, Any]]:
-        rows = self._run("SELECT * FROM exemplars WHERE camera=? ORDER BY pinned DESC, id DESC", (camera,)).fetchall()
+        rows = self._fetchall("SELECT * FROM exemplars WHERE camera=? ORDER BY pinned DESC, id DESC", (camera,))
         return [{**{k: r[k] for k in r.keys()}, "features": json.loads(r["features"]), "pinned": bool(r["pinned"])} for r in rows]  # noqa: SIM118
 
     def pin_exemplar(self, exemplar_id: int, pinned: bool, limit: int) -> bool:
         """Pin keeps the example and its picture for good. At most ``limit`` per camera. False when it does not exist or is full."""
-        row = self._run("SELECT camera FROM exemplars WHERE id=?", (exemplar_id,)).fetchone()
-        if row is None:
-            return False
-        if pinned and self._run("SELECT COUNT(*) AS c FROM exemplars WHERE camera=? AND pinned=1", (row["camera"],)).fetchone()["c"] >= limit:
-            return False
-        self._run("UPDATE exemplars SET pinned=? WHERE id=?", (int(pinned), exemplar_id))
-        return True
+        with self._lock:
+            row = self._db.execute("SELECT camera FROM exemplars WHERE id=?", (exemplar_id,)).fetchone()
+            if row is None:
+                return False
+            if pinned and self._db.execute(
+                "SELECT COUNT(*) AS c FROM exemplars WHERE camera=? AND pinned=1", (row["camera"],)
+            ).fetchone()["c"] >= limit:
+                return False
+            self._db.execute("UPDATE exemplars SET pinned=? WHERE id=?", (int(pinned), exemplar_id))
+            return True
 
     def exemplars_near(self, camera: str, preset: str, features: dict[str, Any], k: int = 3) -> list[dict[str, Any]]:
         """The k closest remembered decisions by picture measurements, the same preset first."""
@@ -246,20 +270,21 @@ class Store:
 
     def last_feedback(self, decision_id: int) -> dict[str, Any] | None:
         """The newest person's answer on one decision, ignoring the engine's own 'apply' marks."""
-        row = self._run("SELECT verdict, reason FROM feedback WHERE decision_id=? AND verdict!='apply' "
-                        "ORDER BY id DESC LIMIT 1", (decision_id,)).fetchone()
+        row = self._fetchone("SELECT verdict, reason FROM feedback WHERE decision_id=? AND verdict!='apply' "
+                             "ORDER BY id DESC LIMIT 1", (decision_id,))
         return {"verdict": row["verdict"], "reason": row["reason"]} if row else None
 
     def reject_count(self, camera: str, preset: str, problem: str) -> int:
-        return int(self._run(
+        row = self._fetchone(
             "SELECT COUNT(*) AS c FROM feedback f JOIN decisions d ON d.id=f.decision_id WHERE d.camera=? "
             "AND d.preset=? AND d.problem=? AND f.verdict='reject' AND f.reason='not_a_problem'",
-            (camera, preset, problem)).fetchone()["c"])
+            (camera, preset, problem))
+        return int(row["c"]) if row else 0
 
     # -------------------------------------------------------------- levers
     def lever(self, camera: str, preset: str, scene: str, problem: str, lever: str) -> dict[str, Any]:
-        row = self._run("SELECT * FROM levers WHERE camera=? AND preset=? AND scene=? AND problem=? AND lever=?",
-                        (camera, preset, scene, problem, lever)).fetchone()
+        row = self._fetchone("SELECT * FROM levers WHERE camera=? AND preset=? AND scene=? AND problem=? AND lever=?",
+                             (camera, preset, scene, problem, lever))
         if row is None:
             return {"good": 0, "bad": 0, "cooldown_until": 0.0, "last_dir": 0, "flips": [], "frozen": False}
         out = {k: row[k] for k in row.keys()}  # noqa: SIM118
@@ -268,69 +293,71 @@ class Store:
         return out
 
     def save_lever(self, camera: str, preset: str, scene: str, problem: str, lever: str, state: dict[str, Any]) -> None:
-        self._run("INSERT OR REPLACE INTO levers VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                  (camera, preset, scene, problem, lever, state["good"], state["bad"], state["cooldown_until"],
-                   state["last_dir"], json.dumps(state["flips"]), int(state["frozen"])))
+        self._execute("INSERT OR REPLACE INTO levers VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                      (camera, preset, scene, problem, lever, state["good"], state["bad"], state["cooldown_until"],
+                       state["last_dir"], json.dumps(state["flips"]), int(state["frozen"])))
 
     def blocked_levers(self, camera: str, preset: str, scene: str, problem: str) -> frozenset[str]:
         now = self.clock()
-        rows = self._run("SELECT lever FROM levers WHERE camera=? AND preset=? AND scene=? AND problem=? "
-                         "AND (cooldown_until>? OR frozen=1)", (camera, preset, scene, problem, now)).fetchall()
+        rows = self._fetchall("SELECT lever FROM levers WHERE camera=? AND preset=? AND scene=? AND problem=? "
+                              "AND (cooldown_until>? OR frozen=1)", (camera, preset, scene, problem, now))
         return frozenset(r["lever"] for r in rows)
 
     # ------------------------------------------------------------ profiles
     def profile(self, camera: str, preset: str, scene: str) -> dict[str, float]:
-        row = self._run("SELECT body FROM profiles WHERE camera=? AND preset=? AND scene=?",
-                        (camera, preset, scene)).fetchone()
+        row = self._fetchone("SELECT body FROM profiles WHERE camera=? AND preset=? AND scene=?",
+                             (camera, preset, scene))
         return dict(json.loads(row["body"])) if row else {}
 
     def set_profile(self, camera: str, preset: str, scene: str, body: dict[str, float]) -> None:
-        self._run("INSERT OR REPLACE INTO profiles VALUES(?,?,?,?)", (camera, preset, scene, json.dumps(body)))
+        self._execute("INSERT OR REPLACE INTO profiles VALUES(?,?,?,?)", (camera, preset, scene, json.dumps(body)))
 
     def profile_keys(self, camera: str) -> set[str]:
         keys: set[str] = set()
-        for row in self._run("SELECT body FROM profiles WHERE camera=?", (camera,)).fetchall():
+        for row in self._fetchall("SELECT body FROM profiles WHERE camera=?", (camera,)):
             keys |= set(json.loads(row["body"]))
         return keys
 
     # -------------------------------------------------------------- ledger
     def spend(self, camera: str, kind: str) -> None:
-        self._run("INSERT INTO ledger VALUES(?,?,?)", (self.clock(), camera, kind))
+        self._execute("INSERT INTO ledger VALUES(?,?,?)", (self.clock(), camera, kind))
 
     def spent(self, camera: str, kind: str, window_sec: float) -> int:
-        return int(self._run("SELECT COUNT(*) AS c FROM ledger WHERE camera=? AND kind=? AND ts>?",
-                             (camera, kind, self.clock() - window_sec)).fetchone()["c"])
+        row = self._fetchone("SELECT COUNT(*) AS c FROM ledger WHERE camera=? AND kind=? AND ts>?",
+                             (camera, kind, self.clock() - window_sec))
+        return int(row["c"]) if row else 0
 
     # ------------------------------------------------------------ patrol data
     def add_activity(self, camera: str, ts: float, event_id: str, label: str, score: float, point: str, scene: str,
                      weight: float) -> None:
-        self._run("INSERT INTO activity VALUES(?,?,?,?,?,?,?,?)", (ts, camera, event_id, label, score, point, scene, weight))
+        self._execute("INSERT INTO activity VALUES(?,?,?,?,?,?,?,?)", (ts, camera, event_id, label, score, point, scene, weight))
 
     def activity(self, camera: str, since: float) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._run("SELECT * FROM activity WHERE camera=? AND ts>=? ORDER BY ts", (camera, since))]
+        return [dict(r) for r in self._fetchall("SELECT * FROM activity WHERE camera=? AND ts>=? ORDER BY ts", (camera, since))]
 
     def add_people_xy(self, camera: str, preset: str, ts: float, event_id: str, cx: float, cy: float) -> None:
         """Where in the picture (0..1) Frigate saw a person while the camera stood at ``preset``."""
-        self._run("INSERT INTO people_xy VALUES(?,?,?,?,?,?)", (camera, preset, ts, event_id, cx, cy))
+        self._execute("INSERT INTO people_xy VALUES(?,?,?,?,?,?)", (camera, preset, ts, event_id, cx, cy))
 
     def people_xy(self, camera: str, preset: str, since: float) -> list[tuple[float, float, float]]:
-        rows = self._run("SELECT ts, cx, cy FROM people_xy WHERE camera=? AND preset=? AND ts>=? ORDER BY ts", (camera, preset, since))
+        rows = self._fetchall("SELECT ts, cx, cy FROM people_xy WHERE camera=? AND preset=? AND ts>=? ORDER BY ts", (camera, preset, since))
         return [(r["ts"], r["cx"], r["cy"]) for r in rows]
 
     def add_visit(self, camera: str, point: str, scene: str, start: float, end: float) -> None:
-        self._run("INSERT INTO visits VALUES(?,?,?,?,?)", (camera, point, scene, start, end))
+        self._execute("INSERT INTO visits VALUES(?,?,?,?,?)", (camera, point, scene, start, end))
 
     def visits(self, camera: str, since: float) -> list[dict[str, Any]]:
-        return [dict(r) for r in self._run("SELECT * FROM visits WHERE camera=? AND start>=? ORDER BY start", (camera, since))]
+        return [dict(r) for r in self._fetchall("SELECT * FROM visits WHERE camera=? AND start>=? ORDER BY start", (camera, since))]
 
     # --------------------------------------------------------- model calls
     def log_call(self, rec: dict[str, Any]) -> None:
-        self._run("INSERT INTO model_calls VALUES(?,?,?,?,?,?,?,?,?,?)",
-                  (self.clock(), rec.get("provider"), rec.get("model"), rec.get("task"), rec.get("ms"),
-                   rec.get("tokens_in"), rec.get("tokens_out"), rec.get("cost"), int(bool(rec.get("ok"))), rec.get("error")))
+        self._execute("INSERT INTO model_calls VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (self.clock(), rec.get("provider"), rec.get("model"), rec.get("task"), rec.get("ms"),
+                       rec.get("tokens_in"), rec.get("tokens_out"), rec.get("cost"), int(bool(rec.get("ok"))), rec.get("error")))
 
     def calls_today(self) -> int:
-        return int(self._run("SELECT COUNT(*) AS c FROM model_calls WHERE ts>?", (self.clock() - 86400,)).fetchone()["c"])
+        row = self._fetchone("SELECT COUNT(*) AS c FROM model_calls WHERE ts>?", (self.clock() - 86400,))
+        return int(row["c"]) if row else 0
 
     # ------------------------------------------------------------ insights
     def insights(self, camera: str, days: float = 7.0, points: int = 40) -> dict[str, Any]:
@@ -342,8 +369,8 @@ class Store:
         now = self.clock()
         start = now - days * 86400
         width = (now - start) / points
-        rows = self._run("SELECT ts, preset, metrics FROM samples WHERE camera=? AND ts>? ORDER BY ts LIMIT 50000",
-                         (camera, start)).fetchall()
+        rows = self._fetchall("SELECT ts, preset, metrics FROM samples WHERE camera=? AND ts>? ORDER BY ts LIMIT 50000",
+                              (camera, start))
         acc: dict[str, dict[str, Any]] = {}
         for row in rows:
             m = json.loads(row["metrics"])
@@ -370,14 +397,14 @@ class Store:
         days_back = max(1, int(days))
         by_day = [{"day": time.strftime("%Y-%m-%d", time.localtime(r["d"] * 86400)), "calls": r["calls"], "cost": r["cost"] or 0.0,
                    "errors": r["errors"]}
-                  for r in self._run("SELECT CAST(ts/86400 AS INTEGER) AS d, COUNT(*) AS calls, SUM(cost) AS cost, "
-                                     "SUM(1-ok) AS errors FROM model_calls WHERE ts>? GROUP BY d ORDER BY d",
-                                     (now - days_back * 86400,)).fetchall()]
-        by_task = [dict(r) for r in self._run(
+                  for r in self._fetchall("SELECT CAST(ts/86400 AS INTEGER) AS d, COUNT(*) AS calls, SUM(cost) AS cost, "
+                                          "SUM(1-ok) AS errors FROM model_calls WHERE ts>? GROUP BY d ORDER BY d",
+                                          (now - days_back * 86400,))]
+        by_task = [dict(r) for r in self._fetchall(
             "SELECT task, model, COUNT(*) AS calls, SUM(cost) AS cost, AVG(ms) AS ms FROM model_calls WHERE ts>? "
-            "GROUP BY task, model ORDER BY calls DESC", (start,)).fetchall()]
-        counts = {r["status"]: r["c"] for r in self._run(
-            "SELECT status, COUNT(*) AS c FROM decisions WHERE camera=? AND ts>? GROUP BY status", (camera, start)).fetchall()}
+            "GROUP BY task, model ORDER BY calls DESC", (start,))]
+        counts = {r["status"]: r["c"] for r in self._fetchall(
+            "SELECT status, COUNT(*) AS c FROM decisions WHERE camera=? AND ts>? GROUP BY status", (camera, start))}
         return {"camera": camera, "days": days, "start": start, "end": now, "presets": presets, "patrol": patrol,
                 "model": {"by_day": by_day, "by_task": by_task, "cost": sum(d["cost"] for d in by_day), "calls": sum(d["calls"] for d in by_day)},
                 "decisions": counts}
@@ -387,53 +414,67 @@ class Store:
                 max_frames_mb: int, pending_grace_days: float = 7) -> dict[str, int]:
         """Drop what has outlived its retention. Frames of pending or recently resolved suggestions stay."""
         now = self.clock()
-        keep: set[str] = {r["frame"] for r in self._run("SELECT frame FROM exemplars WHERE pinned=1 AND frame IS NOT NULL").fetchall()}
+        keep: set[str] = {r["frame"] for r in self._fetchall("SELECT frame FROM exemplars WHERE pinned=1 AND frame IS NOT NULL")}
         cutoff = now - pending_grace_days * 86400
-        for row in self._run("SELECT before_frame, after_frame FROM decisions WHERE status='pending' "
-                             "OR (resolved_at IS NOT NULL AND resolved_at>?) OR (resolved_at IS NULL AND ts>?)",
-                             (cutoff, cutoff)).fetchall():
+        for row in self._fetchall("SELECT before_frame, after_frame FROM decisions WHERE status='pending' "
+                                  "OR (resolved_at IS NOT NULL AND resolved_at>?) OR (resolved_at IS NULL AND ts>?)",
+                                  (cutoff, cutoff)):
             keep |= {n for n in (row["before_frame"], row["after_frame"]) if n}
         removed = 0
         entries: list[tuple[float, Path]] = []
         for path in self.frames_dir.glob("*/*.jpg"):
             try:
-                age = now - path.stat().st_mtime
+                mtime = path.stat().st_mtime
             except OSError:
                 continue
+            age = now - mtime
             limit = (followup_days if re.fullmatch(r"\d{8}f_[0-9a-f]{8}", path.stem) else frames_days) * 86400
             if path.stem in keep:
-                entries.append((path.stat().st_mtime, path))
+                entries.append((mtime, path))
                 continue
             if age > limit:
                 path.unlink(missing_ok=True)
                 removed += 1
             else:
-                entries.append((path.stat().st_mtime, path))
-        total = sum(p.stat().st_size for _, p in entries if p.exists())
-        for _, path in sorted(entries):  # oldest first, never a pending suggestion's frames
+                entries.append((mtime, path))
+        total = 0
+        sized_entries: list[tuple[float, Path, int]] = []
+        for mtime, path in entries:
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            total += size
+            sized_entries.append((mtime, path, size))
+        for _, path, size in sorted(sized_entries):  # oldest first, never a pending suggestion's frames
             if total <= max_frames_mb * 1024 * 1024:
                 break
             if path.stem in keep:
                 continue
-            total -= path.stat().st_size
+            total -= size
             path.unlink(missing_ok=True)
             removed += 1
         for folder in self.frames_dir.iterdir():
-            if folder.is_dir() and not any(folder.iterdir()):
-                folder.rmdir()
-        cur1 = self._run("DELETE FROM samples WHERE ts<?", (now - samples_days * 86400,))
-        cur2 = self._run("DELETE FROM decisions WHERE ts<? AND status NOT IN ('pending','applied')",
-                         (now - decisions_days * 86400,))
-        self._run("DELETE FROM model_calls WHERE ts<?", (now - decisions_days * 86400,))
-        self._run("DELETE FROM ledger WHERE ts<?", (now - 8 * 86400,))
-        self._run("DELETE FROM activity WHERE ts<?", (now - samples_days * 86400,))
-        self._run("DELETE FROM people_xy WHERE ts<?", (now - samples_days * 86400,))
-        self._run("DELETE FROM visits WHERE start<?", (now - samples_days * 86400,))
-        free = self._run("PRAGMA freelist_count").fetchone()[0]
-        total_pages = self._run("PRAGMA page_count").fetchone()[0]
+            try:
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+            except OSError:
+                continue
+        samples_removed, _ = self._execute("DELETE FROM samples WHERE ts<?", (now - samples_days * 86400,))
+        decisions_removed, _ = self._execute("DELETE FROM decisions WHERE ts<? AND status NOT IN ('pending','applied')",
+                                             (now - decisions_days * 86400,))
+        self._execute("DELETE FROM model_calls WHERE ts<?", (now - decisions_days * 86400,))
+        self._execute("DELETE FROM ledger WHERE ts<?", (now - 8 * 86400,))
+        self._execute("DELETE FROM activity WHERE ts<?", (now - samples_days * 86400,))
+        self._execute("DELETE FROM people_xy WHERE ts<?", (now - samples_days * 86400,))
+        self._execute("DELETE FROM visits WHERE start<?", (now - samples_days * 86400,))
+        free_row = self._fetchone("PRAGMA freelist_count")
+        total_row = self._fetchone("PRAGMA page_count")
+        free = free_row[0] if free_row else 0
+        total_pages = total_row[0] if total_row else 0
         if total_pages and free / total_pages > 0.2:
-            self._run("VACUUM")
-        return {"frames": removed, "samples": cur1.rowcount, "decisions": cur2.rowcount}
+            self._execute("VACUUM")
+        return {"frames": removed, "samples": samples_removed, "decisions": decisions_removed}
 
     def purge(self) -> None:
         """Forget everything: frames, the log and the learning."""

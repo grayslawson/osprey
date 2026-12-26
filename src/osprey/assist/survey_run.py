@@ -662,7 +662,7 @@ class SurveyService:
         if fr is None or camera != fr.camera:
             return {}
         if sug is None:
-            applied = [p for p in self.db.proposals(statuses=("applied",)) if p["type"] == "frigate"]
+            applied = [p for p in self.db.proposals(statuses=("applied",)) if p["type"] == "frigate" and "suggestion" in p]
             if not applied:
                 return {}
             sug = applied[-1]["suggestion"]
@@ -676,10 +676,13 @@ class SurveyService:
 
     def on_arrival(self, ev: dict[str, Any]) -> None:
         """Preset-arrival event (see docs/survey.md): remember where the camera is, then switch the zone set."""
-        cam = ev.get("frigate_camera") or (self._osprey_writes() or Frigate("")).camera
+        writer = self._osprey_writes()
+        cam = ev.get("frigate_camera") or (writer.camera if writer else None)
         if not cam or not isinstance(ev.get("preset"), str):
             return
         self.db.s.put(f"zones_at:{cam}", ev["preset"])
+        if writer is None:
+            return
         # Frigate takes seconds to apply a switch and the engine must not wait for it.
         threading.Thread(target=self.switch_zones, args=(cam,), daemon=True, name="zone-switch").start()
 
@@ -693,7 +696,8 @@ class SurveyService:
     def repropose_preset(self, camera: str, preset: str, pose: dict[str, float] | None = None) -> int | None:
         """New zones for one preset from the latest map and the preset's new pose; the other presets keep theirs."""
         cs = self.e.cams[camera]
-        found = [p for p in self.db.proposals(camera=camera) if p["type"] == "frigate" and p["status"] in ("applied", "offered", "pending")]
+        found = [p for p in self.db.proposals(camera=camera)
+                 if p["type"] == "frigate" and "suggestion" in p and p["status"] in ("applied", "offered", "pending")]
         if not found:
             return None
         old = found[-1]
@@ -939,7 +943,8 @@ class SurveyService:
             except OspreyError as exc:
                 raise Refused(f"Osprey refused: {exc.code}") from None
         for p in self.db.proposals(camera=camera, statuses=("applied",)):
-            self.db.update_proposal(p["id"], "reverted")
+            if p["type"] != "frigate":
+                self.db.update_proposal(p["id"], "reverted")
         self.e.store.put(f"survey_last_apply:{camera}", None)
         try:
             cs.camera.release()
@@ -964,15 +969,16 @@ class SurveyService:
         now = self.e.clock()
         if self.busy or not self.e.enabled or self.mode() == "off":
             return
+        switched: set[str] = set()
         for cam in list(self.e.cams):
             try:
-                self._maintain(cam, now)
+                self._maintain(cam, now, switched=switched)
             except (OspreyError, Refused, ConnectionError, FrigateError) as exc:
                 log.debug("survey housekeeping: %s", exc)
             except Exception:  # noqa: BLE001
                 log.exception("survey housekeeping failed")
 
-    def _maintain(self, cam: str, now: float) -> None:
+    def _maintain(self, cam: str, now: float, *, switched: set[str] | None = None) -> None:
         cs = self.e.cams[cam]
         fr = self.cfg.frigate
         if fr is not None and now - self._last_heat.get(cam, 0.0) >= fr.refresh_min * 60:
@@ -984,7 +990,11 @@ class SurveyService:
         if now - self._last_zones.get(cam, 0.0) >= 30:   # Frigate forgets the runtime switch on restart and on a profile change
             self._last_zones[cam] = now
             if (w := self._osprey_writes()) is not None:
-                self.switch_zones(w.camera or "")
+                fcam = w.camera or ""
+                if switched is None or fcam not in switched:
+                    if switched is not None:
+                        switched.add(fcam)
+                    self.switch_zones(fcam)
         if self.mode() in ("act", "auto") and now - self._last_dwell.get(cam, 0.0) >= 3600 * 3:
             self.apply_dwell(cam)
         if now - getattr(self, "_last_clean", 0.0) >= 3600:
@@ -994,7 +1004,8 @@ class SurveyService:
 
     def zone_names(self, camera: str, preset: str) -> list[str]:
         """The Frigate zone names Survey proposed for a preset (pending, offered or applied), newest set; empty when none."""
-        found = [p for p in self.db.proposals(camera=camera) if p["type"] == "frigate" and p["status"] in ("applied", "offered", "pending")]
+        found = [p for p in self.db.proposals(camera=camera)
+                 if p["type"] == "frigate" and "suggestion" in p and p["status"] in ("applied", "offered", "pending")]
         if not found:
             return []
         for name, entry in found[-1]["suggestion"].get("presets", {}).items():

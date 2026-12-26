@@ -69,6 +69,15 @@ def test_inter_tag_gap_is_twenty_bytes() -> None:
     assert len(list(d.feed(stream))) == 5
 
 
+def test_zero_size_tag_is_skipped_without_stalling() -> None:
+    d = flv.Deframer()
+    stream = _header() + _tag(9, b"") + _tag(9, b"\x18\x01\xaa")
+    tags = list(d.feed(stream))
+    assert len(tags) == 1
+    assert tags[0].body == b"\x18\x01\xaa"
+    assert len(d._buffer) == 0
+
+
 def test_stream_name_extracted_from_script_body() -> None:
     name = b"OQ5tZVhptKAFSkWG"
     body = b"\x00onMetaData" + b"streamName" + b"\x02" + len(name).to_bytes(2, "big") + name

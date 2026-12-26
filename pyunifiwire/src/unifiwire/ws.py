@@ -21,6 +21,7 @@ from typing import Final
 
 GUID: Final = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 CONTROL_PATH: Final = "/camera/1.0/ws"
+MAX_FRAME_BYTES: Final = 16 * 1024 * 1024
 
 
 class Opcode(IntEnum):
@@ -136,10 +137,13 @@ class Frame:
 
 
 class FrameReader:
-    """Accumulates bytes and yields whole frames."""
+    """Accumulates bytes and yields whole messages, reassembling fragments."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_frame_bytes: int = MAX_FRAME_BYTES) -> None:
         self._buffer = bytearray()
+        self._max_frame_bytes = max_frame_bytes
+        self._frag_opcode: Opcode | None = None
+        self._frag_buffer = bytearray()
 
     def feed(self, chunk: bytes) -> list[Frame]:
         self._buffer.extend(chunk)
@@ -152,39 +156,71 @@ class FrameReader:
 
     def _take(self) -> Frame | None:
         buf = self._buffer
-        if len(buf) < 2:
-            return None
-        raw_opcode = buf[0] & 0x0F
-        masked = bool(buf[1] & 0x80)
-        length = buf[1] & 0x7F
-        cursor = 2
-        if length == 126:
-            if len(buf) < cursor + 2:
+        while True:
+            if len(buf) < 2:
                 return None
-            length = struct.unpack(">H", buf[cursor : cursor + 2])[0]
-            cursor += 2
-        elif length == 127:
-            if len(buf) < cursor + 8:
+            fin = bool(buf[0] & 0x80)
+            raw_opcode = buf[0] & 0x0F
+            masked = bool(buf[1] & 0x80)
+            length = buf[1] & 0x7F
+            cursor = 2
+            if length == 126:
+                if len(buf) < cursor + 2:
+                    return None
+                length = struct.unpack(">H", buf[cursor : cursor + 2])[0]
+                cursor += 2
+            elif length == 127:
+                if len(buf) < cursor + 8:
+                    return None
+                length = struct.unpack(">Q", buf[cursor : cursor + 8])[0]
+                cursor += 8
+            if length > self._max_frame_bytes:
+                buf.clear()
+                self._frag_opcode = None
+                self._frag_buffer.clear()
+                raise ProtocolError(f"WebSocket frame exceeds {self._max_frame_bytes} bytes")
+            key = b""
+            if masked:
+                if len(buf) < cursor + 4:
+                    return None
+                key = bytes(buf[cursor : cursor + 4])
+                cursor += 4
+            if len(buf) < cursor + length:
                 return None
-            length = struct.unpack(">Q", buf[cursor : cursor + 8])[0]
-            cursor += 8
-        key = b""
-        if masked:
-            if len(buf) < cursor + 4:
-                return None
-            key = bytes(buf[cursor : cursor + 4])
-            cursor += 4
-        if len(buf) < cursor + length:
-            return None
-        body = bytes(buf[cursor : cursor + length])
-        if masked:
-            body = bytes(b ^ key[i % 4] for i, b in enumerate(body))
-        del buf[: cursor + length]
-        try:
-            opcode = Opcode(raw_opcode)
-        except ValueError:
-            return self._take()
-        return Frame(opcode=opcode, payload=body)
+            body = bytes(buf[cursor : cursor + length])
+            if masked:
+                body = bytes(b ^ key[i % 4] for i, b in enumerate(body))
+            del buf[: cursor + length]
+            try:
+                opcode = Opcode(raw_opcode)
+            except ValueError:
+                continue
+            # Control frames may appear between fragments (RFC 6455 §5.5).
+            if opcode >= Opcode.CLOSE:
+                return Frame(opcode=opcode, payload=body)
+            if opcode is Opcode.CONTINUATION:
+                if self._frag_opcode is None:
+                    raise ProtocolError("unexpected WebSocket continuation frame")
+                if len(self._frag_buffer) + len(body) > self._max_frame_bytes:
+                    self._frag_opcode = None
+                    self._frag_buffer.clear()
+                    raise ProtocolError(f"WebSocket message exceeds {self._max_frame_bytes} bytes")
+                self._frag_buffer.extend(body)
+                if fin:
+                    assembled = Frame(opcode=self._frag_opcode, payload=bytes(self._frag_buffer))
+                    self._frag_opcode = None
+                    self._frag_buffer.clear()
+                    return assembled
+                continue
+            if self._frag_opcode is not None:
+                self._frag_opcode = None
+                self._frag_buffer.clear()
+                raise ProtocolError("unexpected WebSocket data frame during fragmentation")
+            if not fin:
+                self._frag_opcode = opcode
+                self._frag_buffer = bytearray(body)
+                continue
+            return Frame(opcode=opcode, payload=body)
 
 
 def send(sock: socket.socket, payload: bytes, opcode: Opcode = Opcode.BINARY) -> None:

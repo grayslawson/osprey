@@ -191,7 +191,7 @@ export function SentryPage() {
   function addPoint() {
     const used = new Set((draft.points || []).map((point) => point.name.trim().toLowerCase()));
     const free = presetNames(body).find((name) => !used.has(name.toLowerCase()));
-    editPoints((points) => [...points, { name: free || "", dwell_sec: "" }]);
+    editPoints((points) => [...points, { name: free || "", dwell_sec: "", night_preset: "" }]);
   }
 
   function movePoint(index, delta) {

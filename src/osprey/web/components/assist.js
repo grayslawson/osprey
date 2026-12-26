@@ -30,7 +30,7 @@ const label = (value) => (value ? String(value).replace(/_/g, " ") : "");
 
 function GlareGrid({ map }) {
   return html`<div class="assist-grid" aria-hidden="true">
-    ${map.map((level, index) => html`<span key=${index} style=${`opacity:${Math.min(level, 9) / 9 * 0.8}`}></span>`)}
+    ${map.map((level, index) => html`<span key=${index} style=${{ opacity: Math.min(level, 9) / 9 * 0.8 }}></span>`)}
   </div>`;
 }
 

@@ -4,7 +4,7 @@
 import { ApiError, cameraPath, del, get, pageUrl, post, setCsrf } from "./api.js";
 import {
   bootError, cam, cameras, connection, logEntries, patchSnapshot, pending, pushLogs, route,
-  session, snapshot, toast,
+  sentry, session, snapshot, toast,
 } from "./store.js";
 
 const POLL_MS = 5000;
@@ -162,6 +162,8 @@ export function selectCamera(id) {
   if (!id || (id === cam.value && (source || pollTimer))) return;
   cam.value = id;
   snapshot.value = null;
+  sentry.value = null;
+  pending.value = 0;
   startStreams(id);
 }
 

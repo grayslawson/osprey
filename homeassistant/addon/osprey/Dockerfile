@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PYTHONPATH=/opt/osprey/pyunifiwire/src:/opt/osprey/src
 
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates ffmpeg tini \
+    && apt-get install --yes --no-install-recommends ca-certificates ffmpeg openssl tini \
     && rm -rf /var/lib/apt/lists/* \
  && printf '%s\n' \
       'paho-mqtt==2.1.0 --hash=sha256:6db9ba9b34ed5bc6b6e3812718c7e06e2fd7444540df2455d2c51bd58808feee' \
@@ -17,6 +17,7 @@ RUN apt-get update \
  && python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements-runtime.txt \
  && rm /tmp/requirements-runtime.txt
 
+COPY VERSION /opt/osprey/VERSION
 COPY src /opt/osprey/src
 COPY pyunifiwire /opt/osprey/pyunifiwire
 COPY homeassistant/addon/osprey/run.sh /run.sh

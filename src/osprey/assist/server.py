@@ -18,6 +18,7 @@ from typing import Any, Final
 from urllib.parse import parse_qs, urlsplit
 
 from . import backup
+from .client import OspreyError
 from .config import IMPLEMENTED
 from .engine import Engine, Refused
 from .privacy_offer import PrivacyRefused
@@ -151,7 +152,7 @@ class _Handler(BaseHTTPRequestHandler):
             elif method == "GET" and path == "/arrival":
                 self._json(200, {"cameras": {c: engine.last_events.get(c, {}) for c in engine.cams}})
             elif path == "/exemplars" and method == "GET":
-                self._json(200, {"exemplars": engine.store.exemplars(query.get("camera") or next(iter(engine.cams)))})
+                self._json(200, {"exemplars": engine.store.exemplars(self._camera(engine, query))})
             elif (m := _EXEMPLAR.fullmatch(path)) and method == "POST":
                 if not engine.store.pin_exemplar(int(m.group(1)), m.group(2) == "pin", engine.cfg.storage.max_exemplars):
                     raise Refused("no such example, or the camera already has the most pinned examples it may")
@@ -255,9 +256,11 @@ class _Handler(BaseHTTPRequestHandler):
             if path == "/survey/map":
                 self._json(200, {**smap, "proposals": db.proposals(map_id=smap["id"])})
             elif path == "/survey/panorama.jpg":
-                self._send(200, db.map_file(smap, "panorama.jpg") or b"", "image/jpeg")
+                blob = db.map_file(smap, "panorama.jpg")
+                self._send(200, blob, "image/jpeg") if blob else self._error(404, "not_found", "no panorama")
             elif path == "/survey/overlay.png":
-                self._send(200, db.map_file(smap, "overlay.png") or b"", "image/png")
+                blob = db.map_file(smap, "overlay.png")
+                self._send(200, blob, "image/png") if blob else self._error(404, "not_found", "no overlay")
             elif path == "/survey/frigate.json":
                 # Maps from before 0.9.0b6 hold a legacy row (a file, no suggestion/writer): skip it rather than fail with a 500.
                 found = [p for p in db.proposals(map_id=smap["id"]) if p["type"] == "frigate" and "suggestion" in p]
@@ -327,17 +330,20 @@ class _Handler(BaseHTTPRequestHandler):
             self._error(405, "method", "unsupported method")
             return
         data = self._body()
-        if action == "approve":
-            row = engine.approve(decision_id, principal)
-        elif action == "reject":
-            reason = str(data.get("reason", ""))
-            if reason and reason not in _REASONS:
-                raise Refused(f"reason must be one of {', '.join(_REASONS)}")
-            row = engine.reject(decision_id, principal, reason, str(data.get("note", "")))
-        elif action == "snooze":
-            row = engine.snooze(decision_id, principal)
-        else:
-            row = engine.undo(decision_id, principal)
+        try:
+            if action == "approve":
+                row = engine.approve(decision_id, principal)
+            elif action == "reject":
+                reason = str(data.get("reason", ""))
+                if reason and reason not in _REASONS:
+                    raise Refused(f"reason must be one of {', '.join(_REASONS)}")
+                row = engine.reject(decision_id, principal, reason, str(data.get("note", "")))
+            elif action == "snooze":
+                row = engine.snooze(decision_id, principal)
+            else:
+                row = engine.undo(decision_id, principal)
+        except OspreyError as exc:
+            raise Refused(f"Osprey refused: {exc.code}") from None
         self._json(200, engine.view(row))
 
     def _settings(self, engine: Engine) -> None:

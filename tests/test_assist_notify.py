@@ -120,7 +120,7 @@ def test_discovery_payloads() -> None:
     img = cfgs["homeassistant/image/osprey_cam1_assist/suggestion_before/config"]
     assert img["image_topic"] == f"{P}/image/before" and img["content_type"] == "image/jpeg"
     ev = cfgs["homeassistant/event/osprey_cam1_assist/suggestion/config"]
-    assert ev["event_types"] == ["suggested", "applied", "reverted", "expired", "rejected"]
+    assert ev["event_types"] == ["suggested", "applied", "kept", "reverted", "expired", "rejected"]
     pend = cfgs["homeassistant/sensor/osprey_cam1_assist/pending/config"]
     assert pend["json_attributes_topic"] == f"{P}/state/pending_attrs"
     assert cfgs["homeassistant/button/osprey_cam1_assist/approve_newest/config"]["command_topic"].endswith("approve_newest")

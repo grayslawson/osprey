@@ -189,7 +189,8 @@ def test_retention_follows_the_owner_choices(tmp_path: Path) -> None:
     assert out["frames"] == 3
     now[0] += 100 * 86400
     store.cleanup(frames_days=14, followup_days=3, samples_days=90, decisions_days=365, max_frames_mb=100)
-    assert store._run("SELECT COUNT(*) AS c FROM samples").fetchone()["c"] == 0
+    row = store._fetchone("SELECT COUNT(*) AS c FROM samples")
+    assert row is not None and row["c"] == 0
 
 
 def test_the_size_cap_drops_the_oldest_unpinned_frames_first(tmp_path: Path) -> None:
@@ -208,4 +209,5 @@ def test_purge_forgets_everything_but_keeps_the_settings(tmp_path: Path) -> None
     store.add_sample("c", "p", "DAY", "x", {})
     store.purge()
     assert list(store.frames_dir.glob("*/*.jpg")) == [] and store.get("enabled") is True
-    assert store._run("SELECT COUNT(*) AS c FROM samples").fetchone()["c"] == 0
+    row = store._fetchone("SELECT COUNT(*) AS c FROM samples")
+    assert row is not None and row["c"] == 0

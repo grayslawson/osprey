@@ -371,7 +371,12 @@ def load_environment(path: str | Path) -> None:
 
     try:
         secret_path = Path(path)
-        if secret_path.stat().st_mode & 0o077:
+        mode = secret_path.stat().st_mode
+        if mode & 0o077:
+            log.warning(
+                "refusing to load %s because permissions are too open (%#o); expected mode 0600",
+                secret_path, mode & 0o777,
+            )
             return
         lines = secret_path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:

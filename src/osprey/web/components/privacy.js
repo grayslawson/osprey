@@ -18,21 +18,33 @@ export function PrivacyCard() {
   const [tick, setTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const pad = useRef(null);
+  const cancelledRef = useRef(false);
+  const assistEnabled = !!(snapshot.value && snapshot.value.assist && snapshot.value.assist.enabled);
   const presets = (snapshot.value && snapshot.value.presets) || [];
   const nameOf = (token) => (presets.find((p) => p.token === token) || {}).name || `preset ${token}`;
   const track = snapshot.value && snapshot.value.camera && snapshot.value.camera.tracks[0];
   const ratio = track && track.width && track.height ? `${track.width} / ${track.height}` : "16 / 9";
 
-  async function load() {
-    try {
-      const value = await get(cameraPath(cam.value, "/privacy"));
-      setInfo(value);
-      setDraft(value.zones);
-    } catch (error) {
-      setInfo(null);
-    }
-  }
-  useEffect(() => { load(); }, [cam.value]);
+  useEffect(() => {
+    cancelledRef.current = false;
+    return () => { cancelledRef.current = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const id = cam.value;
+    get(cameraPath(id, "/privacy"))
+      .then((value) => {
+        if (!cancelled) {
+          setInfo(value);
+          setDraft(value.zones);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInfo(null);
+      });
+    return () => { cancelled = true; };
+  }, [cam.value]);
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) setTick((n) => n + 1); }, 5000);
     return () => clearInterval(timer);
@@ -62,24 +74,45 @@ export function PrivacyCard() {
   }
   // Offering the zones to Frigate as masks is a separate, asked-for step. Without Assist (or a Frigate writer) it is not shown.
   const [offer, setOffer] = useState(null);
-  async function loadOffer() {
-    try { setOffer(await get(ASSIST + cq(cam.value))); } catch (error) { setOffer(null); }
+  async function loadOffer(isCancelled = () => cancelledRef.current) {
+    if (!assistEnabled) {
+      if (!isCancelled()) setOffer(null);
+      return;
+    }
+    try {
+      const value = await get(ASSIST + cq(cam.value));
+      if (!isCancelled()) setOffer(value);
+    } catch (error) {
+      if (!isCancelled()) setOffer(null);
+    }
   }
-  useEffect(() => { loadOffer(); }, [cam.value, tick]);
+  useEffect(() => {
+    let cancelled = false;
+    if (!assistEnabled) {
+      setOffer(null);
+      return undefined;
+    }
+    loadOffer(() => cancelled);
+    return () => { cancelled = true; };
+  }, [cam.value, tick, assistEnabled]);
   async function save() {
     setSaving(true);
     const saved = await act(put(cameraPath(cam.value, "/privacy"), { zones: draft }), "Privacy zones saved.");
     setSaving(false);
     if (saved) {
-      setInfo(saved);
-      setDraft(saved.zones);
-      try { await post(ASSIST + "/sync", { camera: cam.value }); } catch (error) { /* offers are retried every minute */ }
-      loadOffer();
+      if (!cancelledRef.current) {
+        setInfo(saved);
+        setDraft(saved.zones);
+      }
+      if (assistEnabled) {
+        try { await post(ASSIST + "/sync", { camera: cam.value }); } catch (error) { /* offers are retried every minute */ }
+        if (!cancelledRef.current) loadOffer();
+      }
     }
   }
   async function decide(what) {
     const done = await act(post(`${ASSIST}/${what}`, { camera: cam.value }), what === "accept" ? "Masks written to Frigate." : "Not asked again for these zones.");
-    if (done) setOffer(done);
+    if (done && !cancelledRef.current) setOffer(done);
   }
 
   const live = drag && { x: Math.min(drag.x0, drag.x), y: Math.min(drag.y0, drag.y), w: Math.abs(drag.x - drag.x0), h: Math.abs(drag.y - drag.y0) };

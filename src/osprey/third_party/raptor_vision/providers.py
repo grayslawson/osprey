@@ -174,6 +174,7 @@ def _int_or_none(v: object) -> int | None:
 
 
 _CAP_MARKERS: Final = ("no deployments available", "budget", "quota", "credits")
+_MAX_RESPONSE_BYTES: Final = 10 * 1024 * 1024  # 10 MiB
 
 
 class _Base:
@@ -226,7 +227,6 @@ class _Base:
             raise ProviderError("cooling down")
         if not self.budget.allow():
             raise ProviderError("budget")
-        self.budget.record()
         headers = {"Content-Type": "application/json", **self.cfg.headers}
         key = self._key()
         if key:
@@ -235,9 +235,10 @@ class _Base:
             self.cfg.base_url + self.cfg.path, data=json.dumps({**self.cfg.extra_body, **body}).encode(), headers=headers, method="POST",
         )
         t0 = time.monotonic()
+        self.budget.record()
         try:
             with urllib.request.urlopen(req, timeout=self.cfg.timeout_sec) as r:
-                raw = r.read()
+                raw = r.read(_MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
             try:
                 text = exc.read(2048).decode("utf-8", "replace")
@@ -247,6 +248,8 @@ class _Base:
             raise ProviderError(f"http {exc.code}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise ProviderError(f"network: {type(exc).__name__}") from None
+        if len(raw) > _MAX_RESPONSE_BYTES:
+            raise ProviderError("response too large")
         self._note(model, None, "")
         ms = (time.monotonic() - t0) * 1000
         try:

@@ -105,7 +105,7 @@ export function SettingsPage() {
       </${Card}>
 
       <${Card} id="frigate-title" title="Frigate" actions=${html`<${Help} term="the Frigate address" doc="frigate-connection.md">Osprey uses this address to read and write Frigate settings for autotracking and Assist. It is the address of the Frigate web interface, not of the camera.</${Help}>`}>
-        <${FrigateForm} frigate=${state ? state.frigate : null} />
+        <${FrigateForm} key=${cam.value} frigate=${state ? state.frigate : null} />
       </${Card}>
 
       <${Card} id="backup-title" title="Backup and restore">

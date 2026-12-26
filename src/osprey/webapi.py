@@ -367,7 +367,7 @@ class WebApp:
         self._lock = threading.Lock()
         self._sse_clients = 0
         self._thumbs: OrderedDict[tuple[int, int], bytes] = OrderedDict()
-        self._static: dict[str, tuple[float, bytes, str]] = {}
+        self._static: dict[str, tuple[tuple[int, int], bytes, str]] = {}
         # Hook for the PTZ watchdog: (services) -> (accepted, message).  When
         # unset, ``Backend.recover_ptz`` is used if the backend defines it,
         # else a position poll is requested (a fresh motor reply clears the
@@ -1671,14 +1671,17 @@ class WebApp:
         if content_type is None or not path.is_file():
             return None
         try:
-            mtime = path.stat().st_mtime
-            cached = self._static.get(relative)
-            if cached is not None and cached[0] == mtime:
-                return cached[1], content_type
+            stat = path.stat()
+            key = (stat.st_mtime_ns, stat.st_size)
+            with self._lock:
+                cached = self._static.get(relative)
+                if cached is not None and cached[0] == key:
+                    return cached[1], cached[2]
             data = path.read_bytes()
         except OSError:
             return None
-        self._static[relative] = (mtime, data, content_type)
+        with self._lock:
+            self._static[relative] = (key, data, content_type)
         return data, content_type
 
     def _serve_static(self, h: "_Handler", relative: str) -> None:

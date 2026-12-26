@@ -102,3 +102,92 @@ def test_the_api_refuses_h265_with_a_reason() -> None:
         assert status == HTTPStatus.CONFLICT and body["error"]["code"] == "no_live" and "H.265" in body["error"]["message"]
     finally:
         server.stop()
+
+
+def test_comma_separated_forwarded_host_and_empty_origin_checks() -> None:
+    headers = {
+        "Upgrade": "websocket",
+        "Sec-WebSocket-Version": "13",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        "Origin": "https://cam.example.test",
+        "Host": "127.0.0.1:8000",
+        "X-Forwarded-Host": "cam.example.test, proxy.internal",
+    }
+    assert livews.accept_key(headers) == "dGhlIHNhbXBsZSBub25jZQ=="
+    with pytest.raises(livews.Refused):
+        livews.accept_key({
+            "Upgrade": "websocket",
+            "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+            "Origin": "null",
+            "Host": "",
+        })
+    with pytest.raises(livews.Refused):
+        livews.accept_key({
+            "Upgrade": "websocket",
+            "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": "é",
+        })
+
+
+def test_subscribe_error_does_not_leak_client_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(livews, "_clients", 0)
+    stream = a_stream()
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("boom")
+
+    monkeypatch.setattr(stream, "subscribe", boom)
+    livews.serve(SimpleNamespace(close_connection=False), stream, "dGhlIHNhbXBsZSBub25jZQ==")
+    assert livews._clients == 0
+
+
+def test_ping_gets_pong_and_negative_timestamp_is_clamped() -> None:
+    stream = a_stream()
+    server_end, client = socket.socketpair()
+    handler = SimpleNamespace(connection=server_end, wfile=server_end.makefile("wb"), close_connection=False)
+    done = threading.Thread(target=livews.serve, args=(handler, stream, "dGhlIHNhbXBsZSBub25jZQ=="), daemon=True)
+    done.start()
+    reader, frames, buffer = ws.FrameReader(), [], b""
+    client.settimeout(5)
+    while b"\r\n\r\n" not in buffer:
+        buffer += client.recv(4096)
+    _, _, rest = buffer.partition(b"\r\n\r\n")
+    while stream.subscriber_count == 0:
+        pass
+    client.sendall(ws.encode_frame(b"hi", ws.Opcode.PING, mask=True))
+    key = media.VideoFrame(timestamp=-5, units=[bytes([0x65, 1, 2])], keyframe=True)
+    for subscriber in stream._subscribers:
+        subscriber.offer(key)
+    frames.extend(reader.feed(rest))
+    while len(frames) < 3:
+        frames.extend(reader.feed(client.recv(65536)))
+    assert json.loads(frames[0].payload) == {"codec": "avc1.64001f"}
+    pongs = [f for f in frames if f.opcode == ws.Opcode.PONG]
+    binary = [f for f in frames if f.opcode == ws.Opcode.BINARY]
+    assert pongs and pongs[0].payload == b"hi"
+    assert binary and binary[0].payload[0] == 1 and int.from_bytes(binary[0].payload[1:9], "big") == 0
+    client.sendall(ws.encode_frame(b"", ws.Opcode.CLOSE, mask=True))
+    done.join(5)
+    assert not done.is_alive() and stream.subscriber_count == 0
+    client.close()
+
+
+def test_missing_parameters_returns_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(livews, "_clients", 0)
+    stream = a_stream()
+    stream.parameters = None  # type: ignore[assignment]
+    server_end, client = socket.socketpair()
+    handler = SimpleNamespace(connection=server_end, wfile=server_end.makefile("wb"), close_connection=False)
+    done = threading.Thread(target=livews.serve, args=(handler, stream, "dGhlIHNhbXBsZSBub25jZQ=="), daemon=True)
+    done.start()
+    client.settimeout(5)
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        data += chunk
+    done.join(5)
+    assert not done.is_alive() and stream.subscriber_count == 0 and livews._clients == 0
+    client.close()

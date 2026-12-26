@@ -425,7 +425,7 @@ def test_zoom_only_and_combined_moves_report_axis_specific_status() -> None:
     camera.motion.update(zoom_target, activity=0)
 
     combined_target = Position(
-        pan=current.pan + 1,
+        pan=current.pan + 10,
         tilt=current.tilt,
         zoom=ZOOM_RANGE.minimum,
         focus=current.focus,
@@ -695,13 +695,34 @@ def test_tilt_axis_is_inverted_so_onvif_up_raises_the_head() -> None:
 
 
 def test_goto_preset_reaches_the_controller() -> None:
-    service, recorder = services()
+    camera = a_camera()
+    camera.presets[4] = Preset(4, "gate", Position())
+    service, recorder = services(camera)
     ask(service, "GotoPreset", "<PresetToken>4</PresetToken>")
     assert recorder.preset_gotos == [(4, 1000)]
 
 
-def test_goto_preset_honors_the_requested_speed() -> None:
+def test_goto_preset_rejects_unknown_token() -> None:
     service, recorder = services()
+    body = ask(service, "GotoPreset", "<PresetToken>99</PresetToken>")
+    assert "ter:NoToken" in body
+    assert recorder.preset_gotos == []
+
+
+def test_get_configuration_returns_singular_response_tag() -> None:
+    service, _ = services()
+    body = ask(service, "GetConfiguration", "<PTZConfigurationToken>PTZConfig</PTZConfigurationToken>")
+    assert "tptz:GetConfigurationResponse" in body
+    assert "GetConfigurationsResponse" not in body
+    assert "tptz:PTZConfiguration" in body
+    missing = ask(service, "GetConfiguration", "<PTZConfigurationToken>nope</PTZConfigurationToken>")
+    assert "ter:NoConfig" in missing
+
+
+def test_goto_preset_honors_the_requested_speed() -> None:
+    camera = a_camera()
+    camera.presets[4] = Preset(4, "gate", Position())
+    service, recorder = services(camera)
     service.backend.max_speed = 500
     body = "<PresetToken>4</PresetToken><Speed><PanTilt x=\"1.0\" y=\"0\"/></Speed>"
     assert "GotoPresetResponse" in ask(service, "GotoPreset", body)
@@ -901,7 +922,7 @@ def test_control_home_rejects_busy_camera_and_replaces_existing_token() -> None:
     current = recorder.camera.motion.position
     assert recorder.camera.motion.begin(
         Position(
-            pan=current.pan + 1,
+            pan=current.pan + 10,
             tilt=current.tilt,
             zoom=current.zoom,
             focus=current.focus,
@@ -979,6 +1000,9 @@ def test_preview_streams_an_adopted_known_track(monkeypatch: pytest.MonkeyPatch)
         response = connection.getresponse()
         assert response.status == HTTPStatus.OK
         assert response.getheader("Content-Type") == "multipart/x-mixed-replace; boundary=ffmpeg"
+        assert response.getheader("X-Accel-Buffering") == "no"
+        assert response.getheader("Connection") == "close"
+        assert response.getheader("X-Content-Type-Options") == "nosniff"
         assert b"image/jpeg" in response.read(64)
         connection.close()
 

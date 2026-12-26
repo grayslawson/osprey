@@ -140,8 +140,8 @@ def test_a_dead_model_falls_back_to_the_rules(tmp_path: Path) -> None:
             decision = s.warm_and_detect()
             row = s.store.decision(decision)
             assert row is not None and row["source"] == "rules"
-            failed = s.store._run("SELECT COUNT(*) AS c FROM model_calls WHERE ok=0").fetchone()["c"]
-            assert failed >= 1
+            failed_row = s.store._fetchone("SELECT COUNT(*) AS c FROM model_calls WHERE ok=0")
+            assert failed_row is not None and failed_row["c"] >= 1
         finally:
             s.close()
 
@@ -359,10 +359,10 @@ def test_two_cameras_keep_their_decisions_samples_and_status_apart(tmp_path: Pat
                 world.glare = glare
                 clock.now += 700
         engine.check("north", "arrival")
-        assert {s["camera"] for s in [dict(r) for r in store._run("SELECT DISTINCT camera FROM samples").fetchall()]} == {"north", "south"}
+        assert {s["camera"] for s in [dict(r) for r in store._fetchall("SELECT DISTINCT camera FROM samples")]} == {"north", "south"}
         status = engine.status()
         assert status["cameras"] == ["north", "south"] and set(status["per_camera"]) == {"north", "south"}
-        counts = {r["camera"]: r["n"] for r in store._run("SELECT camera, COUNT(*) AS n FROM samples GROUP BY camera").fetchall()}
+        counts = {r["camera"]: r["n"] for r in store._fetchall("SELECT camera, COUNT(*) AS n FROM samples GROUP BY camera")}
         assert counts["north"] >= 10 and counts["south"] >= 10
         assert all(d["camera"] == "north" for d in store.decisions())  # nothing was proposed for the quiet camera
         with pytest.raises(KeyError):

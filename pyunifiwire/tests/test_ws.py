@@ -80,3 +80,31 @@ def test_frame_length_encodings(size: int) -> None:
     payload = b"x" * size
     frames = reader.feed(ws.encode_frame(payload, mask=True))
     assert frames[0].payload == payload
+
+
+def _raw_frame(opcode: int, payload: bytes, *, fin: bool = True) -> bytes:
+    head = bytes([(0x80 if fin else 0x00) | opcode, len(payload)])
+    return head + payload
+
+
+def test_fragmented_frames_reassemble_with_interleaved_ping() -> None:
+    reader = ws.FrameReader()
+    stream = (
+        _raw_frame(ws.Opcode.TEXT, b"hel", fin=False)
+        + _raw_frame(ws.Opcode.PING, b"p", fin=True)
+        + _raw_frame(ws.Opcode.CONTINUATION, b"lo ", fin=False)
+        + _raw_frame(ws.Opcode.CONTINUATION, b"world", fin=True)
+    )
+    frames = reader.feed(stream)
+    assert [(f.opcode, f.payload) for f in frames] == [
+        (ws.Opcode.PING, b"p"),
+        (ws.Opcode.TEXT, b"hello world"),
+    ]
+
+
+def test_unexpected_continuation_and_oversized_frame_raise() -> None:
+    reader = ws.FrameReader(max_frame_bytes=64)
+    with pytest.raises(ws.ProtocolError):
+        reader.feed(_raw_frame(ws.Opcode.CONTINUATION, b"bad", fin=True))
+    with pytest.raises(ws.ProtocolError):
+        reader.feed(ws.encode_frame(b"x" * 65))

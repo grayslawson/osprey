@@ -85,6 +85,36 @@ def test_busy_shared_gate_rejects_without_invoking_handler() -> None:
     assert result["error"] == "PTZ movement is reserved"
 
 
+def test_bridge_keys_lease_by_camera_mac() -> None:
+    fake = FakeMqtt()
+    gate = MovementGate()
+    calls: list[str] = []
+
+    def home() -> dict[str, object]:
+        calls.append("home")
+        return {"ok": True}
+
+    b = MqttBridge(
+        MqttConfig.from_mapping({"enabled": True, "host": "broker"}),
+        fake,
+        gate,
+        home=home,
+        camera_key=lambda: "AABBCCDDEEFF",
+    )
+    b.start()
+    topic = "osprey/osprey/command/home"
+    # A lease on another camera does not block this camera.
+    with gate.lease("sentry", "112233445566"):
+        fake.subscriptions[topic](b"{}")  # type: ignore[operator]
+    assert json.loads(fake.events[-1][1])["accepted"] is True
+    assert calls == ["home"]
+    # A lease on the same camera MAC blocks it.
+    with gate.lease("sentry", "AABBCCDDEEFF"):
+        fake.subscriptions[topic](b"{}")  # type: ignore[operator]
+    assert json.loads(fake.events[-1][1])["accepted"] is False
+    assert calls == ["home"]
+
+
 @pytest.mark.parametrize("raw", [{"device": "a/b"}, {"base_topic": "/osprey"}, {"enabled": 1}])
 def test_config_rejects_bad_topic_config(raw: dict[str, object]) -> None:
     with pytest.raises(ValueError):

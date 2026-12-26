@@ -41,7 +41,8 @@ MAP_FILES: Final = ("panorama.jpg", "labels.png", "overlay.png")
 class SurveyStore:
     def __init__(self, store: Store, keep_maps: int = 4) -> None:
         self.s = store
-        store._db.executescript(_SCHEMA)
+        with store._lock:
+            store._db.executescript(_SCHEMA)
         self.root = store.dir / "survey"
         self.root.mkdir(exist_ok=True, mode=0o700)
         self.maps_store = MapStore(store.dir / "survey-maps", keep=keep_maps, clock=store.clock)
@@ -49,25 +50,23 @@ class SurveyStore:
 
     def _migrate_maps(self) -> None:
         """Move the maps of the old ``survey_maps`` table (and their files in the run folders) into the map store, keeping ids."""
-        if self.s._run("SELECT name FROM sqlite_master WHERE type='table' AND name='survey_maps'").fetchone() is None:
+        if self.s._fetchone("SELECT name FROM sqlite_master WHERE type='table' AND name='survey_maps'") is None:
             return
-        for row in self.s._run("SELECT * FROM survey_maps ORDER BY id").fetchall():
+        for row in self.s._fetchall("SELECT * FROM survey_maps ORDER BY id"):
             run_dir = self.root / str(row["run_id"])
             files = {n: (run_dir / n).read_bytes() for n in MAP_FILES if (run_dir / n).is_file()}
             body = {"ts": row["ts"], "run": row["run_id"], **json.loads(row["body"])}
             rec = self.maps_store.put(row["camera"], row["kind"], body, files)
-            self.s._run("INSERT OR REPLACE INTO survey_map_ids VALUES(?,?,?,?)", (row["id"], row["camera"], row["kind"], rec["id"]))
+            self.s._execute("INSERT OR REPLACE INTO survey_map_ids VALUES(?,?,?,?)", (row["id"], row["camera"], row["kind"], rec["id"]))
             for n in files:
                 (run_dir / n).unlink(missing_ok=True)
-        with self.s._lock:
-            self.s._db.execute("DROP TABLE survey_maps")
+        self.s._execute("DROP TABLE survey_maps")
 
     # ---------------------------------------------------------------- runs
     def add_run(self, camera: str, kind: str, trigger: str, body: dict[str, Any]) -> int:
         now = self.s.clock()
-        cur = self.s._run("INSERT INTO survey_runs(camera,ts,kind,status,trigger,updated,body) VALUES(?,?,?,?,?,?,?)",
-                          (camera, now, kind, "queued", trigger, now, json.dumps(body)))
-        run_id = int(cur.lastrowid or 0)
+        _, run_id = self.s._execute("INSERT INTO survey_runs(camera,ts,kind,status,trigger,updated,body) VALUES(?,?,?,?,?,?,?)",
+                                    (camera, now, kind, "queued", trigger, now, json.dumps(body)))
         self.run_dir(run_id)
         return run_id
 
@@ -95,7 +94,7 @@ class SurveyStore:
                 "status": row["status"], "trigger": row["trigger"], "updated": row["updated"], **json.loads(row["body"])}
 
     def run(self, run_id: int) -> dict[str, Any] | None:
-        row = self.s._run("SELECT * FROM survey_runs WHERE id=?", (run_id,)).fetchone()
+        row = self.s._fetchone("SELECT * FROM survey_runs WHERE id=?", (run_id,))
         return self._run_row(row) if row else None
 
     def runs(self, camera: str | None = None, statuses: tuple[str, ...] | None = None, limit: int = 20) -> list[dict[str, Any]]:
@@ -106,13 +105,14 @@ class SurveyStore:
         if statuses:
             where.append(f"status IN ({','.join('?' * len(statuses))})")
             args += list(statuses)
-        rows = self.s._run(f"SELECT * FROM survey_runs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",  # noqa: S608
-                           (*args, limit)).fetchall()
+        rows = self.s._fetchall(f"SELECT * FROM survey_runs WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",  # noqa: S608
+                                (*args, limit))
         return [self._run_row(r) for r in rows]
 
     def runs_since(self, camera: str, seconds: float) -> int:
-        return int(self.s._run("SELECT COUNT(*) AS c FROM survey_runs WHERE camera=? AND ts>? AND trigger!='resume'",
-                               (camera, self.s.clock() - seconds)).fetchone()["c"])
+        row = self.s._fetchone("SELECT COUNT(*) AS c FROM survey_runs WHERE camera=? AND ts>? AND trigger!='resume'",
+                               (camera, self.s.clock() - seconds))
+        return int(row["c"]) if row else 0
 
     # --------------------------------------------------------------- cells
     def save_cell(self, run_id: int, idx: int, kind: str, jpeg: bytes | None, body: dict[str, Any]) -> None:
@@ -124,11 +124,11 @@ class SurveyStore:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(jpeg)
-        self.s._run("INSERT OR REPLACE INTO survey_cells VALUES(?,?,?,?,?,?)",
-                    (run_id, idx, kind, self.s.clock(), name, json.dumps(body)))
+        self.s._execute("INSERT OR REPLACE INTO survey_cells VALUES(?,?,?,?,?,?)",
+                        (run_id, idx, kind, self.s.clock(), name, json.dumps(body)))
 
     def cells(self, run_id: int) -> list[dict[str, Any]]:
-        rows = self.s._run("SELECT * FROM survey_cells WHERE run_id=? ORDER BY idx", (run_id,)).fetchall()
+        rows = self.s._fetchall("SELECT * FROM survey_cells WHERE run_id=? ORDER BY idx", (run_id,))
         return [{"idx": r["idx"], "kind": r["kind"], "ts": r["ts"], "frame": r["frame"], **json.loads(r["body"])} for r in rows]
 
     def cell_jpeg(self, run_id: int, name: str | None) -> bytes | None:
@@ -159,11 +159,11 @@ class SurveyStore:
         rec = self.maps_store.put(camera, kind, {"run": run_id, **body}, files)
         for n in files:
             (run_dir / n).unlink(missing_ok=True)
-        cur = self.s._run("INSERT INTO survey_map_ids(camera,kind,ms_id) VALUES(?,?,?)", (camera, kind, rec["id"]))
-        return int(cur.lastrowid or 0)
+        _, lastrowid = self.s._execute("INSERT INTO survey_map_ids(camera,kind,ms_id) VALUES(?,?,?)", (camera, kind, rec["id"]))
+        return lastrowid
 
     def _gid(self, camera: str, kind: str, ms_id: int) -> int | None:
-        row = self.s._run("SELECT id FROM survey_map_ids WHERE camera=? AND kind=? AND ms_id=?", (camera, kind, ms_id)).fetchone()
+        row = self.s._fetchone("SELECT id FROM survey_map_ids WHERE camera=? AND kind=? AND ms_id=?", (camera, kind, ms_id))
         return int(row["id"]) if row else None
 
     def _with_id(self, rec: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -174,7 +174,7 @@ class SurveyStore:
         return None if gid is None else {**rec, "id": gid, "ms": rec["id"]}
 
     def map(self, map_id: int) -> dict[str, Any] | None:
-        row = self.s._run("SELECT * FROM survey_map_ids WHERE id=?", (map_id,)).fetchone()
+        row = self.s._fetchone("SELECT * FROM survey_map_ids WHERE id=?", (map_id,))
         return self._with_id(self.maps_store.get(row["camera"], row["kind"], row["ms_id"])) if row else None
 
     def latest_map(self, camera: str, kind: str) -> dict[str, Any] | None:
@@ -189,9 +189,9 @@ class SurveyStore:
 
     # ----------------------------------------------------------- proposals
     def add_proposal(self, map_id: int, camera: str, kind: str, body: dict[str, Any], status: str = "pending") -> int:
-        cur = self.s._run("INSERT INTO survey_proposals(map_id,camera,type,status,ts,body) VALUES(?,?,?,?,?,?)",
-                          (map_id, camera, kind, status, self.s.clock(), json.dumps(body)))
-        return int(cur.lastrowid or 0)
+        _, lastrowid = self.s._execute("INSERT INTO survey_proposals(map_id,camera,type,status,ts,body) VALUES(?,?,?,?,?,?)",
+                                       (map_id, camera, kind, status, self.s.clock(), json.dumps(body)))
+        return lastrowid
 
     @staticmethod
     def _prop(row: Any) -> dict[str, Any]:
@@ -199,7 +199,7 @@ class SurveyStore:
                 "status": row["status"], "ts": row["ts"], **json.loads(row["body"])}
 
     def proposal(self, pid: int) -> dict[str, Any] | None:
-        row = self.s._run("SELECT * FROM survey_proposals WHERE id=?", (pid,)).fetchone()
+        row = self.s._fetchone("SELECT * FROM survey_proposals WHERE id=?", (pid,))
         return self._prop(row) if row else None
 
     def proposals(self, *, map_id: int | None = None, camera: str | None = None,
@@ -212,8 +212,8 @@ class SurveyStore:
         if statuses:
             where.append(f"status IN ({','.join('?' * len(statuses))})")
             args += list(statuses)
-        rows = self.s._run(f"SELECT * FROM survey_proposals WHERE {' AND '.join(where)} ORDER BY id",  # noqa: S608
-                           tuple(args)).fetchall()
+        rows = self.s._fetchall(f"SELECT * FROM survey_proposals WHERE {' AND '.join(where)} ORDER BY id",  # noqa: S608
+                                tuple(args))
         return [self._prop(r) for r in rows]
 
     def update_proposal(self, pid: int, status: str | None = None, **body: Any) -> None:
@@ -229,25 +229,26 @@ class SurveyStore:
 
     def count_pending(self, camera: str | None = None) -> int:
         if camera:
-            row = self.s._run("SELECT COUNT(*) AS c FROM survey_proposals WHERE status='pending' AND camera=? "
-                              "AND type!='frigate'", (camera,)).fetchone()
+            row = self.s._fetchone("SELECT COUNT(*) AS c FROM survey_proposals WHERE status='pending' AND camera=? "
+                                   "AND type!='frigate'", (camera,))
         else:
-            row = self.s._run("SELECT COUNT(*) AS c FROM survey_proposals WHERE status='pending' "
-                              "AND type!='frigate'").fetchone()
-        return int(row["c"])
+            row = self.s._fetchone("SELECT COUNT(*) AS c FROM survey_proposals WHERE status='pending' "
+                                   "AND type!='frigate'")
+        return int(row["c"]) if row else 0
 
     # ---------------------------------------------------------------- heat
     def add_heat(self, camera: str, bx: int, by: int, amount: float, half_life_days: float) -> None:
         now = self.s.clock()
-        row = self.s._run("SELECT weight, updated FROM survey_heat WHERE camera=? AND bx=? AND by=?",
-                          (camera, bx, by)).fetchone()
-        old = float(row["weight"]) * 0.5 ** ((now - float(row["updated"])) / (half_life_days * 86400)) if row else 0.0
-        self.s._run("INSERT OR REPLACE INTO survey_heat VALUES(?,?,?,?,?)", (camera, bx, by, old + amount, now))
+        with self.s._lock:
+            row = self.s._db.execute("SELECT weight, updated FROM survey_heat WHERE camera=? AND bx=? AND by=?",
+                                     (camera, bx, by)).fetchone()
+            old = float(row["weight"]) * 0.5 ** ((now - float(row["updated"])) / (half_life_days * 86400)) if row else 0.0
+            self.s._db.execute("INSERT OR REPLACE INTO survey_heat VALUES(?,?,?,?,?)", (camera, bx, by, old + amount, now))
 
     def heat(self, camera: str, half_life_days: float, *, scaled: bool = True) -> dict[tuple[int, int], float]:
         """Decayed weights per block, scaled so the busiest block is 1 (``scaled=False``: the decayed event counts)."""
         now = self.s.clock()
-        rows = self.s._run("SELECT bx, by, weight, updated FROM survey_heat WHERE camera=?", (camera,)).fetchall()
+        rows = self.s._fetchall("SELECT bx, by, weight, updated FROM survey_heat WHERE camera=?", (camera,))
         raw = {(r["bx"], r["by"]): float(r["weight"]) * 0.5 ** ((now - float(r["updated"])) / (half_life_days * 86400))
                for r in rows}
         if not scaled:
@@ -257,16 +258,17 @@ class SurveyStore:
 
     # ------------------------------------------------------------ position
     def log_position(self, camera: str, pan: float, tilt: float, zoom: float) -> None:
-        last = self.s._run("SELECT pan, tilt, zoom FROM survey_pos WHERE camera=? ORDER BY ts DESC LIMIT 1",
-                           (camera,)).fetchone()
-        if last and (abs(last["pan"] - pan) < 1e-3 and abs(last["tilt"] - tilt) < 1e-3 and abs(last["zoom"] - zoom) < 1e-3):
-            return
-        self.s._run("INSERT INTO survey_pos VALUES(?,?,?,?,?)", (self.s.clock(), camera, pan, tilt, zoom))
+        with self.s._lock:
+            last = self.s._db.execute("SELECT pan, tilt, zoom FROM survey_pos WHERE camera=? ORDER BY ts DESC LIMIT 1",
+                                      (camera,)).fetchone()
+            if last and (abs(last["pan"] - pan) < 1e-3 and abs(last["tilt"] - tilt) < 1e-3 and abs(last["zoom"] - zoom) < 1e-3):
+                return
+            self.s._db.execute("INSERT INTO survey_pos VALUES(?,?,?,?,?)", (self.s.clock(), camera, pan, tilt, zoom))
 
     def position_at(self, camera: str, ts: float, within: float = 6 * 3600) -> tuple[float, float, float] | None:
         """Where the camera was at ``ts``: the last logged position at or before it, if not too old."""
-        row = self.s._run("SELECT ts, pan, tilt, zoom FROM survey_pos WHERE camera=? AND ts<=? ORDER BY ts DESC LIMIT 1",
-                          (camera, ts)).fetchone()
+        row = self.s._fetchone("SELECT ts, pan, tilt, zoom FROM survey_pos WHERE camera=? AND ts<=? ORDER BY ts DESC LIMIT 1",
+                               (camera, ts))
         return (row["pan"], row["tilt"], row["zoom"]) if row is not None and ts - row["ts"] <= within else None
 
     # ----------------------------------------------------------- retention
@@ -279,10 +281,10 @@ class SurveyStore:
         now = self.s.clock()
         removed = 0
         keep_runs: set[int] = set()
-        for row in self.s._run("SELECT id, camera, kind, ms_id FROM survey_map_ids").fetchall():
+        for row in self.s._fetchall("SELECT id, camera, kind, ms_id FROM survey_map_ids"):
             rec = self.maps_store.get(row["camera"], row["kind"], row["ms_id"])
             if rec is None:
-                self.s._run("DELETE FROM survey_map_ids WHERE id=?", (row["id"],))
+                self.s._execute("DELETE FROM survey_map_ids WHERE id=?", (row["id"],))
             else:
                 keep_runs.add(int(rec["run"]))
         for open_run in self.runs(statuses=(*OPEN_STATUSES, "interrupted"), limit=50):
@@ -291,18 +293,22 @@ class SurveyStore:
             if not path.is_dir() or not path.name.isdigit():
                 continue
             run_id = int(path.name)
-            if run_id not in keep_runs and now - path.stat().st_mtime > 3600:
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if run_id not in keep_runs and now - mtime > 3600:
                 shutil.rmtree(path, ignore_errors=True)
-                self.s._run("DELETE FROM survey_cells WHERE run_id=?", (run_id,))
+                self.s._execute("DELETE FROM survey_cells WHERE run_id=?", (run_id,))
                 removed += 1
-            elif run_id in keep_runs and now - path.stat().st_mtime > frames_days * 86400:
+            elif run_id in keep_runs and now - mtime > frames_days * 86400:
                 cells = path / "cells"
                 if cells.is_dir():
                     shutil.rmtree(cells, ignore_errors=True)
                     removed += 1
-        self.s._run("DELETE FROM survey_pos WHERE ts<?", (now - POS_KEEP_DAYS * 86400,))
-        self.s._run("DELETE FROM survey_proposals WHERE ts<? AND status IN ('rejected','expired','reverted','failed')",
-                    (now - 90 * 86400,))
+        self.s._execute("DELETE FROM survey_pos WHERE ts<?", (now - POS_KEEP_DAYS * 86400,))
+        self.s._execute("DELETE FROM survey_proposals WHERE ts<? AND status IN ('rejected','expired','reverted','failed')",
+                        (now - 90 * 86400,))
         return removed
 
     def purge(self) -> None:

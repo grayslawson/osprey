@@ -491,12 +491,12 @@ def test_no_reaim_without_lasting_glare_or_with_self_tuning_off(tmp_path: Path) 
     try:
         found = aim_suggestion(rig)  # the glare is seen, but with self-tuning off nothing can be done about it
         assert found is not None and rig.store.decision(found)["status"] == "observed"  # type: ignore[index]
-        rig.store._run("DELETE FROM decisions")
+        rig.store._execute("DELETE FROM decisions")
         rig.engine.set_mode("presets", "suggest")
-        rig.store._run("DELETE FROM samples")  # a view with no history has no lasting glare
+        rig.store._execute("DELETE FROM samples")  # a view with no history has no lasting glare
         found = aim_suggestion(rig)
         assert found is not None and rig.store.decision(found)["status"] == "observed"  # type: ignore[index]
-        rig.store._run("DELETE FROM decisions")
+        rig.store._execute("DELETE FROM decisions")
         lasting_glare(rig)
         found = aim_suggestion(rig)
         assert found is not None and rig.store.decision(found)["status"] == "pending"  # type: ignore[index]

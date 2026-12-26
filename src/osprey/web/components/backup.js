@@ -21,7 +21,9 @@ export function BackupCard() {
   const [busy, setBusy] = useState(false);
 
   async function choose(event) {
-    const file = event.currentTarget.files && event.currentTarget.files[0];
+    const input = event.currentTarget;
+    const file = input.files && input.files[0];
+    input.value = "";
     setPlan(null);
     setBundle(null);
     if (!file) return;

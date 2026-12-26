@@ -43,6 +43,7 @@ _SETTING_KEYS: dict[tuple[str, ...], set[str]] = {("detect",): {"width", "height
 _SETTING_LABELLED = {("objects", "filters"), ("audio", "filters")}
 _PROFILE_SETTING_EXTRA = {("notifications",), ("objects",)}  # ("objects",) only with the key "track" (see _keys_ok)
 _UNORDERED = {"labels", "required_zones", "listen", "objects"}  # lists whose order means nothing
+_MAX_RESPONSE_BYTES = 20 * 1024 * 1024  # 20 MiB
 
 
 class FrigateError(Exception):
@@ -83,7 +84,9 @@ class FrigateClient:
         req = urllib.request.Request(f"{self.base}{path}{'?' + q if q else ''}", data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                out: bytes = r.read()
+                out: bytes = r.read(_MAX_RESPONSE_BYTES + 1)
+                if len(out) > _MAX_RESPONSE_BYTES:
+                    raise FrigateError(f"response too large for {method} {path}")
                 return out
         except urllib.error.HTTPError as exc:
             detail = exc.read(300).decode("utf-8", "replace") if exc.fp else ""
@@ -500,11 +503,12 @@ class _Ctx:
             self.put(self.undo, topic, (*base, ch.name), None)
             self.undo_expect.append(Expect(ch.kind, ch.camera, ch.name, None))
         else:
-            diffs = [f"{k}: {old.get(k)!r} -> {v!r}" for k, v in new.items() if _norm(k, old.get(k)) != _norm(k, v)]
+            old_dict = old if isinstance(old, dict) else {}
+            diffs = [f"{k}: {old_dict.get(k)!r} -> {v!r}" for k, v in new.items() if _norm(k, old_dict.get(k)) != _norm(k, v)]
             if not diffs:
                 return
             self.lines.append(f"~ {ch.kind} {tag}: " + "; ".join(diffs))
-            prior = {k: old.get(k) for k in new if old.get(k) is not None}
+            prior = {k: old_dict.get(k) for k in new if old_dict.get(k) is not None}
             self.put(self.undo, topic, (*base, ch.name), prior)
             self.undo_expect.append(Expect(ch.kind, ch.camera, ch.name, prior))
         self.put(self.groups, topic, (*base, ch.name), new)

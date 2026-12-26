@@ -207,3 +207,46 @@ def test_route_and_http_checks_work_without_ip_or_curl(tmp_path: Path) -> None:
         server.shutdown()
     assert "OK      camera has a kernel route: 127.0.0.1" in result.stdout, result.stdout + result.stderr
     assert "OK      callback URL responded" in result.stdout, result.stdout + result.stderr
+
+
+def test_invalid_scheme_never_probes_and_frigate_trailing_slash_is_stripped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from osprey import doctor
+
+    probed: list[str] = []
+
+    def fake_http_ok(url: str) -> bool:
+        probed.append(url)
+        return True
+
+    monkeypatch.setattr(doctor, "_http_ok", fake_http_ok)
+    config = tmp_path / "osprey.json"
+    _config(config)
+    code = doctor.run(
+        ["--host", "192.0.2.10", "--config", str(config),
+         "--callback", "ftp://invalid", "--frigate", "http://frigate.example.test:5000/"],
+        env={},
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "ftp://invalid" not in probed
+    assert probed == ["http://frigate.example.test:5000/api/version"]
+    assert "OK      Frigate API responded: http://frigate.example.test:5000" in out
+
+
+def test_onvif_read_only_uses_parsed_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from osprey import doctor
+
+    config = tmp_path / "osprey.json"
+    config.write_text(json.dumps({"host": "192.0.2.10", "ports": {"onvif_read_only": None}, "name": '"onvif_read_only": 8001'}))
+    doctor.run(["--host", "192.0.2.10", "--config", str(config)], env={})
+    out = capsys.readouterr().out
+    assert "read-only ONVIF persona is on" not in out
+
+    config.write_text(json.dumps({"host": "192.0.2.10", "ports": {"onvif_read_only": 8001}}))
+    doctor.run(["--host", "192.0.2.10", "--config", str(config)], env={})
+    out = capsys.readouterr().out
+    assert "read-only ONVIF persona is on" in out

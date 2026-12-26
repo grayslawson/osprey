@@ -138,10 +138,17 @@ class PrivacyOffers:
         if mode == "kestrel":
             self._post_kestrel(cam, add, gone)
         else:
-            self.e.store.put(f"privacy_pending:{cam}", {
-                "ts": self.e.clock(), "add": add, "remove": gone,
-                "summary": _summary(len(add), len(gone)), "warning": WARNING})
-            self.e._announce()
+            prev = self.pending(cam)
+            unchanged = (
+                prev is not None
+                and json.dumps(prev.get("add"), sort_keys=True) == json.dumps(add, sort_keys=True)
+                and prev.get("remove") == gone
+            )
+            if not unchanged:
+                self.e.store.put(f"privacy_pending:{cam}", {
+                    "ts": self.e.clock(), "add": add, "remove": gone,
+                    "summary": _summary(len(add), len(gone)), "warning": WARNING})
+                self.e._announce()
         self.e.store.put(f"privacy_error:{cam}", None)
         return self.status(cam)
 

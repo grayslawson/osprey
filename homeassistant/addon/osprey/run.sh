@@ -58,6 +58,8 @@ for SERVICE in ONVIF RTSP; do
     chown osprey:osprey "/data/osprey/${LOWER}-password"
     export "OSPREY_${SERVICE}_USERNAME=${USER_NAME:-osprey}"
     export "OSPREY_${SERVICE}_PASSWORD_FILE=/data/osprey/${LOWER}-password"
+  else
+    rm -f "/data/osprey/${LOWER}-password"
   fi
 done
 unset SECRET

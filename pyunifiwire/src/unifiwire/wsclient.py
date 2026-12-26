@@ -21,6 +21,7 @@ from . import ws
 DEFAULT_PORT: Final = 7442
 SUBPROTOCOL: Final = "secure_transfer"
 HANDSHAKE_TIMEOUT_SEC: Final = 15.0
+MAX_HANDSHAKE_BYTES: Final = 64 * 1024
 
 
 class HandshakeError(Exception):
@@ -204,6 +205,11 @@ def connect(
             if not chunk:
                 raise HandshakeError("controller closed during handshake")
             response += chunk
+            header_end = response.find(b"\r\n\r\n")
+            if (header_end < 0 and len(response) > MAX_HANDSHAKE_BYTES) or (
+                header_end > MAX_HANDSHAKE_BYTES
+            ):
+                raise HandshakeError("handshake response headers exceeded limit")
         accepted = read_response(response, key)
     except Exception:
         sock.close()

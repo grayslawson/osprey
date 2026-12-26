@@ -508,8 +508,8 @@ def test_frigate_events_become_heat_on_the_right_part_of_the_map(tmp_path: Path,
             # the heat decays: a month later it is a fraction
             rig.clock.now += 30 * 86400
             assert max(rig.svc.db.heat("default", 14).values(), default=0) == 1.0   # scaled to its own peak
-            row = rig.store._run("SELECT weight FROM survey_heat LIMIT 1").fetchone()
-            assert row["weight"] > 0
+            row = rig.store._fetchone("SELECT weight FROM survey_heat LIMIT 1")
+            assert row is not None and row["weight"] > 0
         finally:
             rig.close()
 

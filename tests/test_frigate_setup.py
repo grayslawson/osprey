@@ -231,3 +231,17 @@ def test_no_frigate_url_is_a_clear_error(tmp_path: Path) -> None:
 def test_an_unreachable_frigate_is_reported(tmp_path: Path) -> None:
     with pytest.raises(OnboardingError, match="cannot reach Frigate"):
         steps(tmp_path).frigate_preview({"url": "http://127.0.0.1:9"}, None)
+
+
+def test_one_space_indentation_is_refused() -> None:
+    one = "cameras:\n garden:\n  ffmpeg: {}\n"
+    with pytest.raises(FrigateError, match="less than 2-space indentation"):
+        frigate_setup.merge(one, "g5_ptz", BLOCK)
+
+
+def test_backup_creates_missing_parent_directory(tmp_path: Path) -> None:
+    target = tmp_path / "nested" / "state"
+    saved = frigate_setup.backup(target, "mqtt:\n  enabled: false\n")
+    assert saved.parent == target
+    assert saved.read_text(encoding="utf-8") == "mqtt:\n  enabled: false\n"
+    assert saved.stat().st_mode & 0o777 == 0o600
