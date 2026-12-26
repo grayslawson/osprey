@@ -24,7 +24,7 @@ class BackupError(ValueError):
 
 
 def _columns(store: Store, table: str) -> list[str]:
-    return [r["name"] for r in store._run(f"PRAGMA table_info({table})").fetchall()]  # noqa: S608 - fixed names
+    return [r["name"] for r in store._fetchall(f"PRAGMA table_info({table})")]  # noqa: S608 - fixed names
 
 
 def export(store: Store) -> dict[str, Any]:
@@ -32,7 +32,7 @@ def export(store: Store) -> dict[str, Any]:
     for table in TABLES:
         columns = _columns(store, table)
         if columns:  # survey_heat only exists once Survey has started
-            rows = store._run(f"SELECT * FROM {table}").fetchall()  # noqa: S608
+            rows = store._fetchall(f"SELECT * FROM {table}")  # noqa: S608
             tables[table] = {"columns": columns, "rows": [list(r) for r in rows]}
     return {"tables": tables}
 
@@ -54,6 +54,8 @@ def _check(store: Store, doc: object) -> dict[str, Any]:
             if (not isinstance(row, list) or len(row) != len(live)
                     or not all(v is None or (isinstance(v, (str, int, float)) and not isinstance(v, bool)) for v in row)):
                 raise BackupError(f"Assist table {table} has a malformed row")
+            if table == "kv" and (row[0] is None or row[1] is None):
+                raise BackupError("Assist table kv has a malformed row")
     if rows_total > MAX_ROWS:
         raise BackupError("the Assist part of the backup is too large")
     return tables

@@ -127,22 +127,26 @@ class Deframer:
         return True
 
     def _take_tag(self) -> Tag | None:
-        if len(self._buffer) < TAG_HEADER_LEN:
-            return None
-        size = int.from_bytes(self._buffer[1:4], "big")
-        total = TAG_HEADER_LEN + size + INTER_TAG_LEN
-        if size <= 0 or len(self._buffer) < total:
-            return None
-        try:
-            kind = TagType(self._buffer[0])
-        except ValueError:
-            # Unknown tag type: skip it rather than abandoning the stream.
+        while True:
+            if len(self._buffer) < TAG_HEADER_LEN:
+                return None
+            size = int.from_bytes(self._buffer[1:4], "big")
+            total = TAG_HEADER_LEN + size + INTER_TAG_LEN
+            if len(self._buffer) < total:
+                return None
+            if size == 0:
+                del self._buffer[:total]
+                continue
+            try:
+                kind = TagType(self._buffer[0])
+            except ValueError:
+                # Unknown tag type: skip it rather than abandoning the stream.
+                del self._buffer[:total]
+                continue
+            timestamp = int.from_bytes(self._buffer[4:7], "big") | (self._buffer[7] << 24)
+            body = bytes(self._buffer[TAG_HEADER_LEN : TAG_HEADER_LEN + size])
             del self._buffer[:total]
-            return self._take_tag()
-        timestamp = int.from_bytes(self._buffer[4:7], "big") | (self._buffer[7] << 24)
-        body = bytes(self._buffer[TAG_HEADER_LEN : TAG_HEADER_LEN + size])
-        del self._buffer[:total]
-        return Tag(kind=kind, timestamp=timestamp, body=body)
+            return Tag(kind=kind, timestamp=timestamp, body=body)
 
 
 def to_standard_flv(tags: list[Tag]) -> bytes:

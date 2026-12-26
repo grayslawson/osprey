@@ -46,12 +46,14 @@ def heat_grid(points: Sequence[tuple[float, float, float]], cols: int = 16, rows
     grid = [[0.0] * cols for _ in range(rows)]
     for x, y, ts in points:
         w = 0.5 ** ((now - ts) / (half_life_days * 86400)) if now is not None and half_life_days else 1.0
-        grid[min(rows - 1, int(y * rows))][min(cols - 1, int(x * cols))] += w
+        grid[min(rows - 1, max(0, int(y * rows)))][min(cols - 1, max(0, int(x * cols)))] += w
     top = max((v for row in grid for v in row), default=0.0)
     return [[v / top for v in row] for row in grid] if top else grid
 
 
 def cell_heat(grid: Sequence[Sequence[float]], x: float, y: float) -> float:
     """The grid value under the picture fraction (x, y)."""
+    if not grid or not grid[0]:
+        return 0.0
     rows, cols = len(grid), len(grid[0])
     return float(grid[min(rows - 1, max(0, int(y * rows)))][min(cols - 1, max(0, int(x * cols)))])

@@ -1,9 +1,14 @@
 .PHONY: test typecheck lint compile validate compose check clean dist
 
 PYTHON ?= python3
+PYTEST_WORKERS ?= auto
 
 test:
-	$(PYTHON) -m pytest
+	@if $(PYTHON) -c "import xdist" 2>/dev/null; then \
+		$(PYTHON) -m pytest -n $(PYTEST_WORKERS) --dist worksteal; \
+	else \
+		$(PYTHON) -m pytest; \
+	fi
 	./pyunifiwire/test.sh
 
 typecheck:

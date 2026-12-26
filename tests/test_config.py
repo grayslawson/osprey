@@ -364,3 +364,13 @@ def test_a_bad_config_file_is_a_clean_error(tmp_path: Path, body: str) -> None:
     with pytest.raises(SystemExit) as raised:
         main.resolve_options(_args(config=str(cfg)))
     assert "invalid" in str(raised.value)
+
+
+def test_validate_runtime_rejects_onvif_mac_matching_a_camera() -> None:
+    candidate = config.merged({
+        "host": "192.0.2.10",
+        "cameras": [{"mac": "AA:BB:CC:DD:EE:FF", "name": "Driveway"}],
+        "onvif": {"identity": {"mac": "aa:bb:cc:dd:ee:ff"}},
+    })
+    with pytest.raises(ValueError, match="differ from every camera MAC"):
+        config.validate_runtime(candidate)

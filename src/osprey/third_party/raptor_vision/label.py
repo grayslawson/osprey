@@ -58,10 +58,10 @@ class _Tile:
 
 def shrink(jpeg: bytes, max_side: int = 1024) -> bytes:
     """Models read a 1024 px picture as well as a 1586 px one, at a fraction of the time and tokens."""
-    src = Image.open(io.BytesIO(jpeg))
-    if max(src.size) <= max_side:
-        return jpeg
-    img = src.convert("RGB")
+    with Image.open(io.BytesIO(jpeg)) as src:
+        if max(src.size) <= max_side:
+            return jpeg
+        img = src.convert("RGB")
     img.thumbnail((max_side, max_side))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=85)
@@ -354,8 +354,11 @@ class Labeller:
 
             def one(i: int) -> _Tile | None:
                 tile = crops[i]
-                if tile.width < MIN_TILE_W:
-                    tile = tile.resize((MIN_TILE_W, round(tile.height * MIN_TILE_W / tile.width)), Image.Resampling.BICUBIC)
+                short = min(tile.width, tile.height)
+                if 0 < short < MIN_TILE_W:
+                    scale = MIN_TILE_W / short
+                    tile = tile.resize((max(MIN_TILE_W, round(tile.width * scale)), max(MIN_TILE_W, round(tile.height * scale))),
+                                       Image.Resampling.BICUBIC)
                 buf = io.BytesIO()
                 tile.save(buf, "JPEG", quality=85)
                 jpeg = buf.getvalue()

@@ -38,6 +38,7 @@ stream with, so each piece is deliberate:
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import random
 import socket
@@ -89,6 +90,7 @@ class RtspAuth:
         *,
         users: tuple[Principal, ...] = (),
         anonymous_from: tuple[Network, ...] = (),
+        internal_user: tuple[str, str] | None = None,
     ) -> None:
         principals = list(users)
         if username:
@@ -99,9 +101,24 @@ class RtspAuth:
             principals.append(Principal(username, password, frozenset({ROLE_MEDIA})))
         self.users = tuple(p for p in principals if p.has(ROLE_MEDIA))
         self.anonymous_from = anonymous_from
+        self._internal: Principal | None = (
+            Principal(
+                internal_user[0],
+                internal_user[1],
+                frozenset({ROLE_MEDIA}),
+                allow_from=(
+                    ipaddress.ip_network("127.0.0.1/32"),
+                    ipaddress.ip_network("::1/128"),
+                ),
+            )
+            if internal_user is not None
+            else None
+        )
         self._verifier = DigestVerifier(self.REALM, self._lookup, nonce_ttl)
 
     def _lookup(self, username: str) -> Principal | None:
+        if self._internal is not None and username == self._internal.username:
+            return self._internal
         return next((user for user in self.users if user.username == username), None)
 
     def challenge(self) -> str:
@@ -123,6 +140,7 @@ class RtspAuth:
 
 def sdp(host: str, name: str, stream: media.Stream) -> str:
     """Describe the stream, including the parameter sets a decoder needs first."""
+    fmt, parameters = stream.codec_snapshot()
     lines = [
         "v=0",
         f"o=- 0 0 IN IP4 {host}",
@@ -131,8 +149,8 @@ def sdp(host: str, name: str, stream: media.Stream) -> str:
         "t=0 0",
         "a=control:*",
         f"m=video 0 RTP/AVP {VIDEO_PAYLOAD_TYPE}",
-        f"a=rtpmap:{VIDEO_PAYLOAD_TYPE} {stream.fmt.rtpmap}/{VIDEO_CLOCK}",
-        stream.fmt.fmtp(VIDEO_PAYLOAD_TYPE, stream.parameters),
+        f"a=rtpmap:{VIDEO_PAYLOAD_TYPE} {fmt.rtpmap}/{VIDEO_CLOCK}",
+        fmt.fmtp(VIDEO_PAYLOAD_TYPE, parameters),
         f"a=control:trackID={VIDEO_TRACK}",
     ]
     audio = stream.audio
@@ -1093,7 +1111,8 @@ class _Handler(socketserver.BaseRequestHandler):
             return
         packetiser = state.packetiser
         if isinstance(frame, media.VideoFrame):
-            packets = list(packetiser.video(frame, session.stream.parameters, session.stream.fmt))
+            fmt, parameters = session.stream.codec_snapshot()
+            packets = list(packetiser.video(frame, parameters, fmt))
         else:
             packets = list(packetiser.audio(frame))
         self._deliver(sock, session, state, packets, rtcp=False)

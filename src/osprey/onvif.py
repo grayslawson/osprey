@@ -27,7 +27,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from collections import deque
 from dataclasses import dataclass, field
 from http import HTTPStatus
@@ -1542,7 +1542,7 @@ class Services:
             )
             metrics = f"<section class='span'><div class='section-head'><div><h2>Mission overview</h2><p class='muted'>Live controller and ingest telemetry · refresh the page for a new snapshot</p></div><span class='live-dot'>● LIVE</span></div>{metric_cards}</section>"
 
-            image = self.backend.snapshot()
+            image = self.snapshots.get()
             # A configured-but-idle encoder has no frames for ffmpeg to decode.
             # Prefer the stream Hub has actually marked playable, rather than
             # blindly choosing the first advertised profile.
@@ -2468,22 +2468,33 @@ class Services:
             f"</{element}>"
         )
 
-    def _get_configurations(self, call: Call) -> str:
-        if not self.ptz_enabled:
-            return fault("PTZ is disabled on this ONVIF endpoint")
-        return envelope(
-            "<tptz:GetConfigurationsResponse>"
+    def _ptz_configuration_xml(self) -> str:
+        return (
             f'<tptz:PTZConfiguration token="{PTZ_CONFIG}">'
             f"<tt:Name>{PTZ_CONFIG}</tt:Name><tt:UseCount>1</tt:UseCount>"
             f"<tt:NodeToken>{PTZ_NODE}</tt:NodeToken>"
             f"{PTZ_DEFAULT_SPACES}"
-            "</tptz:PTZConfiguration></tptz:GetConfigurationsResponse>"
+            "</tptz:PTZConfiguration>"
+        )
+
+    def _get_configurations(self, call: Call) -> str:
+        if not self.ptz_enabled:
+            return fault("PTZ is disabled on this ONVIF endpoint")
+        return envelope(
+            f"<tptz:GetConfigurationsResponse>{self._ptz_configuration_xml()}"
+            "</tptz:GetConfigurationsResponse>"
         )
 
     def _get_configuration(self, call: Call) -> str:
         if not self.ptz_enabled:
             return fault("PTZ is disabled on this ONVIF endpoint")
-        return self._get_configurations(call)
+        token = call.text("PTZConfigurationToken")
+        if token and token != PTZ_CONFIG:
+            return invalid_arg("no such PTZ configuration", "ter:NoConfig")
+        return envelope(
+            f"<tptz:GetConfigurationResponse>{self._ptz_configuration_xml()}"
+            "</tptz:GetConfigurationResponse>"
+        )
 
     def _get_configuration_options(self, call: Call) -> str:
         if not self.ptz_enabled:
@@ -2754,11 +2765,16 @@ class Services:
     def _goto_preset(self, call: Call) -> str:
         if not self.ptz_enabled:
             return fault("PTZ is disabled on this ONVIF endpoint")
+        camera = self.backend.camera()
+        if camera is None:
+            return fault("no camera")
         token = call.text("PresetToken")
         try:
             index = int(token)
         except ValueError:
             return fault("preset tokens are numeric here")
+        if index not in camera.presets:
+            return invalid_arg("no such preset", "ter:NoToken")
         try:
             speed = self._requested_speed(call)
         except ValueError as exc:
@@ -3282,7 +3298,14 @@ class _Handler(BaseHTTPRequestHandler):
             """A viewer on the feed for the privacy filter that applies right now."""
             zone_key, zone_filter = server.web.privacy_filter(self.services)
             parts = urlsplit(uri)
-            source = parts._replace(netloc=f"127.0.0.1:{parts.port}").geturl() if parts.scheme == "rtsp" and parts.port is not None else uri
+            if parts.scheme == "rtsp" and parts.port is not None:
+                netloc = f"127.0.0.1:{parts.port}"
+                if server.preview_credentials is not None:
+                    user, secret = server.preview_credentials
+                    netloc = f"{quote(user, safe='')}:{quote(secret, safe='')}@{netloc}"
+                source = parts._replace(netloc=netloc).geturl()
+            else:
+                source = uri
             scale = "fps=5,scale=640:-2"
             viewer = server.previews.join(
                 f"{base}/{zone_key}",
@@ -3300,9 +3323,13 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.SERVICE_UNAVAILABLE, b"preview busy", "text/plain")
             return
         try:
+            self.close_connection = True
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=ffmpeg")
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Connection", "close")
+            self.send_security_headers()
             self.end_headers()
             while (frame := viewer.next()) is not None or not viewer.closed:
                 if server.web.privacy_filter(self.services)[0] != zone_key:
@@ -3670,11 +3697,13 @@ class OnvifServer(ThreadingHTTPServer):
     def __init__(self, services: Services, port: int = ONVIF_PORT,
                  auth: AdminAuth | None = None,
                  registry: CameraRegistry | None = None,
-                 bind_host: str = "0.0.0.0") -> None:
+                 bind_host: str = "0.0.0.0",
+                 preview_credentials: tuple[str, str] | None = None) -> None:
         self.services = services
         if auth is not None:
             self.services.auth = auth
         self.registry = registry
+        self.preview_credentials = preview_credentials
         self._preview_processes: set[subprocess.Popen[bytes]] = set()
         self.previews = PreviewHub(self._preview_processes)
         super().__init__((bind_host, port), _Handler)

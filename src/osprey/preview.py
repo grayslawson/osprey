@@ -7,6 +7,8 @@ The process starts with the first viewer and ends with the last.
 
 from __future__ import annotations
 
+import logging
+import re
 import subprocess
 import threading
 from typing import Final
@@ -14,7 +16,10 @@ from typing import Final
 MAX_VIEWERS: Final = 8
 READ_SIZE: Final = 64 * 1024
 MAX_FRAME: Final = 4 * 1024 * 1024
+MAX_STDERR_BYTES: Final = 4096
 _SOI, _EOI = b"\xff\xd8", b"\xff\xd9"
+_CREDENTIAL_RE: Final = re.compile(r"(rtsp://)[^@\s]+@", re.IGNORECASE)
+log = logging.getLogger("osprey.preview")
 
 
 class Viewer:
@@ -52,7 +57,48 @@ class _Feed:
     def __init__(self, hub: "PreviewHub", key: str, process: "subprocess.Popen[bytes]") -> None:
         self.hub, self.key, self.process = hub, key, process
         self.viewers: list[Viewer] = []
+        self._stopped_by_us = False
+        self._stderr_tail = bytearray()
+        self._stderr_lock = threading.Lock()
+        self._stderr_thread: threading.Thread | None = None
+        if getattr(self.process, "stderr", None) is not None:
+            self._stderr_thread = threading.Thread(
+                target=self._drain_stderr, name=f"preview-err-{key}", daemon=True
+            )
+            self._stderr_thread.start()
         threading.Thread(target=self._read, name=f"preview-{key}", daemon=True).start()
+
+    def _drain_stderr(self) -> None:
+        err = getattr(self.process, "stderr", None)
+        if err is None:
+            return
+        while True:
+            chunk = err.read1(4096) if hasattr(err, "read1") else err.read(4096)
+            if not chunk:
+                break
+            with self._stderr_lock:
+                self._stderr_tail.extend(chunk)
+                if len(self._stderr_tail) > MAX_STDERR_BYTES:
+                    del self._stderr_tail[:-MAX_STDERR_BYTES]
+
+    def _log_failure(self) -> None:
+        if self._stopped_by_us:
+            return
+        code = self.process.poll()
+        if code is None:
+            try:
+                code = self.process.wait(timeout=0.5)
+            except (subprocess.TimeoutExpired, OSError):
+                return
+        if not code:
+            return
+        if self._stderr_thread is not None:
+            self._stderr_thread.join(timeout=0.2)
+        with self._stderr_lock:
+            tail = self._stderr_tail.decode("utf-8", errors="replace").strip()
+        tail = _CREDENTIAL_RE.sub(r"\1[redacted]@", tail)
+        log.warning("preview ffmpeg for %s exited with status %s%s",
+                    self.key, code, f": {tail}" if tail else "")
 
     def _read(self) -> None:
         buffer = b""
@@ -71,6 +117,7 @@ class _Feed:
                     self.publish(frame[start:])
             if len(buffer) > MAX_FRAME:
                 buffer = b""
+        self._log_failure()
         self.hub.finish(self)
 
     def publish(self, frame: bytes) -> None:
@@ -87,6 +134,7 @@ class _Feed:
             if last and self.hub.feeds.get(self.key) is self:
                 del self.hub.feeds[self.key]
         if last:
+            self._stopped_by_us = True
             self.hub.stop(self.process)
 
 
@@ -104,7 +152,7 @@ class PreviewHub:
             if feed is not None and len(feed.viewers) >= self.max_viewers:
                 return None
             if feed is None:
-                process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # noqa: S603
+                process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE)  # noqa: S603
                 self.processes.add(process)
                 feed = self.feeds[key] = _Feed(self, key, process)
             viewer = Viewer(feed)

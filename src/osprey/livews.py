@@ -44,12 +44,18 @@ def accept_key(headers: Any) -> str:
     if "websocket" not in headers.get("Upgrade", "").lower() or headers.get("Sec-WebSocket-Version") != "13":
         raise Refused("not a WebSocket upgrade")
     origin = headers.get("Origin")
-    hosts = {headers.get("Host", ""), headers.get("X-Forwarded-Host", "")}
+    host = headers.get("Host", "").strip()
+    forwarded = [part.strip() for part in headers.get("X-Forwarded-Host", "").split(",") if part.strip()]
+    hosts = {item for item in (host, *forwarded) if item}
     if origin and urlsplit(origin).netloc not in hosts:  # another page, even on this machine, may not watch
         raise Refused("cross-site WebSocket refused")
     key = headers.get("Sec-WebSocket-Key", "")
     if not key:
         raise Refused("no WebSocket key")
+    try:
+        ws.accept_key(str(key))
+    except ValueError:
+        raise Refused("invalid WebSocket key") from None
     return str(key)
 
 
@@ -65,14 +71,19 @@ def serve(h: Any, stream: media.Stream, key: str) -> None:
         if _clients >= MAX_CLIENTS:
             raise Refused("too many live viewers")
         _clients += 1
-    sub = stream.subscribe(wait_for_keyframe=True)
+    sub: Any = None
     h.close_connection = True
     try:
+        sub = stream.subscribe(wait_for_keyframe=True)
+        accept = ws.accept_key(key)
         sock = h.connection
         h.wfile.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                       f"Sec-WebSocket-Accept: {ws.accept_key(key)}\r\n\r\n").encode("ascii"))
+                       f"Sec-WebSocket-Accept: {accept}\r\n\r\n").encode("ascii"))
         h.wfile.flush()
-        profile = getattr(stream.parameters, "profile_level_id", "")
+        params: Any = stream.parameters
+        if params is None:
+            return
+        profile = getattr(params, "profile_level_id", "")
         ws.send(sock, json.dumps({"codec": f"avc1.{profile}"}).encode(), ws.Opcode.TEXT)
         reader, received, quiet = ws.FrameReader(), 0, 0.0
         while True:
@@ -80,19 +91,29 @@ def serve(h: Any, stream: media.Stream, key: str) -> None:
             if select.select([sock], [], [], 0)[0]:
                 chunk = sock.recv(4096)
                 received += len(chunk)
-                if not chunk or received > MAX_CLIENT_BYTES or any(f.opcode == ws.Opcode.CLOSE for f in reader.feed(chunk)):
+                if not chunk or received > MAX_CLIENT_BYTES:
                     return
+                for control in reader.feed(chunk):
+                    if control.opcode == ws.Opcode.CLOSE:
+                        return
+                    if control.opcode == ws.Opcode.PING:
+                        ws.send(sock, control.payload[:125], ws.Opcode.PONG)
             if not isinstance(frame, media.VideoFrame):
                 quiet += 1.0 if frame is None else 0.0
                 if quiet > IDLE_SEC:
                     return
                 continue
             quiet = 0.0
-            payload = annexb(frame, stream.parameters)
-            ws.send(sock, bytes([1 if frame.keyframe else 0]) + (frame.timestamp * 1000).to_bytes(8, "big") + payload)
-    except OSError:
+            params = stream.parameters
+            if frame.keyframe and params is None:
+                continue
+            payload = annexb(frame, params)
+            ts_us = max(0, int(frame.timestamp * 1000))
+            ws.send(sock, bytes([1 if frame.keyframe else 0]) + ts_us.to_bytes(8, "big") + payload)
+    except (OSError, ws.ProtocolError, ValueError, OverflowError):
         pass
     finally:
-        stream.unsubscribe(sub)
+        if sub is not None:
+            stream.unsubscribe(sub)
         with _lock:
             _clients -= 1

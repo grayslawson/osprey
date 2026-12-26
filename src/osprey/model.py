@@ -79,6 +79,14 @@ class Position:
     def as_dict(self) -> dict[str, int]:
         return {PAN: self.pan, TILT: self.tilt, ZOOM: self.zoom, FOCUS: self.focus}
 
+    @staticmethod
+    def _same_axis(actual: int, expected: int) -> bool:
+        # Preserve exact semantics for small synthetic coordinates. G5 raw
+        # motor coordinates are much larger except at the zero zoom stop.
+        if max(abs(actual), abs(expected)) <= VIEW_SETTLE_TOLERANCE_STEPS:
+            return actual == expected
+        return abs(actual - expected) <= VIEW_SETTLE_TOLERANCE_STEPS
+
     def same_view_as(self, other: "Position") -> bool:
         """True when the driven axes reached the same physical view.
 
@@ -86,15 +94,8 @@ class Position:
         The driven motors may stop a few encoder steps either side of a requested
         raw position, so use the measured G5 tolerance for pan/tilt/zoom only.
         """
-        def same_axis(actual: int, expected: int) -> bool:
-            # Preserve exact semantics for small synthetic coordinates. G5 raw
-            # motor coordinates are much larger except at the zero zoom stop.
-            if max(abs(actual), abs(expected)) <= VIEW_SETTLE_TOLERANCE_STEPS:
-                return actual == expected
-            return abs(actual - expected) <= VIEW_SETTLE_TOLERANCE_STEPS
-
         return all(
-            same_axis(actual, expected)
+            self._same_axis(actual, expected)
             for actual, expected in zip(
                 (self.pan, self.tilt, self.zoom),
                 (other.pan, other.tilt, other.zoom),
@@ -437,10 +438,11 @@ class Motion:
             return hold
 
     def _set_pending_axes(self, target: Position, current: Position) -> None:
-        self._pan_tilt_pending = (
-            target.pan != current.pan or target.tilt != current.tilt
+        self._pan_tilt_pending = not (
+            Position._same_axis(target.pan, current.pan)
+            and Position._same_axis(target.tilt, current.tilt)
         )
-        self._zoom_pending = target.zoom != current.zoom
+        self._zoom_pending = not Position._same_axis(target.zoom, current.zoom)
 
     def snapshot(self) -> tuple[Position, str, str, str | None]:
         with self._lock:

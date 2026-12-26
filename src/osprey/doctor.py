@@ -134,10 +134,12 @@ def run(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     else:
         r.fail(f"invalid advertised host: {host}")
 
+    loaded_config: dict[str, object] | None = None
     if Path(config_file).is_file():
         from . import config
         try:
-            config.validate_runtime(config.merged(config.load(config_file)))
+            loaded_config = config.load(config_file)
+            config.validate_runtime(config.merged(loaded_config))
         except (OSError, ValueError, TypeError) as exc:
             print(exc, file=sys.stderr)
             r.fail(f"configuration is invalid: {config_file}")
@@ -147,7 +149,9 @@ def run(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         r.warn(f"configuration file not found: {config_file} (CLI/environment settings may be intentional)")
 
     # Protect dual adoption: the physical camera must not be adoptable by Protect.
-    if Path(config_file).is_file() and re.search(r'"onvif_read_only"\s*:\s*[0-9]', Path(config_file).read_text("utf-8", "replace")):
+    ports_cfg = loaded_config.get("ports") if isinstance(loaded_config, dict) else None
+    read_only_port = ports_cfg.get("onvif_read_only") if isinstance(ports_cfg, dict) else None
+    if isinstance(read_only_port, int) and not isinstance(read_only_port, bool):
         console = env.get("OSPREY_UNIFI_CONSOLE")
         if console and env.get("OSPREY_UNIFI_API_KEY_FILE") and camera:
             if _quiet([sys.executable, "-m", "osprey.protect_guard", "--console", console, "--camera-ip", camera]):
@@ -185,15 +189,16 @@ def run(argv: Sequence[str], env: Mapping[str, str] | None = None) -> int:
     if callback:
         if not callback.startswith(("http://", "https://")):
             r.fail("callback URL must start with http:// or https://")
-        if _http_ok(callback):
+        elif _http_ok(callback):
             r.ok(f"callback URL responded: {callback}")
         else:
             r.fail(f"callback URL did not respond: {callback}")
 
     if frigate:
+        frigate = frigate.rstrip("/")
         if not frigate.startswith(("http://", "https://")):
             r.fail("Frigate URL must start with http:// or https://")
-        if _http_ok(f"{frigate}/api/version"):
+        elif _http_ok(f"{frigate}/api/version"):
             r.ok(f"Frigate API responded: {frigate}")
         else:
             r.warn(f"Frigate API did not respond (it may require auth or be firewalled): {frigate}")

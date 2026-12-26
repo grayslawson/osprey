@@ -137,6 +137,7 @@ class PtzRecovery:
     waiting_for_callback: bool = False
     callback_deadline: float = 0.0
     next_attempt_at: float = 0.0
+    pending_enable_at: float | None = None
     exhausted: bool = False
     exhausted_at: float = 0.0
     rearm_sec: float = PTZ_RECOVERY_REARM_SEC
@@ -555,8 +556,32 @@ class Controller:
                 session = self._ready.get_nowait()
             except queue.Empty:
                 return
+            stale: list[Session] = []
             with self._sessions_lock:
+                for old_sock, existing in list(self._sessions.items()):
+                    if (
+                        old_sock is not session.sock
+                        and existing.camera.mac == session.camera.mac
+                        and existing.is_ptz_channel == session.is_ptz_channel
+                    ):
+                        self._sessions.pop(old_sock, None)
+                        stale.append(existing)
                 self._sessions[session.sock] = session
+            for old in stale:
+                old.close_frame()
+                try:
+                    sel.unregister(old.sock)
+                except (KeyError, ValueError):
+                    pass
+                try:
+                    old.sock.close()
+                except OSError:  # pragma: no cover - already closed
+                    pass
+                log.info(
+                    "replaced stale %s session for mac=%s",
+                    old.upgrade.subprotocol or "?",
+                    old.camera.mac,
+                )
             sel.register(session.sock, selectors.EVENT_READ)
 
     def _drop(
@@ -604,7 +629,8 @@ class Controller:
     # -------------------------------------------------------------------- reading
 
     def _readable(self, sock: socket.socket, sel: selectors.BaseSelector) -> None:
-        session = self._sessions.get(sock)
+        with self._sessions_lock:
+            session = self._sessions.get(sock)
         if session is None:
             self._drop(sock, sel)
             return
@@ -617,7 +643,13 @@ class Controller:
         if not chunk:
             self._drop(sock, sel)
             return
-        for frame in session.reader.feed(chunk):
+        try:
+            frames = session.reader.feed(chunk)
+        except ws.ProtocolError as exc:
+            log.warning("dropping camera %s after WebSocket protocol error: %s", session.camera.mac, exc)
+            self._drop(sock, sel)
+            return
+        for frame in frames:
             if session.closing:
                 break
             self._on_frame(session, frame)
@@ -757,7 +789,7 @@ class Controller:
         message = sequence.next_message()
         if message is not None:
             session.send(message)
-            session.ack_deadline = time.time() + adoption.ACK_TIMEOUT_SEC
+            session.ack_deadline = time.monotonic() + adoption.ACK_TIMEOUT_SEC
             return
         if sequence.done:
             # A camera process loses its dedicated ptz1 socket when it restarts.
@@ -857,6 +889,17 @@ class Controller:
                     backoff,
                 )
                 continue
+            if recovery.pending_enable_at is not None:
+                if now < recovery.pending_enable_at:
+                    continue
+                recovery.pending_enable_at = None
+                try:
+                    session.request(ptz.ENABLE_PTZ, ptz.enable(self._ptz_url()))
+                except (OSError, ssl.SSLError):
+                    recovery.next_attempt_at = now + PTZ_RECOVERY_INITIAL_BACKOFF_SEC
+                    continue
+                self._wait_for_ptz_callback(mac, now)
+                continue
             if now < recovery.next_attempt_at:
                 continue
             if recovery.attempts >= PTZ_RECOVERY_MAX_ATTEMPTS:
@@ -882,12 +925,17 @@ class Controller:
             )
             try:
                 session.request(ptz.DISABLE_PTZ, ptz.disable())
-                if PTZ_RECOVERY_DISABLE_SETTLE_SEC > 0:
-                    time.sleep(PTZ_RECOVERY_DISABLE_SETTLE_SEC)
-                session.request(ptz.ENABLE_PTZ, ptz.enable(self._ptz_url()))
             except (OSError, ssl.SSLError):
                 # The control socket will be dropped by the read loop; do not
                 # spin a second recovery owner while that happens.
+                recovery.next_attempt_at = now + PTZ_RECOVERY_INITIAL_BACKOFF_SEC
+                continue
+            if PTZ_RECOVERY_DISABLE_SETTLE_SEC > 0:
+                recovery.pending_enable_at = now + PTZ_RECOVERY_DISABLE_SETTLE_SEC
+                continue
+            try:
+                session.request(ptz.ENABLE_PTZ, ptz.enable(self._ptz_url()))
+            except (OSError, ssl.SSLError):
                 recovery.next_attempt_at = now + PTZ_RECOVERY_INITIAL_BACKOFF_SEC
                 continue
             self._wait_for_ptz_callback(mac, now)
@@ -954,14 +1002,14 @@ class Controller:
     # --------------------------------------------------------------------- timers
 
     def _tick(self, sel: selectors.BaseSelector | None = None) -> None:
-        now = time.time()
+        now = time.monotonic()
         with self._sessions_lock:
             current = list(self._sessions.values())
         for session in current:
             if session.broken or session.closing:
                 self._drop(session.sock, sel)
                 continue
-            if now - session.last_ping >= adoption.PING_INTERVAL_SEC:
+            if session.last_ping == 0.0 or now - session.last_ping >= adoption.PING_INTERVAL_SEC:
                 try:
                     session.ping()
                 except (OSError, ssl.SSLError):
@@ -977,9 +1025,8 @@ class Controller:
                 log.debug("no ack for id=%s, stepping past", sequence.waiting_for)
                 sequence.on_timeout()
                 self._advance(session)
-        monotonic = time.monotonic()
-        self._drain_recover_requests(monotonic, sel)
-        self._watch_ptz(monotonic, sel)
+        self._drain_recover_requests(now, sel)
+        self._watch_ptz(now, sel)
         # Re-read the clock: a drop above schedules recovery at "now".
         self._recover_ptz(time.monotonic())
 
@@ -1134,11 +1181,6 @@ class Controller:
         allowed, supersede = self.arbiter.admit(mac, kind)
         if not allowed:
             log.debug("dropped %s PTZ command for %s during manual hold", kind, mac)
-        elif kind == arbitration.AUTO:
-            # An autotracker is driving this camera right now. The sentry
-            # patrol stands down while this is fresh, so that a patrol can
-            # never mistake its own moves (tagged PATROL) for tracking.
-            self._note_auto_activity(mac)
         return allowed, supersede
 
     def _note_auto_activity(self, mac: str) -> None:
@@ -1186,6 +1228,8 @@ class Controller:
             except (OSError, ssl.SSLError):
                 session.camera.motion.cancel()
                 return False
+            if arbitration.source.get() == arbitration.AUTO:
+                self._note_auto_activity(mac)
             return True
 
     def move_continuous(
@@ -1223,6 +1267,8 @@ class Controller:
                 self._continuous_moves.pop(mac, None)
                 session.camera.motion.cancel()
                 return False
+            if arbitration.source.get() == arbitration.AUTO:
+                self._note_auto_activity(mac)
             return True
 
     def _advance_continuous(self, session: Session) -> None:
@@ -1336,6 +1382,11 @@ class Controller:
             except (OSError, ssl.SSLError):
                 session.camera.motion.cancel()
                 return False
+            if (
+                arbitration.source.get() == arbitration.AUTO
+                and not (preset is not None and is_home(preset.name))
+            ):
+                self._note_auto_activity(mac)
             return True
 
     def _apply_isp_baseline(self, mac: str) -> None:
@@ -1597,7 +1648,11 @@ class Controller:
         if session is None:
             return None
         token, url = self.images.mint(mac)
-        session.request(adoption.GET_REQUEST, adoption.snapshot_request(url))
+        try:
+            session.request(adoption.GET_REQUEST, adoption.snapshot_request(url))
+        except (OSError, ssl.SSLError):
+            self.images.cancel(token)
+            return None
         return self.images.wait(token, timeout=timeout)
 
     def _session_for(self, mac: str) -> Session | None:

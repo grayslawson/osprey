@@ -80,7 +80,8 @@ def test_the_fallback_model_answers_when_the_first_one_fails(tmp_path: Path) -> 
             row = rig.store.decision(detect(rig) or 0)
             assert row is not None and row["problem"] == "glare"
             assert [r["json"]["model"] for r in stub.requests[:2]] == ["jev", "pplx"]
-            assert rig.store._run("SELECT COUNT(*) AS c FROM model_calls WHERE ok=0").fetchone()["c"] >= 1
+            row_cnt = rig.store._fetchone("SELECT COUNT(*) AS c FROM model_calls WHERE ok=0")
+            assert row_cnt is not None and row_cnt["c"] >= 1
         finally:
             rig.close()
 

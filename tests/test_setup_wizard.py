@@ -117,7 +117,7 @@ def test_setup_http_route_requires_token_and_returns_credentials(tmp_path: Path)
 
 
 def test_generated_environment_is_loaded_without_overriding_explicit_values(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
     path = tmp_path / "secrets.env"
     path.write_text("OSPREY_ADMIN_PASSWORD_HASH=generated\n# ignored\n", encoding="utf-8")
@@ -130,8 +130,10 @@ def test_generated_environment_is_loaded_without_overriding_explicit_values(
     assert os.environ["OSPREY_ADMIN_PASSWORD_HASH"] == "explicit"
     monkeypatch.delenv("OSPREY_ADMIN_PASSWORD_HASH")
     path.chmod(0o644)
-    load_environment(path)
+    with caplog.at_level("WARNING", logger="osprey.setup"):
+        load_environment(path)
     assert "OSPREY_ADMIN_PASSWORD_HASH" not in os.environ
+    assert "permissions are too open" in caplog.text
 
 
 def test_setup_commit_rolls_back_all_artifacts_when_replacement_fails(

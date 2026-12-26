@@ -166,10 +166,16 @@ class Stream:
     _samples: deque[tuple[float, int]] = field(default_factory=deque)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
+    def codec_snapshot(self) -> tuple[videofmt.VideoFormat, videofmt.VideoParameters]:
+        """Atomically return ``(fmt, parameters)`` so readers never see a torn switch."""
+        with self._lock:
+            return self.fmt, self.parameters
+
     @property
     def ready(self) -> bool:
         """True once a subscriber joining now could start decoding."""
-        return self.parameters.complete
+        with self._lock:
+            return self.parameters.complete
 
     def frame_age(self, now: float | None = None) -> float | None:
         """Seconds since the newest frame arrived, or None if none ever has."""
@@ -298,9 +304,10 @@ class Stream:
         return None
 
     def _accept_video(self, tag: flv.Tag) -> Frame | None:
-        self.codec_id = tag.codec_id
-        if tag.codec_id is not None:
-            self.fmt = videofmt.for_codec_id(tag.codec_id)
+        with self._lock:
+            current_fmt = self.fmt
+            current_params = self.parameters
+        new_fmt = videofmt.for_codec_id(tag.codec_id) if tag.codec_id is not None else current_fmt
         packet = hevc.video_packet(tag.body)
         # Config arrives two different ways on this wire. HEVC marks it with FLV
         # frame type 6 and sets the AVCPacketType byte to 1 even on config; H.264
@@ -308,30 +315,42 @@ class Stream:
         # AVCPacketType byte 0 and an `avcC` record. Accept either so both codecs'
         # parameter sets are found.
         if tag.is_sequence_header or (packet is not None and packet.is_config):
-            parameters = self.fmt.parse(tag.body)
+            parameters = new_fmt.parse(tag.body)
             if parameters.complete:
-                self.parameters = parameters
+                with self._lock:
+                    self.codec_id = tag.codec_id
+                    self.fmt = new_fmt
+                    self.parameters = parameters
                 log.info("%s: %s parameter sets received, stream is playable",
-                         self.name, self.fmt.rtpmap)
+                         self.name, new_fmt.rtpmap)
             return None
         if packet is None:
             return None
-        units = list(hevc.split_nalus(packet.payload, self.parameters.length_size))
+        switching = new_fmt is not current_fmt
+        length_size = 4 if switching else current_params.length_size
+        units = list(hevc.split_nalus(packet.payload, length_size))
         if not units:
             return None
-        if not self.parameters.complete:
+        if switching or not current_params.complete:
             # Some cameras also repeat the sets in band ahead of a keyframe rather
             # than in a config tag; recover them from the units when they do.
-            recovered = self.fmt.collect(units, self.parameters.length_size)
+            recovered = new_fmt.collect(units, length_size)
             if recovered.complete:
-                self.parameters = recovered
+                with self._lock:
+                    self.codec_id = tag.codec_id
+                    self.fmt = new_fmt
+                    self.parameters = recovered
+                current_fmt = new_fmt
                 log.info("%s: %s parameter sets recovered in band, stream is playable",
-                         self.name, self.fmt.rtpmap)
+                         self.name, new_fmt.rtpmap)
+            elif switching:
+                # Never emit frames for a new codec alongside the old codec's parameters.
+                return None
         now = time.monotonic()
         frame = VideoFrame(
             timestamp=self._timeline(tag.timestamp, now),
             units=units,
-            keyframe=tag.is_keyframe or any(self.fmt.is_keyframe(u) for u in units),
+            keyframe=tag.is_keyframe or any(current_fmt.is_keyframe(u) for u in units),
             arrival=now,
         )
         self.last_frame_at = now

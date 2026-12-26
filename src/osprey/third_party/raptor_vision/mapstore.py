@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -37,9 +38,16 @@ def _safe(part: str, what: str) -> str:
 
 
 def _write(path: Path, data: bytes) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 class MapStore:
@@ -97,8 +105,9 @@ class MapStore:
     def list(self, camera: str, kind: str | None = None) -> _List[dict[str, Any]]:
         """Records of a camera, newest first (ids descend per kind; with ``kind=None`` all kinds, newest ``ts`` first). No file bytes."""
         cam = self.root / _safe(camera, "camera")
-        kinds = [kind] if kind is not None else sorted(p.name for p in cam.iterdir() if p.is_dir()) if cam.is_dir() else []
-        recs = [r for k in kinds for i in self._ids(self._dir(camera, k)) if (r := self._read(camera, k, i)) is not None]
+        with self._lock:
+            kinds = [kind] if kind is not None else sorted(p.name for p in cam.iterdir() if p.is_dir()) if cam.is_dir() else []
+            recs = [r for k in kinds for i in self._ids(self._dir(camera, k)) if (r := self._read(camera, k, i)) is not None]
         return recs if kind is not None else sorted(recs, key=lambda r: float(r.get("ts", 0)), reverse=True)
 
     def delete(self, camera: str, kind: str, map_id: int) -> bool:

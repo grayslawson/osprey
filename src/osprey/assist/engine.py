@@ -30,7 +30,7 @@ from .levers import GUARDS, TARGET, Lever, build_levers, candidates, next_value,
 from .signals import Signals
 from .store import Store
 from .survey_run import SurveyService
-from .types import Action, Diagnosis, Finding, Metrics, Verdict
+from .types import MODES, Action, Diagnosis, Finding, Metrics, Verdict
 
 log = logging.getLogger("osprey.assist")
 
@@ -139,10 +139,13 @@ class Engine:
     # ------------------------------------------------------------ settings
     @property
     def enabled(self) -> bool:
-        return bool(self.store.get("enabled", self.cfg.enabled))
+        val = self.store.get("enabled", self.cfg.enabled)
+        return val if isinstance(val, bool) else bool(self.cfg.enabled)
 
     def mode(self, capability: str = "quality") -> str:
-        return str(self.store.get(f"mode:{capability}", self.cfg.modes.get(capability, "off")))
+        fallback = self.cfg.modes.get(capability, "off")
+        val = self.store.get(f"mode:{capability}", fallback)
+        return val if isinstance(val, str) and val in MODES else fallback
 
     def set_enabled(self, value: bool) -> None:
         self.store.put("enabled", bool(value))
@@ -219,7 +222,8 @@ class Engine:
         contradicts it; otherwise it is reverted. No hold or dwell outlives the process (they expire).
         """
         for row in self.store.decisions(statuses=("applied",), limit=200):
-            if row["capability"] != "patrol" and self.clock() - row["ts"] > 86400:
+            applied_at = float(row.get("applied_at") or row["ts"])
+            if row["capability"] != "patrol" and self.clock() - applied_at > 86400:
                 self._finish(row["id"], keep=True, reason="verified late, no contrary evidence")
 
     # ---------------------------------------------------------------- tick
@@ -518,7 +522,13 @@ class Engine:
             if self._muted(cs, preset, diag.problem):
                 return self._record(cs, diag, preset, scene, trigger, metrics, frame, None, "observed",
                                     reason="muted after repeated 'not a problem' answers")
-            return self._propose(cs, state, diag, preset, scene, trigger, metrics, frame, mode)
+            decision_id = self._propose(cs, state, diag, preset, scene, trigger, metrics, frame, mode)
+            if decision_id is not None and diag.problem == "aim":
+                if diag.source == "activity":
+                    self.store.put(f"aim_activity_at:{cs.id}:{preset}", self.clock())
+                elif diag.source == "compose":
+                    self.store.put(f"aim_compose_at:{cs.id}:{preset}", self.clock())
+            return decision_id
 
     def _by_signals(self, cs: _Cam, preset: str, scene: str, rules: Diagnosis | None, frame: bytes,
                     night_presets: set[str]) -> Diagnosis | None:
@@ -602,8 +612,10 @@ class Engine:
         if not size:
             return
         for cam, fcam in fr.camera_map.items():
-            tr = self.patrol.tracks.get(cam)
-            if fcam != ev.camera or tr is None or self.clock() - tr.at_ts >= 15 or tr.at[0] is None:
+            with self.patrol._lock:
+                tr = self.patrol.tracks.get(cam)
+                parked = tr.at[0] if tr is not None and self.clock() - tr.at_ts < 15 else None
+            if fcam != ev.camera or parked is None:
                 continue   # not parked at a preset right now, or Frigate has the head
             key = f"xy_seen:{cam}"
             seen: list[str] = self.store.get(key, [])
@@ -611,7 +623,7 @@ class Engine:
                 continue
             self.store.put(key, [*seen[-200:], ev.id])
             cx, cy, _ = box_geometry(ev.box, size)
-            self.store.add_people_xy(cam, tr.at[0], ev.ts, ev.id, cx, cy)
+            self.store.add_people_xy(cam, parked, ev.ts, ev.id, cx, cy)
 
     def _activity_aim(self, cs: _Cam, preset: str, scene: str) -> Diagnosis | None:
         """Self-tuning presets, second reason: people are seen well off the middle of this view for days. Re-aim a little towards them.
@@ -633,7 +645,6 @@ class Engine:
             return None
         cap = self.levers["preset_aim"].hi
         pan, tilt = (max(-cap, min(cap, (mx - 0.5) * 2 * cap)), max(-cap, min(cap, (0.5 - my) * 2 * cap)))
-        self.store.put(f"aim_activity_at:{cs.id}:{preset}", self.clock())
         return Diagnosis("aim", 0.8, "activity", f"{len(pts)} people seen, typically {mx:.0%} across and {my:.0%} down the picture",
                          (Action("preset_aim", 0.0, pan, tilt),))
 
@@ -647,7 +658,6 @@ class Engine:
         key = f"aim_compose_at:{cs.id}:{preset}"
         if self.clock() - float(self.store.get(key, 0)) < 7 * 86400:
             return None
-        self.store.put(key, self.clock())
         framing = compose_mod.probe(self.decider, frame, f"Camera view named {preset}.")
         nudge = compose_mod.NUDGES.get(framing or "ok", (0, 0))
         if nudge == (0, 0):
@@ -1046,11 +1056,12 @@ class Engine:
         self.store.add_feedback(decision_id, principal, "apply")
         updated = self.store.decision(decision_id)
         self._notify(updated, "applied")
-        target, lower = TARGET[problem]
-        before_v = float(row["metrics"][target])
-        gain = self._gain(before_v, float(getattr(m, target)), lower)
-        if gain < -self.cfg.quality.max_regress:  # clearly worse right away: do not wait
-            self.revert(decision_id, "worse straight away", principal="assist")
+        if not applied.get("aim"):
+            target, lower = TARGET[problem]
+            before_v = float(row["metrics"][target])
+            gain = self._gain(before_v, float(getattr(m, target)), lower)
+            if gain < -self.cfg.quality.max_regress:  # clearly worse right away: do not wait
+                self.revert(decision_id, "worse straight away", principal="assist")
 
     def _apply_isp(self, cs: _Cam, steps: list[dict[str, Any]], prior: dict[str, float]) -> dict[str, Any]:
         wanted = {s["key"]: s["to"] for s in steps if "key" in s}
@@ -1135,7 +1146,8 @@ class Engine:
         cs = self.cams[cam_id]
         for row in self.store.decisions(statuses=("applied",), camera=cam_id, limit=50):
             due = row.get("verify_due") or []
-            here = {row["preset"], (row.get("applied") or {}).get("night_view")}
+            night_view = (row.get("applied") or {}).get("night_view")
+            here = {night_view} if night_view else {row["preset"]}
             if preset not in here or row["scene"] != scene or not due or self.clock() < due[0]:
                 continue
             frame = cs.camera.snapshot()
@@ -1289,7 +1301,15 @@ class Engine:
             raise Refused("this change is not in effect")
         self.store.add_feedback(decision_id, principal, "undo")
         cs = self.cams[row["camera"]]
-        self._learn_feedback(cs, row, "reject", "looks_worse")
+        if row.get("capability") == "patrol":
+            with cs.lock:
+                self.patrol.release(cs)
+            self.store.update_decision(decision_id, status="undone", resolved_at=self.clock(),
+                                       body={"reason": f"undone by {principal}", "outcome": None, "verify_due": []})
+            out = self.store.decision(decision_id) or row
+            self._notify(out, "reverted")
+            return out
+        self._learn_feedback(cs, row, "reject", "looks_worse", learn_lever=False)
         return self.revert(decision_id, f"undone by {principal}", principal=principal, status="undone")
 
     def _pending(self, decision_id: int) -> dict[str, Any]:
@@ -1300,7 +1320,7 @@ class Engine:
             raise Refused(f"this suggestion is already {row['status']}")
         return row
 
-    def _learn_feedback(self, cs: _Cam, row: dict[str, Any], verdict: str, reason: str) -> None:
+    def _learn_feedback(self, cs: _Cam, row: dict[str, Any], verdict: str, reason: str, *, learn_lever: bool = True) -> None:
         self.store.add_exemplar(row["id"], row, verdict, reason, self.cfg.storage.max_exemplars)
         key = f"scale:{cs.id}:{row['preset']}:{row['problem']}"
         scale = float(self.store.get(key, 1.0))
@@ -1312,7 +1332,7 @@ class Engine:
                 self.store.put(f"mute:{cs.id}:{row['preset']}:{row['problem']}", True)
         elif reason == "dont_touch":
             self.store.put(f"mute:{cs.id}:{row['preset']}:*", True)
-        elif reason in ("wrong_fix", "looks_worse"):
+        elif reason in ("wrong_fix", "looks_worse") and learn_lever:
             self._learn_lever(cs, row, good=False)
 
     def expire_pending(self) -> None:

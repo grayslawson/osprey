@@ -87,6 +87,11 @@ class Store:
             return None
         return pending.wait(timeout)
 
+    def cancel(self, token: str) -> None:
+        """Drop an unclaimed token when the camera request could not be sent."""
+        with self._lock:
+            self._pending.pop(token, None)
+
     @property
     def outstanding(self) -> int:
         with self._lock:
@@ -96,6 +101,16 @@ class Store:
     def _drop_expired(self) -> None:
         for token in [t for t, p in self._pending.items() if p.expired]:
             del self._pending[token]
+
+
+class _InFlight:
+    """Shared completion slot for concurrent callers of SnapshotCache.get()."""
+
+    __slots__ = ("done", "image")
+
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.image: bytes | None = None
 
 
 class SnapshotCache:
@@ -122,6 +137,7 @@ class SnapshotCache:
         self._image: bytes | None = None
         self._image_at = float("-inf")
         self._attempt_at = float("-inf")
+        self._inflight: _InFlight | None = None
         self.fetches = 0
 
     def get(self) -> bytes | None:
@@ -129,15 +145,32 @@ class SnapshotCache:
             now = self._clock()
             if now - self._image_at < self.min_interval:
                 return self._image
-            if now - self._attempt_at < self.min_interval:
+            if self._inflight is not None:
+                flight = self._inflight
+                owner = False
+            elif now - self._attempt_at < self.min_interval:
                 return None
-            self._attempt_at = now
-            self.fetches += 1
+            else:
+                self._attempt_at = now
+                self.fetches += 1
+                flight = _InFlight()
+                self._inflight = flight
+                owner = True
+        if not owner:
+            flight.done.wait()
+            return flight.image
+        image: bytes | None = None
+        try:
             image = self.fetch()
-            if image is not None:
-                self._image = image
-                self._image_at = self._clock()
+            flight.image = image
             return image
+        finally:
+            with self._lock:
+                if image is not None:
+                    self._image = image
+                    self._image_at = self._clock()
+                self._inflight = None
+                flight.done.set()
 
 
 class _Handler(BaseHTTPRequestHandler):

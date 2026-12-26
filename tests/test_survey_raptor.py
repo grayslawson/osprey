@@ -396,7 +396,7 @@ def test_geo_persists_across_restart_so_heat_refresh_and_status_keep_working(tmp
                 assert eng2.survey.status("default")["calibrated"] is True
 
                 # Even if survey_geo kv was missing (legacy DB), it reconstructs from the stored map.
-                store2._run("DELETE FROM kv WHERE key='survey_geo:default'")
+                store2._execute("DELETE FROM kv WHERE key='survey_geo:default'")
                 eng2.survey._geo.clear()
                 assert eng2.survey.status("default")["calibrated"] is True
                 assert eng2.survey._geo.get("default") is not None

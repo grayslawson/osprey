@@ -1009,3 +1009,18 @@ def test_untested_firmware_is_warned_in_state(served: Any) -> None:
     camera.firmware = "5.3.95"
     state = client.json("GET", "/api/v1/cameras/default/state")[1]
     assert state["camera"]["firmware_status"] == "tested"
+
+
+def test_static_cache_keys_on_mtime_ns_and_size(tmp_path: Path) -> None:
+    import os
+    service, _ = make()
+    server = onvif.OnvifServer(service, port=0)
+    app = webapi.WebApp(server, web_root=tmp_path)
+    target = tmp_path / "app.js"
+    target.write_bytes(b"v1")
+    stat = target.stat()
+    assert app._load("app.js") == (b"v1", "text/javascript; charset=utf-8")
+    assert app._static["app.js"][0] == (stat.st_mtime_ns, stat.st_size)
+    target.write_bytes(b"v2-longer")
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert app._load("app.js") == (b"v2-longer", "text/javascript; charset=utf-8")

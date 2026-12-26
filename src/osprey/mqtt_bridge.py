@@ -179,8 +179,10 @@ class MqttBridge:
         goto_preset: Callable[[str], object] | None = None,
         home: Callable[[], object] | None = None,
         sentry: Callable[[dict[str, object]], object] | None = None,
+        camera_key: str | Callable[[], str] = "",
     ) -> None:
         self.config, self.adapter, self.gate = config, adapter, gate
+        self._camera_key = camera_key
         self._handlers: dict[str, Callable[[dict[str, object]], object]] = {}
         if step:
             self._handlers["ptz/step"] = step
@@ -221,8 +223,9 @@ class MqttBridge:
                     result["result"] = self._handlers[action](data)
                 else:
                     token = arbitration.source.set(arbitration.MANUAL)
+                    key = self._camera_key() if callable(self._camera_key) else self._camera_key
                     try:
-                        with self.gate.lease("mqtt"):
+                        with self.gate.lease("mqtt", key):
                             result["result"] = self._handlers[action](data)
                     finally:
                         arbitration.source.reset(token)

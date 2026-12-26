@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import signal
 import sys
 import threading
@@ -455,11 +456,14 @@ def build(options: Options) -> Stack:
         log.warning("RTSP is anonymous: anyone on the network can watch the camera")
     directory = onvif_auth.directory
     rtsp_auth: rtsp.RtspAuth | None = None
+    preview_credentials: tuple[str, str] | None = None
     if rtsp_user or directory.rtsp_require_auth:
+        preview_credentials = ("_osprey_preview", secrets.token_urlsafe(24))
         rtsp_auth = rtsp.RtspAuth(
             rtsp_user or None, rtsp_password or None,
             users=directory.users if directory.rtsp_require_auth else (),
             anonymous_from=directory.rtsp_anonymous_from,
+            internal_user=preview_credentials,
         )
         if not rtsp_auth.users:
             raise ValueError("RTSP authentication is required but no user holds the media role")
@@ -804,7 +808,10 @@ def build(options: Options) -> Stack:
         listeners=listeners,
         log_calls=bool(options.onvif_log_calls),
     )
-    north = onvif.OnvifServer(services, port=options.onvif_port, registry=registry, bind_host=options.bind_host)
+    north = onvif.OnvifServer(
+        services, port=options.onvif_port, registry=registry,
+        bind_host=options.bind_host, preview_credentials=preview_credentials,
+    )
     north.web.onboarding = onboarding.Onboarding(
         host=options.host, control_port=options.control_port, cameras=options.cameras,
         rtsp_port=stream.port, onvif_port=north.port,
@@ -850,24 +857,20 @@ def build(options: Options) -> Stack:
         return result
 
     def mqtt_step(data: dict[str, object]) -> object:
-        with movement_gate.lease("mqtt"):
-            status, result = services.control_step(data)
-            return mqtt_result(status, result)
+        status, result = services.control_step(data)
+        return mqtt_result(status, result)
 
     def mqtt_zoom(data: dict[str, object]) -> object:
-        with movement_gate.lease("mqtt"):
-            status, result = services.control_zoom(data)
-            return mqtt_result(status, result)
+        status, result = services.control_zoom(data)
+        return mqtt_result(status, result)
 
     def mqtt_goto(name: str) -> object:
-        with movement_gate.lease("mqtt"):
-            status, result = services.control_preset({"action": "goto", "name": name})
-            return mqtt_result(status, result)
+        status, result = services.control_preset({"action": "goto", "name": name})
+        return mqtt_result(status, result)
 
     def mqtt_home() -> object:
-        with movement_gate.lease("mqtt"):
-            status, result = services.control_home()
-            return mqtt_result(status, result)
+        status, result = services.control_home()
+        return mqtt_result(status, result)
 
     def sentry_resolve(value: object) -> str:
         """Resolve a camera reference — a MAC or a display name — to a MAC."""
@@ -906,7 +909,7 @@ def build(options: Options) -> Stack:
         mqtt_runtime = mqtt_bridge.MqttBridge(
             options.mqtt, mqtt_bridge.PahoMqttAdapter(options.mqtt), movement_gate,
             step=mqtt_step, zoom=mqtt_zoom, goto_preset=mqtt_goto, home=mqtt_home,
-            sentry=mqtt_sentry,
+            sentry=mqtt_sentry, camera_key=lambda: mac_of() or "",
         )
 
     def advertised(name: str, ptz: bool) -> tuple[discovery.Identity, ...]:

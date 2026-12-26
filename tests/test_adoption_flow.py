@@ -270,9 +270,13 @@ def test_ptz_socket_loss_rearms_once_and_marks_motion_unavailable(
     ctl._recover_ptz(now)
 
     assert control.camera.motion.status == "UNKNOWN"
+    assert wire.names() == [ptz.DISABLE_PTZ]
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC - 0.05)
+    assert wire.names() == [ptz.DISABLE_PTZ]
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)
     assert wire.names() == [ptz.DISABLE_PTZ, ptz.ENABLE_PTZ]
     # The state machine, not each selector tick, owns this recovery attempt.
-    ctl._recover_ptz(now + 0.1)
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC + 0.1)
     assert wire.names() == [ptz.DISABLE_PTZ, ptz.ENABLE_PTZ]
     assert "PTZ channel unavailable" in caplog.text
     assert "PTZ recovery waiting for callback" in caplog.text
@@ -313,12 +317,14 @@ def test_ptz_recovery_retries_with_backoff_then_stops(
     now = time.monotonic()
     ctl._request_ptz_recovery(control, now)
 
-    ctl._recover_ptz(now)  # first Disable -> Enable
-    ctl._recover_ptz(now + 1.1)  # callback timeout, then back off
+    ctl._recover_ptz(now)  # first Disable
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)  # first Enable
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC + 1.1)  # callback timeout, then back off
     recovery = ctl._ptz_recovery[control.camera.mac]
     retry_at = recovery.next_attempt_at
-    ctl._recover_ptz(retry_at)  # second Disable -> Enable
-    ctl._recover_ptz(retry_at + 1.1)  # second callback timeout
+    ctl._recover_ptz(retry_at)  # second Disable
+    ctl._recover_ptz(retry_at + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)  # second Enable
+    ctl._recover_ptz(retry_at + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC + 1.1)  # second callback timeout
     recovery = ctl._ptz_recovery[control.camera.mac]
     ctl._recover_ptz(recovery.next_attempt_at)  # bounded terminal timeout
 

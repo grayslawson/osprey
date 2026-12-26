@@ -224,7 +224,10 @@ class LabelGrid:
         """
         res = 128
         masks = [(r, rasterize(r.polygon, res, res)) for r in regions]
-        a, b = self.cell_of(max(az - fov[0] / 2, self.az0), min(el + fov[1] / 2, self.el1)), self.cell_of(az + fov[0] / 2, el - fov[1] / 2)
+        az1 = self.az0 + self.w * LABEL_DEG
+        el0 = self.el1 - self.h * LABEL_DEG
+        a = self.cell_of(max(az - fov[0] / 2, self.az0), min(el + fov[1] / 2, self.el1))
+        b = self.cell_of(min(az + fov[0] / 2, az1) - 1e-6, max(el - fov[1] / 2, el0) + 1e-6)
         if a is None or b is None:
             return
         for y in range(a[1], b[1] + 1):

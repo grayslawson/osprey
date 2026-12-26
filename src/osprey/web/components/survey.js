@@ -206,7 +206,7 @@ export function SurveyTab() {
         ${[["labels", "Regions"], ["pins", "Presets"], ["path", "Patrol path"], ["changes", `Changes (${changeBlocks.length})`]].map(([k, t]) => html`
           <label class="inline" key=${k}><input type="checkbox" checked=${view[k]} onChange=${(e) => setView({ ...view, [k]: e.currentTarget.checked })} /> ${t}</label>`)}
       </div>
-      <div class="survey-stage" style=${`aspect-ratio:${map.size[0]} / ${map.size[1]}`}>
+      <div class="survey-stage" style=${{ aspectRatio: `${map.size[0]} / ${map.size[1]}` }}>
         <img class="survey-pano" src=${asset("panorama.jpg", camId, kind, map.id)} alt=${`Panorama of everything the camera can see, ${kind}`} />
         ${view.labels ? html`<img class="survey-overlay" src=${asset("overlay.png", camId, kind, map.id)} alt="" aria-hidden="true" />` : null}
         ${view.labels ? map.regions.filter((r) => r.area >= 300 || r.interest >= 0.5).map((r) => html`

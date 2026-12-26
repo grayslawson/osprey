@@ -99,6 +99,8 @@ def merge(raw: str, name: str, block: str) -> str:
     if name in names:
         raise FrigateError(f"Frigate already has a camera named {name}. Choose another name.", "conflict")
     if indent and indent != 2:
+        if indent < 2:
+            raise FrigateError("Frigate's cameras: section uses less than 2-space indentation; add the camera by hand")
         block = "".join(" " * (indent - 2) + line for line in block.splitlines(keepends=True))
     return "".join(lines[: start + 1]) + block + "".join(lines[start + 1:])
 
@@ -190,6 +192,7 @@ def _message(data: bytes) -> str:
 
 def backup(state_dir: Path, raw: str) -> Path:
     """Keep Frigate's config as it was, mode 0600: it can hold Frigate's own secrets."""
+    state_dir.mkdir(parents=True, exist_ok=True)
     path = state_dir / time.strftime("frigate-config-backup-%Y%m%d-%H%M%S.yaml")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:

@@ -45,6 +45,47 @@ def test_unknown_token_is_refused() -> None:
     assert not store.claim("not-a-token", JPEG)
 
 
+def test_cancel_drops_pending_token() -> None:
+    store = snapshots.Store("https://10.0.0.1:7444")
+    token, _ = store.mint("AABBCCDDEEFF")
+    assert store.outstanding == 1
+    store.cancel(token)
+    assert store.outstanding == 0
+    assert not store.claim(token, JPEG)
+
+
+def test_snapshot_cache_single_flight_shares_one_fetch() -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    results: list[bytes | None] = []
+    lock = threading.Lock()
+
+    def slow_fetch() -> bytes | None:
+        entered.set()
+        assert release.wait(timeout=5)
+        return JPEG
+
+    cache = snapshots.SnapshotCache(slow_fetch, min_interval=5.0)
+
+    def worker() -> None:
+        got = cache.get()
+        with lock:
+            results.append(got)
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    threads[0].start()
+    assert entered.wait(timeout=5)
+    for t in threads[1:]:
+        t.start()
+    # Allow followers to block on the single-flight event, then release once.
+    release.set()
+    for t in threads:
+        t.join(timeout=5)
+
+    assert cache.fetches == 1
+    assert results == [JPEG, JPEG, JPEG, JPEG]
+
+
 def test_multipart_upload_extracts_jpeg_payload() -> None:
     boundary = b"------------------------camera"
     body = (b"--" + boundary + b"\r\nContent-Disposition: form-data; name=upload; filename=x.jpg\r\n"

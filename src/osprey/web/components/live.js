@@ -28,15 +28,19 @@ const ptzOf = () => (snapshot.value ? snapshot.value.ptz : null);
 export function createHold() {
   let timer = 0;
   let vector = null;
+  let targetCam = "";
   let busy = false;
   let lastError = "";
 
+  const postFor = (id, rest, body = {}) => post(cameraPath(id, rest), body);
+
   async function send() {
-    if (!vector || busy) return;
+    if (!vector || !targetCam || busy) return;
     busy = true;
     const current = vector;
+    const id = targetCam;
     try {
-      await camPost("/ptz/move", {
+      await postFor(id, "/ptz/move", {
         mode: "continuous", pan: current.pan, tilt: current.tilt, zoom: 0, speed: current.speed,
       });
     } catch (error) {
@@ -52,6 +56,9 @@ export function createHold() {
   }
 
   function start(next) {
+    const id = cam.value;
+    if (timer && targetCam && targetCam !== id) stop();
+    targetCam = id;
     vector = next;
     if (!timer) {
       timer = setInterval(send, HOLD_MS);
@@ -61,10 +68,12 @@ export function createHold() {
 
   function stop() {
     if (!timer) return;
+    const id = targetCam;
     clearInterval(timer);
     timer = 0;
     vector = null;
-    camPost("/ptz/stop").catch(() => {});
+    targetCam = "";
+    if (id) postFor(id, "/ptz/stop").catch(() => {});
   }
 
   return { start, stop, active: () => timer !== 0 };
@@ -363,6 +372,7 @@ function ZoomControl() {
   const [value, setValue] = useState(current);
   const timer = useRef(0);
   useEffect(() => setValue(current), [current]);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   function absolute(next) {
     clearTimeout(timer.current);
@@ -461,7 +471,13 @@ function PresetsPanel({ presets, ptz }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [thumbVersions, setThumbVersions] = useState({});
   const ptzAvailable = !!ptz && !!ptz.supported && ptz.status !== "UNKNOWN";
+
+  function bumpThumb(id, token) {
+    if (token === undefined || token === null) return;
+    setThumbVersions((prev) => ({ ...prev, [`${id}:${token}`]: (prev[`${id}:${token}`] || 0) + 1 }));
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -470,6 +486,7 @@ function PresetsPanel({ presets, ptz }) {
       setError("Enter a name for this position.");
       return;
     }
+    const id = cam.value;
     setError("");
     setSaving(true);
     const result = await act(
@@ -479,17 +496,22 @@ function PresetsPanel({ presets, ptz }) {
     setSaving(false);
     if (result) {
       setName("");
+      if (result.preset) bumpThumb(id, result.preset.token);
       await refreshState().catch(() => {});
     }
   }
 
   async function update(preset) {
     if (!(await confirmAction({ title: "Replace saved view?", message: `Replace the saved view "${preset.name}" with where the camera is pointing now? Patrol and Assist use this view.`, confirmLabel: "Replace view" }))) return;
+    const id = cam.value;
     const result = await act(
-      put(cameraPath(cam.value, `/presets/${preset.token}`)),
+      put(cameraPath(id, `/presets/${preset.token}`)),
       `Updated ${preset.name} to the current view.`,
     );
-    if (result) await refreshState().catch(() => {});
+    if (result) {
+      bumpThumb(id, preset.token);
+      await refreshState().catch(() => {});
+    }
   }
 
   async function remove(preset) {
@@ -524,7 +546,7 @@ function PresetsPanel({ presets, ptz }) {
                 <li class="preset" key=${preset.token}>
                   <div class="thumb">
                     ${preset.thumbnail
-                      ? html`<img alt="" src=${pageUrl(cameraPath(cam.value, `/presets/${preset.token}/thumbnail.jpg`))} />`
+                      ? html`<img alt="" src=${pageUrl(cameraPath(cam.value, `/presets/${preset.token}/thumbnail.jpg`)) + (thumbVersions[`${cam.value}:${preset.token}`] ? `?v=${thumbVersions[`${cam.value}:${preset.token}`]}` : "")} />`
                       : html`<span>No thumbnail</span>`}
                   </div>
                   <div class="body">
@@ -577,7 +599,7 @@ export function LivePage() {
   // The phone and wide layouts put these in different DOM orders, so Tab follows what is on screen in each.
   const waitNote = waiting ? html`<div class="alert tone-warn" role="status">
           Waiting for the camera to connect and be adopted. Live video starts after that.</div>` : null;
-  const stage = html`<${Stage} name=${name} ptz=${ptz} onHelp=${openHelp} announce=${setNote} />`;
+  const stage = html`<${Stage} key=${cam.value} name=${name} ptz=${ptz} onHelp=${openHelp} announce=${setNote} />`;
   const patrolNow = html`<${PatrolNow} status=${patrolStatus} />`;
   const help = html`<${StageHelp} />`;
   const srNote = html`<p class="sr-only" aria-live="polite">${note}</p>`;

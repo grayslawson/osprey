@@ -22,6 +22,38 @@ test -s "$root/addon/osprey/README.md"
 test -s "$root/addon/osprey/DOCS.md"
 test -s "$root/addon/osprey/CHANGELOG.md"
 test -s "$root/addon/osprey/translations/en.yaml"
+# Every option in config.yaml must have a matching translation in en.yaml (and vice versa).
+python3 - "$manifest" "$root/addon/osprey/translations/en.yaml" <<'PY'
+import sys
+
+def section_keys(path, section):
+    keys = set()
+    in_section = False
+    with open(path, encoding="utf-8") as handle:
+        for raw in handle:
+            line = raw.rstrip("\r\n")
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            indent = len(line) - len(line.lstrip(" "))
+            if indent == 0:
+                in_section = stripped == f"{section}:"
+                continue
+            if in_section and indent == 2 and ":" in stripped:
+                keys.add(stripped.split(":", 1)[0].strip())
+    return keys
+
+options = section_keys(sys.argv[1], "options")
+translations = section_keys(sys.argv[2], "configuration")
+missing = sorted(options - translations)
+extra = sorted(translations - options)
+if missing or extra:
+    if missing:
+        print(f"Missing translations for options: {', '.join(missing)}", file=sys.stderr)
+    if extra:
+        print(f"Translations for unknown options: {', '.join(extra)}", file=sys.stderr)
+    sys.exit(1)
+PY
 # The add-on manifest version must match the release version, or the release
 # workflow refuses to build the add-on image.
 version="$(tr -d '[:space:]' < "$root/../VERSION")"

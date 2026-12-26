@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
@@ -107,6 +108,7 @@ class SmartPatrol:
     def __init__(self, engine: Engine, rng: random.Random | None = None) -> None:
         self.engine = engine
         self.rng = rng or random.Random()
+        self._lock = threading.Lock()
         self.tracks: dict[str, _Track] = {}
         self._seen: dict[str, float] = {}
 
@@ -125,26 +127,38 @@ class SmartPatrol:
             self._close(cs.id, self.engine.clock())
             return
         now = self.engine.clock()
-        tr = self.tracks.setdefault(cs.id, _Track())
         point = self._parked_at(cs, state, sentry)
-        if point != tr.point or scene != tr.scene:
-            self._close(cs.id, now)
-            tr.point, tr.scene, tr.since = point, scene, now
-        tr.at, tr.at_ts = (point, scene), now
+        closed: tuple[str, str, float] | None = None
+        run_cycle = False
+        cycle = 0.0
         base = self._base_dwell(sentry)
-        if len(base) < 2:
-            return
-        cycle = max(MIN_CYCLE_SEC, sum(base.values()))
-        if now - tr.last_plan >= cycle:
-            tr.last_plan = now
+        with self._lock:
+            tr = self.tracks.setdefault(cs.id, _Track())
+            if point != tr.point or scene != tr.scene:
+                if tr.point and now > tr.since:
+                    closed = (tr.point, tr.scene, tr.since)
+                tr.point, tr.scene, tr.since = point, scene, now
+            tr.at, tr.at_ts = (point, scene), now
+            if len(base) >= 2:
+                cycle = max(MIN_CYCLE_SEC, sum(base.values()))
+                if now - tr.last_plan >= cycle:
+                    tr.last_plan = now
+                    run_cycle = True
+        if closed is not None:
+            self.engine.store.add_visit(cs.id, closed[0], closed[1], closed[2], now)
+        if run_cycle:
             self._cycle(cs, base, scene, cycle)
 
     def _close(self, cam: str, now: float) -> None:
-        tr = self.tracks.get(cam)
-        if tr and tr.point and now > tr.since:
-            self.engine.store.add_visit(cam, tr.point, tr.scene, tr.since, now)
-        if tr:
-            tr.point = None
+        closed: tuple[str, str, float] | None = None
+        with self._lock:
+            tr = self.tracks.get(cam)
+            if tr and tr.point and now > tr.since:
+                closed = (tr.point, tr.scene, tr.since)
+            if tr:
+                tr.point = None
+        if closed is not None:
+            self.engine.store.add_visit(cam, closed[0], closed[1], closed[2], now)
 
     def _parked_at(self, cs: _Cam, state: dict[str, Any], sentry: dict[str, Any]) -> str | None:
         s = sentry.get("state") or {}
@@ -171,17 +185,21 @@ class SmartPatrol:
         weight = self.cfg.labels.get(ev.label)
         if self.mode() == "off" or weight is None or ev.kind == "end" or ev.score < self.cfg.min_score:
             return
-        if ev.id in self._seen:
-            return
-        if len(self._seen) > 2000:
-            self._seen = {k: v for k, v in self._seen.items() if ev.ts - v < 3600}
-        self._seen[ev.id] = ev.ts
-        for cam, fcam in (self.engine.cfg.frigate.camera_map if self.engine.cfg.frigate else {}).items():
-            if fcam != ev.camera:
-                continue
-            tr = self.tracks.get(cam)
-            fresh = tr is not None and self.engine.clock() - tr.at_ts < 15
-            point, scene = tr.at if tr is not None and fresh else (None, "DAY")
+        with self._lock:
+            if ev.id in self._seen:
+                return
+            if len(self._seen) > 2000:
+                self._seen = {k: v for k, v in self._seen.items() if ev.ts - v < 3600}
+            self._seen[ev.id] = ev.ts
+            matches: list[tuple[str, str | None, str]] = []
+            for cam, fcam in (self.engine.cfg.frigate.camera_map if self.engine.cfg.frigate else {}).items():
+                if fcam != ev.camera:
+                    continue
+                tr = self.tracks.get(cam)
+                fresh = tr is not None and self.engine.clock() - tr.at_ts < 15
+                point, scene = tr.at if tr is not None and fresh else (None, "DAY")
+                matches.append((cam, point, scene))
+        for cam, point, scene in matches:
             self.engine.store.add_activity(cam, ev.ts, ev.id, ev.label, ev.score, point or "none", scene, weight)
 
     # --------------------------------------------------------------- cycle
@@ -210,7 +228,8 @@ class SmartPatrol:
 
     def _cycle(self, cs: _Cam, base: dict[str, float], scene: str, cycle: float) -> None:
         plan = self.plan(cs.id, base, scene)
-        self.tracks[cs.id].plan = plan
+        with self._lock:
+            self.tracks[cs.id].plan = plan
         mode = self.mode()
         store = self.engine.store
         if mode == "observe":
@@ -291,9 +310,12 @@ class SmartPatrol:
             pass
 
     def status(self, cam: str) -> dict[str, Any]:
-        tr = self.tracks.get(cam)
+        with self._lock:
+            tr = self.tracks.get(cam)
+            at = tr.at[0] if tr else None
+            plan = tr.plan if tr else None
         store = self.engine.store
-        return {"mode": self.mode(), "at": tr.at[0] if tr else None, "plan": tr.plan if tr else None,
+        return {"mode": self.mode(), "at": at, "plan": plan,
                 "approved_until": store.get(f"patrol_approved_until:{cam}") or None,
                 "keep": store.get(f"patrol_keep:{cam}") or None,
                 "log": store.get(f"patrol_log:{cam}", [])[-10:]}

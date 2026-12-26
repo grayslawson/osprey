@@ -287,6 +287,8 @@ def test_watchdog_recycles_after_three_unanswered_position_requests(
     assert control.camera.motion.status == "UNKNOWN"
     assert "not responding" in (control.camera.motion.error or "")
     ctl._recover_ptz(now + 11.1)
+    assert control_wire.names() == [ptz.DISABLE_PTZ]
+    ctl._recover_ptz(now + 11.1 + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)
     assert control_wire.names() == [ptz.DISABLE_PTZ, ptz.ENABLE_PTZ]
     health = ctl.ptz_health(mac)
     assert health["watchdog_recycles"] == 1
@@ -398,7 +400,8 @@ def test_an_exhausted_recovery_is_rearmed_after_the_cooldown(
     now = time.monotonic()
     ctl._request_ptz_recovery(control, now)
     ctl._recover_ptz(now)
-    ctl._recover_ptz(now + 1.1)
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)
+    ctl._recover_ptz(now + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC + 1.1)
     recovery = ctl._ptz_recovery[mac]
     ctl._recover_ptz(recovery.next_attempt_at)
     assert recovery.exhausted
@@ -407,8 +410,10 @@ def test_an_exhausted_recovery_is_rearmed_after_the_cooldown(
 
     ctl._recover_ptz(recovery.exhausted_at + 1)
     assert len(wire.names()) == sent, "no retries during the cooldown"
-    ctl._recover_ptz(recovery.exhausted_at + controller.PTZ_RECOVERY_REARM_SEC)
+    rearm_at = recovery.exhausted_at + controller.PTZ_RECOVERY_REARM_SEC
+    ctl._recover_ptz(rearm_at)
     assert not ctl._ptz_recovery[mac].exhausted
+    ctl._recover_ptz(rearm_at + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)
     assert wire.names()[-2:] == [ptz.DISABLE_PTZ, ptz.ENABLE_PTZ]
 
 
@@ -475,6 +480,8 @@ def test_operator_recovery_recycles_the_live_channel() -> None:
 
     assert not _live(ctl, ptz_wire)
     assert control.camera.motion.error == "operator requested PTZ recovery"
+    assert control_wire.names()[-1:] == [ptz.DISABLE_PTZ]
+    ctl._recover_ptz(time.monotonic() + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)
     assert control_wire.names()[-2:] == [ptz.DISABLE_PTZ, ptz.ENABLE_PTZ]
 
 
@@ -489,8 +496,66 @@ def test_operator_recovery_restarts_an_exhausted_sequence() -> None:
     assert ctl.recover_ptz(mac)
     ctl._tick()
 
+    assert control_wire.names()[-1:] == [ptz.DISABLE_PTZ]
+    ctl._recover_ptz(time.monotonic() + controller.PTZ_RECOVERY_DISABLE_SETTLE_SEC)
     assert control_wire.names()[-2:] == [ptz.DISABLE_PTZ, ptz.ENABLE_PTZ]
     assert ctl._ptz_recovery[mac].attempts == 1
+
+
+def test_small_jitter_does_not_start_spurious_motion_reservation() -> None:
+    _, _, _, ptz_session, _ = _ptz_pair()
+    motion = ptz_session.camera.motion
+    base = Position(pan=18000, tilt=13000, zoom=365, focus=50)
+    motion.update(base, activity=0)
+    motion.connect()
+    assert motion.begin(Position(pan=18003, tilt=12998, zoom=365, focus=50))
+    assert motion.status == "IDLE"
+    assert motion.activity == 0
+
+
+def test_drain_ready_replaces_stale_session_for_same_camera_channel() -> None:
+    ctl, old_session, old_wire = _harness()
+    new_wire = Wire()
+    new_session = controller.Session(
+        sock=new_wire,  # type: ignore[arg-type]
+        upgrade=old_session.upgrade,
+        camera=old_session.camera,
+    )
+
+    class _FakeSel:
+        def __init__(self) -> None:
+            self.registered: list[object] = []
+            self.unregistered: list[object] = []
+
+        def register(self, fileobj: object, _events: int) -> None:
+            self.registered.append(fileobj)
+
+        def unregister(self, fileobj: object) -> None:
+            self.unregistered.append(fileobj)
+
+    sel = _FakeSel()
+    ctl._ready.put(new_session)
+    ctl._drain_ready(sel)  # type: ignore[arg-type]
+    sessions: list[object] = list(ctl._sessions.keys())
+    assert old_wire not in sessions
+    assert new_wire in sessions
+    assert old_wire in sel.unregistered
+    assert new_wire in sel.registered
+    assert ctl._control_session(old_session.camera.mac) is new_session
+
+
+def test_snapshot_cancels_token_on_send_error() -> None:
+    from osprey import snapshots
+
+    ctl, session, wire = _harness()
+    ctl.images = snapshots.Store("https://127.0.0.1:7444")
+
+    def boom(_data: bytes) -> None:
+        raise OSError("broken pipe")
+
+    wire.sendall = boom  # type: ignore[assignment]
+    assert ctl.snapshot(session.camera.mac, timeout=0.1) is None
+    assert ctl.images.outstanding == 0
 
 
 def test_operator_recovery_needs_a_management_channel() -> None:

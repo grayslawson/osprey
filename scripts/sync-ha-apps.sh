@@ -31,6 +31,7 @@ cp -R "$upstream/src/osprey" "$addon/src/osprey"
 cp -R "$upstream/pyunifiwire" "$addon/src/pyunifiwire"
 rm -rf "$addon/src/pyunifiwire/tests"
 find "$addon/src" -name __pycache__ -type d -prune -exec rm -rf {} +
+cp "$upstream/VERSION" "$addon/VERSION"
 cp "$upstream/homeassistant/addon/osprey/run.sh" "$addon/run.sh"
 cp "$upstream/homeassistant/addon/osprey/assist-config.py" "$addon/assist-config.py"
 cp "$upstream/homeassistant/addon/osprey/README.md" "$addon/README.md"

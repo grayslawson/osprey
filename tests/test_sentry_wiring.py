@@ -70,6 +70,31 @@ def test_activity_is_tracked_per_camera() -> None:
     assert ctl.auto_active("OTHERCAMERA", 10) is False
 
 
+def test_stop_motion_and_return_home_do_not_stamp_auto_activity() -> None:
+    from osprey.model import Preset
+
+    ctl, session, _wire = _ptz_harness()
+    session.camera.presets[1] = Preset(1, "home", Position(pan=18000, tilt=13000))
+    assert _as(AUTO, lambda: ctl.stop_motion(MAC)) is True
+    assert ctl.auto_active(MAC, 10) is False
+    assert _as(AUTO, lambda: ctl.goto_preset(MAC, 1)) is True
+    assert ctl.auto_active(MAC, 10) is False
+
+
+def test_failed_move_does_not_stamp_auto_activity() -> None:
+    ctl, session, wire = _ptz_harness()
+    # First move holds motion busy under MANUAL/non-superseding or unavailable channel.
+    session.camera.motion.disconnect("down")
+    assert _as(AUTO, lambda: ctl.move(MAC, Position(pan=1000, tilt=9000))) is False
+    assert ctl.auto_active(MAC, 10) is False
+    session.camera.motion.connect()
+    def boom(_data: bytes) -> None:
+        raise OSError("boom")
+    wire.sendall = boom  # type: ignore[assignment]
+    assert _as(AUTO, lambda: ctl.move(MAC, Position(pan=1000, tilt=9000))) is False
+    assert ctl.auto_active(MAC, 10) is False
+
+
 def test_a_strict_preset_move_reports_a_refusal_a_lenient_one_does_not() -> None:
     ctl, _session, wire = _ptz_harness()
     _as(MANUAL, lambda: ctl.move(MAC, Position(pan=1000, tilt=9000)))

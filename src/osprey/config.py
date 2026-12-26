@@ -191,8 +191,10 @@ def validate_runtime(value: dict[str, Any]) -> None:
             raise ValueError(f'ports.{key} duplicates ports.{seen[port]}')
         if port:
             seen[port] = key
+    raw_cameras = value.get("cameras")
+    cameras = [c for c in raw_cameras if isinstance(c, dict)] if isinstance(raw_cameras, list) else []
     validate_discovery(value.get("discovery", {}))
-    validate_onvif(value.get("onvif", {}))
+    validate_onvif(value.get("onvif", {}), cameras)
     validate_sentry(value.get("sentry"))
     validate_assist(value.get("assist"))
 
@@ -423,8 +425,12 @@ def validate_onvif(value: Any, cameras: list[dict[str, Any]] | None = None) -> N
     parsed = identity.IdentityConfig.from_mapping(value.get("identity"))
     if parsed.mac is not None:
         for item in cameras or []:
-            mac = str(item.get("mac", ""))
-            if len(mac) == 12 and identity.normalise_mac(mac) == parsed.mac:
+            raw = str(item.get("mac", ""))
+            try:
+                norm = identity.normalise_mac(raw)
+            except ValueError:
+                continue
+            if norm == parsed.mac:
                 raise ValueError("onvif.identity.mac must differ from every camera MAC")
 
 
@@ -484,7 +490,7 @@ DEFAULTS: Final[dict[str, Any]] = {
         "enabled": False,
         "interval_sec": 45,
         "speed": ptz.DEFAULT_SPEED,
-        "tracking_hold_sec": 15,
+        "tracking_hold_sec": 120,
         "cameras": {},
     },
     # Osprey Assist, the optional image-quality sidecar (docs/assist.md). The core

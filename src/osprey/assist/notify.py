@@ -15,6 +15,7 @@ import ssl
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, Sequence
@@ -22,7 +23,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 log = logging.getLogger("osprey.assist.notify")
 
 MODES = ("off", "observe", "suggest", "act", "auto")
-EVENT_TYPES = ("suggested", "applied", "reverted", "expired", "rejected")
+EVENT_TYPES = ("suggested", "applied", "kept", "reverted", "expired", "rejected")
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
@@ -154,6 +155,7 @@ class PahoAdapter:
         self._client: Any = None
         self._subs: dict[str, Callable[[str, bytes, bool], None]] = {}
         self._will: tuple[str, bytes] | None = None
+        self._executor: ThreadPoolExecutor | None = None
 
     def set_will(self, topic: str, payload: bytes) -> None:
         self._will = (topic, payload)
@@ -182,6 +184,7 @@ class PahoAdapter:
         client.on_connect = self._on_connect
         client.on_message = self._on_message
         client.reconnect_delay_set(min_delay=1, max_delay=60)
+        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="assist-mqtt")
         client.connect_async(self.broker.host, self.broker.port, keepalive=60)
         client.loop_start()
         self._client = client
@@ -201,7 +204,14 @@ class PahoAdapter:
     def _on_message(self, _c: object, _u: object, msg: Any) -> None:
         cb = self._subs.get(msg.topic)
         if cb:
-            cb(msg.topic, bytes(msg.payload), bool(msg.retain))
+            args = (msg.topic, bytes(msg.payload), bool(msg.retain))
+            if self._executor is not None:
+                try:
+                    self._executor.submit(cb, *args)
+                except RuntimeError:
+                    pass
+            else:
+                threading.Thread(target=cb, args=args, name="assist-mqtt-cmd", daemon=True).start()
 
     def publish(self, topic: str, payload: bytes, retain: bool = False) -> None:
         if self._client is None:
@@ -213,6 +223,9 @@ class PahoAdapter:
             self._client.disconnect()
             self._client.loop_stop()
             self._client = None
+        if self._executor is not None:
+            self._executor.shutdown(wait=False)
+            self._executor = None
 
 
 # ---------------------------------------------------------------- notifier

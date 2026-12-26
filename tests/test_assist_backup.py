@@ -21,14 +21,15 @@ def test_round_trip_keeps_settings_learning_and_heat(tmp_path: Path) -> None:
     a = _store(tmp_path / "a")
     a.put("mode:quality", "suggest")
     a.set_profile("cam", "gate", "DAY", {"gain": 40.0})
-    a._run("INSERT INTO survey_heat VALUES('cam',1,2,0.5,1.0)")
+    a._execute("INSERT INTO survey_heat VALUES('cam',1,2,0.5,1.0)")
     doc = backup.export(a)
     b = _store(tmp_path / "b")
     b.put("mode:quality", "off")
     assert backup.restore(b, doc)["kv"] == 1
     assert b.get("mode:quality") == "suggest"
     assert b.profile("cam", "gate", "DAY") == {"gain": 40.0}
-    assert b._run("SELECT weight FROM survey_heat").fetchone()[0] == 0.5
+    row = b._fetchone("SELECT weight FROM survey_heat")
+    assert row is not None and row[0] == 0.5
 
 
 def test_a_bad_row_changes_nothing(tmp_path: Path) -> None:

@@ -71,5 +71,6 @@ exclude = ["**/__pycache__"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+norecursedirs = [".*", "docs", "*.egg-info", "dist", "build", "homeassistant", "nix", "packaging", "docker", "specs", "assets", "contrib", "pyunifiwire"]
 pythonpath = ["src", "tests", "pyunifiwire/src"]
 addopts = "-q"
