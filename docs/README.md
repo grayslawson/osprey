@@ -55,6 +55,8 @@
   [harnesses](../harness/README.md).
 - [Console design notes](../DESIGN.md).
 - [Quality map](quality.md): evidence per domain.
+- [Versioning and release train](versioning.md): PEP 440 releases, automated
+  Release PRs, nightly snapshots, and companion repo sync.
 - [Contributing](../CONTRIBUTING.md) and [agent guide](../AGENTS.md).
 
 When behavior changes, update the guide that covers it and add new guides to

@@ -1,0 +1,134 @@
+name: Release PR
+
+# Release Please-style PR automation built on scripts/bump_version.py and the
+# pinned git-cliff configuration (cliff.toml). Opens or refreshes a single
+# release PR whenever releasable Conventional Commits land on main, leaving
+# the final review and tag push as an explicit human step.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Explicit bump kind (leave empty to infer from commits)
+        required: false
+        type: choice
+        options:
+          - ""
+          - patch
+          - minor
+          - major
+          - alpha
+          - beta
+          - rc
+          - final
+      channel:
+        description: auto keeps advancing pre-releases; stable emits MAJOR.MINOR.PATCH
+        required: false
+        type: choice
+        default: auto
+        options:
+          - auto
+          - stable
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+
+jobs:
+  release-pr:
+    name: Open or update Release PR
+    runs-on: ubuntu-latest
+    # Skip bot-authored release-prep commits so merging the release PR never
+    # loops immediately back into opening another one.
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install pinned git-cliff
+        run: python -m pip install -r requirements-ci.txt
+      - name: Compute next version
+        id: ver
+        env:
+          INPUT_BUMP: ${{ inputs.bump }}
+          INPUT_CHANNEL: ${{ inputs.channel || 'auto' }}
+        run: |
+          set -euo pipefail
+          current="$(tr -d '[:space:]' < VERSION)"
+          if [ -n "${INPUT_BUMP:-}" ]; then
+            next="$(python3 scripts/bump_version.py next-release --bump "$INPUT_BUMP" --channel "$INPUT_CHANNEL")"
+          else
+            next="$(python3 scripts/bump_version.py next-release --from-commits --channel "$INPUT_CHANNEL")"
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          echo "current=$current next=${next:-none}"
+      - name: Prepare release branch and PR
+        if: steps.ver.outputs.next != '' && steps.ver.outputs.next != steps.ver.outputs.current
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VERSION: ${{ steps.ver.outputs.next }}
+        run: |
+          set -euo pipefail
+          branch="release/v${NEXT_VERSION}"
+          # Close any superseded release/* PRs if the bump grew (e.g. patch -> minor).
+          for num in $(gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("release/v")) | select(.headRefName != "release/v'"$NEXT_VERSION"'") | .number'); do
+            gh pr close "$num" --repo "$GITHUB_REPOSITORY" --comment "Superseded by release/v${NEXT_VERSION}."
+          done
+
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$branch"
+
+          python3 scripts/bump_version.py set "$NEXT_VERSION"
+          git-cliff --tag "v${NEXT_VERSION}" --unreleased --prepend CHANGELOG.md
+          git-cliff --tag "v${NEXT_VERSION}" --unreleased --strip header --output "$RUNNER_TEMP/notes.md"
+          ./scripts/validate-repo.sh
+          sh homeassistant/validate.sh
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit for v${NEXT_VERSION}."
+            exit 0
+          fi
+          git commit -m "chore(release): prepare v${NEXT_VERSION}"
+          git push --force-with-lease origin "$branch"
+
+          {
+            echo "Prepares **v${NEXT_VERSION}** using \`scripts/bump_version.py\` and \`git-cliff\`."
+            echo ""
+            echo "### Release notes preview"
+            echo ""
+            cat "$RUNNER_TEMP/notes.md"
+            echo ""
+            echo "### After merging"
+            echo ""
+            echo "Tag the merge commit and push it to trigger \`release.yml\`:"
+            echo ""
+            echo '```sh'
+            echo "git fetch origin main"
+            echo "git tag -a v${NEXT_VERSION} origin/main -m \"Osprey v${NEXT_VERSION}\""
+            echo "git push origin v${NEXT_VERSION}"
+            echo '```'
+          } > "$RUNNER_TEMP/pr-body.md"
+
+          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --repo "$GITHUB_REPOSITORY" \
+              --title "chore(release): prepare v${NEXT_VERSION}" \
+              --body-file "$RUNNER_TEMP/pr-body.md"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" \
+              --base main --head "$branch" \
+              --title "chore(release): prepare v${NEXT_VERSION}" \
+              --body-file "$RUNNER_TEMP/pr-body.md"
+          fi

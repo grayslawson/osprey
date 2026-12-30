@@ -1,12 +1,21 @@
 class Osprey < Formula
   desc "ONVIF/RTSP controller and CLI for supported Ubiquiti PTZ cameras"
   homepage "https://github.com/grayslawson/osprey"
-  version "0.9.0b8"
   url "https://github.com/grayslawson/osprey/archive/refs/tags/v0.9.0b8.tar.gz"
-  sha256 "84ee4b4713e6604fe92d9ea5e189f764d1cc668e2a484e346d37b383ccf146a2"
+  version "0.9.0b8"
+  sha256 "acad025ae962bb17e70f77327e7f08295b2616cef604705f38d978559ac94aa7"
   license "MIT"
+  head "https://github.com/grayslawson/osprey.git", branch: "main"
+
+  livecheck do
+    url :stable
+    regex(/^v?(\d+(?:\.\d+)+(?:(?:a|b|rc)\d+)?)$/i)
+    strategy :github_releases
+  end
 
   depends_on "python@3.13"
+
+  conflicts_with "osprey-nightly", because: "both install osprey and osprey-doctor binaries"
 
   def install
     libexec.install "VERSION", "src", "pyunifiwire", "scripts"
@@ -29,7 +38,7 @@ class Osprey < Formula
   end
 
   test do
-    assert_match "osprey #{version}", shell_output("#{bin}/osprey --version")
+    assert_match version.to_s, shell_output("#{bin}/osprey version")
     assert_match "usage: osprey", shell_output("#{bin}/osprey --help")
   end
 end

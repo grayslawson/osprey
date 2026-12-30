@@ -169,12 +169,29 @@ latest_release_tag() {
     response=$(fetch_release_json "$api") || response=
     if [ -z "$response" ]; then
         # /releases/latest is 404 while every release is a pre-release (as in
-        # 0.9.x); the newest release of any kind is the next best answer.
-        api="${api%/latest}?per_page=1"
+        # 0.9.x); skip drafts and nightly-*.dev* builds and pick the newest v* release.
+        api="${api%/latest}?per_page=20"
         response=$(fetch_release_json "$api") || response=
     fi
     [ -n "$response" ] || die "could not query $api"
-    tag=$(printf '%s' "$response" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+    if command -v python3 >/dev/null 2>&1; then
+        tag=$(printf '%s' "$response" | python3 -c '
+import json, re, sys
+data = json.load(sys.stdin)
+items = [data] if isinstance(data, dict) else data
+for item in items:
+    if not isinstance(item, dict) or item.get("draft"):
+        continue
+    tag = str(item.get("tag_name", ""))
+    if ".dev" in tag or tag.startswith("nightly"):
+        continue
+    if re.fullmatch(r"v\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?", tag):
+        print(tag)
+        break
+' 2>/dev/null || true)
+    else
+        tag=$(printf '%s' "$response" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$' | sed -n '1p' || true)
+    fi
     case "$tag" in
         v[0-9]*.[0-9]*.[0-9]*) printf '%s\n' "$tag" ;;
         *) die 'GitHub did not return a release tag' ;;

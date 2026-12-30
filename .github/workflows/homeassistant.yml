@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      nightly:
+        description: Nightly build (allows a .devYYYYMMDD version that differs from config.yaml)
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       version:
@@ -23,6 +28,11 @@ on:
         type: string
       prerelease:
         description: Pre-release build (does not move the "latest" tag)
+        required: false
+        type: boolean
+        default: false
+      nightly:
+        description: Nightly build (allows a .devYYYYMMDD version that differs from config.yaml)
         required: false
         type: boolean
         default: false
@@ -57,6 +67,7 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          INPUT_NIGHTLY: ${{ inputs.nightly || false }}
         run: |
           set -euo pipefail
           raw_version="${INPUT_VERSION:-}"
@@ -72,22 +83,26 @@ jobs:
             [0-9]*.[0-9]*.[0-9]*) ;;
             *) echo "Version must be semver-like: $raw_version" >&2; exit 1 ;;
           esac
-          # The manifest version must match the release version.  The awk
-          # program deliberately avoids quote characters: a shell expression
-          # that embeds them is easy to mangle into a different regular
-          # expression than the one it looks like.
+          # The manifest version must match the release version unless this is a
+          # nightly .devYYYYMMDD build. The awk program deliberately avoids quote
+          # characters.
           manifest_version="$(awk -F: '/^version:/ {sub(/[[:space:]]*#.*/, "", $2); gsub(/[^0-9A-Za-z.+-]/, "", $2); print $2; exit}' homeassistant/addon/osprey/config.yaml)"
-          if [ "$manifest_version" != "$version" ]; then
+          if [ "${INPUT_NIGHTLY:-false}" = "true" ]; then
+            case "$version" in
+              *.dev[0-9]*) ;;
+              *) echo "Nightly version must contain .devN: $version" >&2; exit 1 ;;
+            esac
+          elif [ "$manifest_version" != "$version" ]; then
             echo "Home Assistant manifest version ($manifest_version) must match release version ($version)" >&2
             exit 1
           fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
-          # "latest" only moves on a final release, so a pre-release never
-          # becomes the add-on that an existing installation pulls.
+          # "latest" only moves on a final release, so a pre-release or nightly
+          # never becomes the add-on that an existing installation pulls.
           {
             echo 'tags<<OSPREY_TAGS_EOF'
             echo "$version"
-            if [ "${INPUT_PRERELEASE:-false}" != "true" ]; then
+            if [ "${INPUT_PRERELEASE:-false}" != "true" ] && [ "${INPUT_NIGHTLY:-false}" != "true" ]; then
               echo 'latest'
             fi
             echo 'OSPREY_TAGS_EOF'

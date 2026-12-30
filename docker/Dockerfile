@@ -66,6 +66,9 @@ RUN groupadd --gid "${OSPREY_GID}" osprey \
 
 # Application code is owned by root and read-only to the runtime user.
 COPY VERSION /opt/osprey/VERSION
+RUN if [ "${OSPREY_VERSION}" != "0.0.0+unknown" ]; then \
+        printf '%s\n' "${OSPREY_VERSION}" > /opt/osprey/VERSION; \
+    fi
 COPY src /opt/osprey/src
 COPY pyunifiwire/src /opt/osprey/pyunifiwire/src
 COPY pyunifiwire/LICENSE /opt/osprey/pyunifiwire/LICENSE

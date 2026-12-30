@@ -312,3 +312,30 @@ jobs:
       contents: read
       id-token: write
       packages: write
+
+  notify-companions:
+    name: Notify companion repos
+    if: github.event_name == 'push'
+    needs: [verify, github-release, homeassistant]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch osprey-release (if CROSS_REPO_TOKEN is configured)
+        env:
+          DISPATCH_TOKEN: ${{ secrets.CROSS_REPO_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DISPATCH_TOKEN:-}" ]; then
+            echo "CROSS_REPO_TOKEN not set; companion repos will pick up the release on their scheduled sync."
+            exit 0
+          fi
+          for repo in grayslawson/osprey-ha-apps grayslawson/homebrew-osprey; do
+            curl -fsSL -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+              "https://api.github.com/repos/${repo}/dispatches" \
+              -d "{\"event_type\":\"osprey-release\",\"client_payload\":{\"tag\":\"${TAG}\",\"version\":\"${VERSION}\",\"prerelease\":${PRERELEASE}}}" \
+              || echo "Warning: dispatch to ${repo} failed"
+          done

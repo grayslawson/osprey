@@ -46,18 +46,26 @@ Security reports should follow [`SECURITY.md`](SECURITY.md), not a public issue.
 
 ## Releasing
 
-Releases are tag-driven. The tag must be `vMAJOR.MINOR.PATCH`, or a PEP 440
+Releases are tag-driven and backed by automated Release PRs and a daily nightly
+train; see [`docs/versioning.md`](docs/versioning.md) for the full cross-repo
+architecture (`osprey`, `kestrel`, `raptor-vision`, `osprey-ha-apps`, and
+`homebrew-osprey`).
+
+The tag must be `vMAJOR.MINOR.PATCH`, or a PEP 440
 pre-release such as `v0.9.0b1`, equal to the `VERSION` file, and point at a
 commit on `main`. Pre-release tags publish a GitHub pre-release and image
 tags `0.9.0b1`/`v0.9.0b1` (plus a PyPI pre-release once PyPI publishing is on),
 without moving `latest`.
 
-1. Set `VERSION`, and the same version in
-   `homeassistant/addon/osprey/config.yaml` (also its image tag),
-   `packaging/homebrew/osprey.rb`, `packaging/npm/package.json`,
-   `packaging/chocolatey/osprey.nuspec`, `pyunifiwire/pyproject.toml` and
-   `pyunifiwire/src/unifiwire/__init__.py`. `make validate` fails if they
-   differ.
+1. Merge the automated `chore(release): prepare vX.Y.Z` pull request opened by
+   `.github/workflows/release-pr.yml` (or run
+   `python3 scripts/bump_version.py set X.Y.Z` manually to update `VERSION`,
+   `homeassistant/addon/osprey/config.yaml`, `packaging/homebrew/osprey.rb`,
+   `packaging/npm/package.json`, `packaging/npm/bin/osprey.js`,
+   `compose.release.yaml`, `compose.release-bridge.yaml`,
+   `packaging/chocolatey/osprey.nuspec`, `pyunifiwire/pyproject.toml`,
+   `pyunifiwire/src/unifiwire/__init__.py`, and current versioned doc URLs).
+   `make validate` fails if they differ.
 2. Preview the notes with `git-cliff --tag vX.Y.Z --unreleased`. If a line is
    unclear, fix the commit subject or its pull request title rather than the
    output, because the same text is what the release shows. Then write the
