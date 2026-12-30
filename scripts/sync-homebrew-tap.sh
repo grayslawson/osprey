@@ -49,14 +49,14 @@ if [ "$nightly" -eq 1 ]; then
 class OspreyNightly < Formula
   desc "ONVIF/RTSP controller and CLI for supported Ubiquiti PTZ cameras (nightly)"
   homepage "https://github.com/grayslawson/osprey"
-  version "${version}"
   url "${archive_url}"
+  version "${version}"
   sha256 "${checksum}"
   license "MIT"
 
-  conflicts_with "osprey", because: "both install osprey and osprey-doctor binaries"
-
   depends_on "python@3.13"
+
+  conflicts_with "osprey", because: "both install osprey and osprey-doctor binaries"
 
   def install
     libexec.install "VERSION", "src", "pyunifiwire", "scripts"
@@ -79,7 +79,7 @@ class OspreyNightly < Formula
   end
 
   test do
-    assert_match "osprey ", shell_output("#{bin}/osprey --version")
+    assert_match version.to_s, shell_output("#{bin}/osprey version")
     assert_match "usage: osprey", shell_output("#{bin}/osprey --help")
   end
 end

@@ -99,7 +99,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/smoke"
           "$RUNNER_TEMP/smoke/bin/pip" install dist/*.whl
           cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/smoke/bin/osprey" --version | grep -F "$NIGHTLY_VERSION"
+          "$RUNNER_TEMP/smoke/bin/osprey" version | grep -F "$NIGHTLY_VERSION"
       - name: Record checksums
         run: |
           cd "$GITHUB_WORKSPACE/dist"
