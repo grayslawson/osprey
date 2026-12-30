@@ -167,7 +167,7 @@ def test_camera_base_brackets_ipv6_and_handles_null_ports(tmp_path: Path, monkey
     cfg.write_text(json.dumps({"host": "192.0.2.10", "ports": None}))
     monkeypatch.setenv("OSPREY_CONFIG_FILE", str(cfg))
     monkeypatch.setenv("OSPREY_CAMERA_PASSWORD", "pw")
-    from osprey.config import DEFAULT_PORTS
+    from osprey.controller import CONTROL_PORT
 
     seen: list[tuple[object, ...]] = []
     def _fake_custody(*a: object) -> dict[str, object]:
@@ -175,4 +175,4 @@ def test_camera_base_brackets_ipv6_and_handles_null_ports(tmp_path: Path, monkey
         return {}
     monkeypatch.setattr(manage, "take_custody", _fake_custody)
     assert manage.main(["--camera", "192.0.2.20"]) == 0
-    assert seen[0][5] == DEFAULT_PORTS["control"]
+    assert seen[0][5] == CONTROL_PORT
