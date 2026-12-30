@@ -52,12 +52,13 @@ def _bash() -> str:
     return "bash"
 
 
-def _run(script: str, version: str, prerelease: str) -> subprocess.CompletedProcess[str]:
+def _run(script: str, version: str, prerelease: str, nightly: str = "false") -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env.update(
         {
             "INPUT_VERSION": version,
             "INPUT_PRERELEASE": prerelease,
+            "INPUT_NIGHTLY": nightly,
             "GITHUB_OUTPUT": str(ROOT / ".test-github-output"),
         }
     )
@@ -103,6 +104,22 @@ def test_a_final_release_moves_the_latest_tag(output_file: Path) -> None:
     assert result.returncode == 0, result.stderr
     written = output_file.read_text()
     assert f"tags<<OSPREY_TAGS_EOF\n{VERSION}\nlatest\nOSPREY_TAGS_EOF" in written
+
+
+def test_a_nightly_build_allows_dev_version_without_moving_latest(output_file: Path) -> None:
+    nightly_ver = "0.9.0b9.dev20261230"
+    result = _run(_step_script("Resolve image version"), nightly_ver, "true", nightly="true")
+    assert result.returncode == 0, result.stderr
+    written = output_file.read_text()
+    assert f"value={nightly_ver}" in written
+    assert f"tags<<OSPREY_TAGS_EOF\n{nightly_ver}\nOSPREY_TAGS_EOF" in written
+    assert "latest" not in written
+
+
+def test_a_nightly_build_rejects_non_dev_version() -> None:
+    result = _run(_step_script("Resolve image version"), "0.9.0b9", "true", nightly="true")
+    assert result.returncode != 0
+    assert ".devN" in result.stderr
 
 
 def test_release_workflow_installs_only_pinned_git_cliff() -> None:

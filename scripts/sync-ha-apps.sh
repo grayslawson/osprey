@@ -2,6 +2,7 @@
 # Mirror the Home Assistant add-on into the Home Assistant app repository.
 #
 #   scripts/sync-ha-apps.sh <upstream-checkout> <app-repository-checkout>
+#   scripts/sync-ha-apps.sh --edge <version> <upstream-checkout> <app-repository-checkout>
 #
 # Home Assistant reads an app repository from the root of a Git repository:
 # a repository.yaml file at the root and one directory per add-on, named after
@@ -17,11 +18,24 @@
 # workflow can run it and commit only when something changed.
 set -eu
 
-upstream="${1:?usage: sync-ha-apps.sh <upstream-checkout> <app-repository-checkout>}"
-target="${2:?usage: sync-ha-apps.sh <upstream-checkout> <app-repository-checkout>}"
+edge=0
+edge_version=
+if [ "${1:-}" = "--edge" ]; then
+  edge=1
+  edge_version="${2:?usage: sync-ha-apps.sh --edge <version> <upstream-checkout> <app-repository-checkout>}"
+  shift 2
+fi
 
-version="$(tr -d '[:space:]' < "$upstream/VERSION")"
-addon="$target/osprey"
+upstream="${1:?usage: sync-ha-apps.sh [--edge <version>] <upstream-checkout> <app-repository-checkout>}"
+target="${2:?usage: sync-ha-apps.sh [--edge <version>] <upstream-checkout> <app-repository-checkout>}"
+
+if [ "$edge" -eq 1 ]; then
+  version="$edge_version"
+  addon="$target/osprey-edge"
+else
+  version="$(tr -d '[:space:]' < "$upstream/VERSION")"
+  addon="$target/osprey"
+fi
 
 # The Supervisor builds an add-on with its own directory as the build context,
 # so the vendored source lives inside it.
@@ -31,24 +45,49 @@ cp -R "$upstream/src/osprey" "$addon/src/osprey"
 cp -R "$upstream/pyunifiwire" "$addon/src/pyunifiwire"
 rm -rf "$addon/src/pyunifiwire/tests"
 find "$addon/src" -name __pycache__ -type d -prune -exec rm -rf {} +
-cp "$upstream/VERSION" "$addon/VERSION"
+printf '%s\n' "$version" > "$addon/VERSION"
 cp "$upstream/LICENSE" "$addon/LICENSE"
 cp "$upstream/NOTICE" "$addon/NOTICE"
 cp "$upstream/homeassistant/addon/osprey/run.sh" "$addon/run.sh"
 cp "$upstream/homeassistant/addon/osprey/assist-config.py" "$addon/assist-config.py"
-cp "$upstream/homeassistant/addon/osprey/README.md" "$addon/README.md"
-cp "$upstream/homeassistant/addon/osprey/DOCS.md" "$addon/DOCS.md"
+if [ "$edge" -eq 1 ]; then
+  {
+    printf '%s\n\n' '> [!WARNING]'
+    printf '%s\n\n' '> This is the **Osprey Nightly** add-on tracking unreleased `main` snapshots. Expect rough edges and breaking changes. For stable releases, install **Osprey** instead.'
+    cat "$upstream/homeassistant/addon/osprey/README.md"
+  } > "$addon/README.md"
+  {
+    printf '%s\n\n' '> [!WARNING]'
+    printf '%s\n\n' '> This documentation covers the **Osprey Nightly** (`osprey_edge`) channel.'
+    cat "$upstream/homeassistant/addon/osprey/DOCS.md"
+  } > "$addon/DOCS.md"
+else
+  cp "$upstream/homeassistant/addon/osprey/README.md" "$addon/README.md"
+  cp "$upstream/homeassistant/addon/osprey/DOCS.md" "$addon/DOCS.md"
+fi
 cp "$upstream/homeassistant/addon/osprey/CHANGELOG.md" "$addon/CHANGELOG.md"
 rm -rf "$addon/translations"
 cp -R "$upstream/homeassistant/addon/osprey/translations" "$addon/translations"
 chmod 0755 "$addon/run.sh"
 
-# The manifest's version follows the release; the Supervisor pulls the image at
-# that version, so the version is written rather than copied.
-awk -v version="$version" '
-  /^version:/ { print "version: \"" version "\""; next }
-  { print }
-' "$upstream/homeassistant/addon/osprey/config.yaml" > "$addon/config.yaml"
+# The manifest's version follows the release (or nightly .devYYYYMMDD build);
+# the Supervisor pulls the image at that version, so the version is written
+# rather than copied.
+if [ "$edge" -eq 1 ]; then
+  awk -v version="$version" '
+    /^name:/ { print "name: Osprey (Nightly)"; next }
+    /^slug:/ { print "slug: osprey_edge"; next }
+    /^stage:/ { print "stage: experimental"; next }
+    /^panel_title:/ { print "panel_title: Osprey (Nightly)"; next }
+    /^version:/ { print "version: \"" version "\""; next }
+    { print }
+  ' "$upstream/homeassistant/addon/osprey/config.yaml" > "$addon/config.yaml"
+else
+  awk -v version="$version" '
+    /^version:/ { print "version: \"" version "\""; next }
+    { print }
+  ' "$upstream/homeassistant/addon/osprey/config.yaml" > "$addon/config.yaml"
+fi
 
 cp "$upstream/packaging/homeassistant-repo/repository.yaml" "$target/repository.yaml"
 

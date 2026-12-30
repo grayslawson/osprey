@@ -1,0 +1,42 @@
+name: PR title
+
+# Release notes and automated version bumps read squash-merged PR titles via
+# Conventional Commits (see cliff.toml and docs/versioning.md).
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional-title:
+    name: Conventional Commit title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          title = os.environ["PR_TITLE"].strip()
+          pattern = re.compile(
+              r"^(feat|fix|perf|docs|build|packaging|chore|ci|test|style|refactor|sec|security)"
+              r"(\([a-z0-9_./-]+\))?!?:\s+.+$"
+          )
+          if not pattern.match(title):
+              print(
+                  f"PR title does not follow Conventional Commits: {title!r}\n"
+                  "Expected: <type>[(<scope>)][!]: <summary>\n"
+                  "Examples:\n"
+                  "  feat(ui): add preset countdown timer\n"
+                  "  fix(onvif): reject malformed SOAP envelopes\n"
+                  "  build(deps): bump ruff from 0.17.7 to 0.17.8\n"
+                  "  feat(api)!: rename status endpoint\n",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(f"OK: {title}")
+          PY

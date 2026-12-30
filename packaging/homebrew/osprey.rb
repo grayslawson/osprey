@@ -5,6 +5,15 @@ class Osprey < Formula
   url "https://github.com/grayslawson/osprey/archive/refs/tags/v0.9.0b8.tar.gz"
   sha256 "84ee4b4713e6604fe92d9ea5e189f764d1cc668e2a484e346d37b383ccf146a2"
   license "MIT"
+  head "https://github.com/grayslawson/osprey.git", branch: "main"
+
+  livecheck do
+    url :stable
+    regex(/^v?(\d+(?:\.\d+)+(?:(?:a|b|rc)\d+)?)$/i)
+    strategy :github_releases
+  end
+
+  conflicts_with "osprey-nightly", because: "both install osprey and osprey-doctor binaries"
 
   depends_on "python@3.13"
 

@@ -1,0 +1,253 @@
+name: Nightly release train
+
+# Publishes a PEP 440 nightly build from main on a daily UTC schedule (and on
+# demand):
+#   - Container: ghcr.io/grayslawson/osprey:nightly, :<nightly_ver>, :sha-<short>
+#   - Python wheel/sdist: attached to immutable tag nightly-YYYYMMDD (pre-release)
+#   - Home Assistant add-on: ghcr.io/grayslawson/{arch}-osprey-addon:<nightly_ver>
+#     (does NOT move `latest`)
+#   - Rolling retention: deletes nightly-* pre-releases older than 14 runs.
+#
+# Never moves `latest`, never touches PyPI/npm production indexes, and never
+# commits version files back to main.
+on:
+  schedule:
+    - cron: '17 3 * * *' # Daily 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build even if main has not changed since the last nightly
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-release-train
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Compute nightly version
+    runs-on: ubuntu-latest
+    outputs:
+      should_run: ${{ steps.plan.outputs.should_run }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      short_sha: ${{ steps.plan.outputs.short_sha }}
+      created: ${{ steps.plan.outputs.created }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Check whether main advanced since last nightly
+        id: plan
+        env:
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          date_utc="$(date -u +%Y%m%d)"
+          tag="nightly-${date_utc}"
+          nightly_ver="$(python3 scripts/bump_version.py next-nightly --date "$date_utc")"
+          short_sha="$(git rev-parse --short HEAD)"
+          created="$(git show -s --format=%cI HEAD)"
+
+          last_nightly="$(git tag --list 'nightly-*' --sort=-creatordate | head -n 1 || true)"
+          should_run=true
+          if [ "$FORCE" != "true" ] && [ -n "$last_nightly" ]; then
+            last_sha="$(git rev-list -n 1 "$last_nightly" 2>/dev/null || true)"
+            if [ "$last_sha" = "$GITHUB_SHA" ]; then
+              echo "No new commits on main since $last_nightly ($short_sha); skipping nightly."
+              should_run=false
+            fi
+          fi
+          echo "should_run=$should_run" >> "$GITHUB_OUTPUT"
+          echo "version=$nightly_ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "created=$created" >> "$GITHUB_OUTPUT"
+          echo "Planned: tag=$tag version=$nightly_ver sha=$short_sha run=$should_run"
+
+  distributions:
+    name: Build nightly wheel and sdist
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install pinned build tools
+        run: python -m pip install -r requirements-ci.txt
+      - name: Stamp nightly VERSION and build
+        env:
+          NIGHTLY_VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$NIGHTLY_VERSION" > VERSION
+          python -m build --outdir dist
+          twine check --strict dist/*
+          python -m venv "$RUNNER_TEMP/smoke"
+          "$RUNNER_TEMP/smoke/bin/pip" install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/smoke/bin/osprey" --version | grep -F "$NIGHTLY_VERSION"
+      - name: Record checksums
+        run: |
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum -- * > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-python-dist
+          path: dist/
+          if-no-files-found: error
+
+  image:
+    name: Build nightly container image
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lowercase repository name
+        id: repo
+        run: echo "name=$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+      - name: Build and push multi-arch nightly image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ steps.repo.outputs.name }}:nightly
+            ghcr.io/${{ steps.repo.outputs.name }}:${{ needs.check.outputs.version }}
+            ghcr.io/${{ steps.repo.outputs.name }}:sha-${{ needs.check.outputs.short_sha }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ needs.check.outputs.created }}
+          build-args: |
+            OSPREY_VERSION=${{ needs.check.outputs.version }}
+            OSPREY_REVISION=${{ github.sha }}
+            OSPREY_CREATED=${{ needs.check.outputs.created }}
+          provenance: mode=max
+          sbom: true
+
+  homeassistant:
+    name: Build nightly Home Assistant add-on image
+    needs: [check, image]
+    if: needs.check.outputs.should_run == 'true'
+    uses: ./.github/workflows/homeassistant.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      prerelease: true
+      nightly: true
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+
+  github-release:
+    name: Publish nightly pre-release
+    needs: [check, distributions, image, homeassistant]
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nightly-python-dist
+          path: dist/
+      - name: Create or update immutable nightly tag & pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+          SHORT_SHA: ${{ needs.check.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Osprey nightly ${VERSION} (${SHORT_SHA})"
+            git push origin "$TAG"
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Automated nightly build from \`main\` at \`${SHORT_SHA}\`.
+
+          - **PEP 440 version:** \`${VERSION}\`
+          - **Container image:** \`ghcr.io/${GITHUB_REPOSITORY}:${VERSION}\` (also \`:nightly\` and \`:sha-${SHORT_SHA}\`)
+          - **Home Assistant add-on:** \`ghcr.io/${GITHUB_REPOSITORY}-addon\` tag \`${VERSION}\`
+
+          Nightly builds are **unreleased snapshots** and never move \`latest\`.
+          EOF
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Osprey Nightly ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md" --prerelease --latest=false
+          else
+            gh release create "$TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Osprey Nightly ${VERSION}" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              --verify-tag \
+              --prerelease \
+              --latest=false
+          fi
+      - name: Prune nightly releases older than 14 runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          old_tags="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,createdAt \
+            --jq 'map(select(.tagName | startswith("nightly-"))) | sort_by(.createdAt) | reverse | .[14:] | .[].tagName')"
+          for old in $old_tags; do
+            echo "Pruning old nightly release: $old"
+            gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          done
+      - name: Notify companion repos (if CROSS_REPO_TOKEN is configured)
+        env:
+          DISPATCH_TOKEN: ${{ secrets.CROSS_REPO_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DISPATCH_TOKEN:-}" ]; then
+            echo "CROSS_REPO_TOKEN not set; companion repos will pick up the nightly on their scheduled sync."
+            exit 0
+          fi
+          for repo in grayslawson/osprey-ha-apps grayslawson/homebrew-osprey; do
+            curl -fsSL -X POST \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+              "https://api.github.com/repos/${repo}/dispatches" \
+              -d "{\"event_type\":\"osprey-nightly\",\"client_payload\":{\"tag\":\"${TAG}\",\"version\":\"${VERSION}\"}}" \
+              || echo "Warning: dispatch to ${repo} failed"
+          done
