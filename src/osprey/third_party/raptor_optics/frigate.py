@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
+import os
 import re
 import threading
 import time
@@ -25,7 +27,7 @@ from typing import Any, Literal
 
 SUPPORTED_VERSIONS = ("0.18", "0.17")  # current stable + previous; anything else is refused
 NAMED_MASKS_FROM = (0, 18)  # before this, masks were bare coordinate lists: zones only
-DEFAULT_PREFIX = "rv_"  # items we create carry this id prefix; everything else is "not ours"
+DEFAULT_PREFIX = "rv_"  # preserved for backward compatibility with existing Frigate configs; everything else is "not ours"
 SETTLE = 10.0  # seconds a read-back may wait: Frigate applies /api/config/set asynchronously (about 2 s on 0.17)
 _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _CAM = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -60,6 +62,10 @@ def _cam(name: str) -> str:
     return name
 
 
+def _fmt_ts(ts: float) -> str:
+    return f"{ts:.3f}".rstrip("0").rstrip(".") or "0"
+
+
 class FrigateClient:
     """HTTP client. ``get`` is public; the only write path is the private ``_send``, used by Writer."""
 
@@ -72,7 +78,7 @@ class FrigateClient:
         if not self.token_file:
             return {}
         try:
-            return {"Authorization": f"Bearer {Path(self.token_file).read_text().strip()}"}
+            return {"Authorization": f"Bearer {Path(self.token_file).read_text(encoding='utf-8').strip()}"}
         except OSError as exc:
             raise FrigateError("token file unreadable") from exc
 
@@ -91,7 +97,7 @@ class FrigateClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read(300).decode("utf-8", "replace") if exc.fp else ""
             raise FrigateError(f"http {exc.code} for {method} {path}: {detail}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             raise FrigateError(f"network: {type(exc).__name__}") from None
 
     def get(self, path: str, **params: Any) -> bytes:
@@ -135,7 +141,7 @@ class FrigateClient:
                label: str | None = None) -> list[dict[str, Any]]:
         """Frigate's event history (newest first), optionally for one camera, label and time window. Never None."""
         d = self.json("/api/events", cameras=_cam(camera) if camera else None, limit=limit,
-                      after=None if after is None else f"{after:.0f}", before=None if before is None else f"{before:.0f}",
+                      after=None if after is None else _fmt_ts(after), before=None if before is None else f"{before:.0f}",
                       labels=label)
         return [e for e in d if isinstance(e, dict)] if isinstance(d, list) else []
 
@@ -153,7 +159,12 @@ class FrigateClient:
 
     def zone_states(self, camera: str) -> dict[str, bool]:
         """``{zone: enabled}`` as Frigate runs it now (runtime toggles included)."""
-        zones = (self.config().get("cameras", {}).get(camera) or {}).get("zones") or {}
+        _cam(camera)
+        cameras = self.config().get("cameras")
+        cam_cfg = cameras.get(camera) if isinstance(cameras, dict) else None
+        zones = cam_cfg.get("zones") if isinstance(cam_cfg, dict) else None
+        if not isinstance(zones, dict):
+            return {}
         return {n: bool(z.get("enabled", True)) for n, z in zones.items() if isinstance(z, dict)}
 
     def raw_config(self) -> str:
@@ -214,7 +225,7 @@ class SettingChange:
     (only hwaccel_args). Detect size, fps and ffmpeg arguments are saved and applied in memory, but the camera's ffmpeg
     process only picks them up when Frigate restarts it; the writer never restarts Frigate.
     Keys the YAML on disk already sets by hand are refused ("user-set, never modified").
-    Needs PyYAML (``raptor-vision[yaml]``) to read the raw config."""
+    Needs PyYAML (``raptor-optics[yaml]``) to read the raw config."""
 
     camera: str
     path: tuple[str, ...]
@@ -487,7 +498,7 @@ class _Ctx:
         if (existing := self._common(ch.kind, ch.camera, ch.name, tag)) is None:
             return
         old = existing.get(ch.name)
-        if old is not None and not ch.name.startswith(self.w.prefix) and not ch.allow_foreign:
+        if old is not None and (not self.w.prefix or not ch.name.startswith(self.w.prefix)) and not ch.allow_foreign:
             self.fail(tag, "exists and was not created by us (needs allow_foreign=True)")
             return
         if not self._tracked(ch, tag):
@@ -639,7 +650,7 @@ class _Ctx:
         try:
             import yaml
         except ImportError:
-            self.fail(tag, 'reading the raw config needs PyYAML: pip install "raptor-vision[yaml]"')
+            self.fail(tag, 'reading the raw config needs PyYAML: pip install "raptor-optics[yaml]"')
             return None
         try:
             node = _walk(yaml.safe_load(self.raw), path)
@@ -663,7 +674,7 @@ class _Ctx:
         self.seen.add(("profile", "", pc.name))
         known = (self.cfg.get("profiles") or {}) if isinstance(self.cfg.get("profiles"), dict) else {}
         old = known.get(pc.name)
-        if old is not None and not pc.name.startswith(self.w.prefix) and not pc.allow_foreign:
+        if old is not None and (not self.w.prefix or not pc.name.startswith(self.w.prefix)) and not pc.allow_foreign:
             self.fail(tag, "exists and was not created by us (needs allow_foreign=True)")
             return
         new = {"friendly_name": pc.friendly_name}
@@ -692,7 +703,7 @@ class _Ctx:
                     or _is_locked(ch.name, base_zone[ch.name] if isinstance(base_zone[ch.name], dict) else None)):
                 self.fail(ztag, "locked, never modified")
                 continue
-            if not ch.name.startswith(self.w.prefix) and not ch.allow_foreign:
+            if (not self.w.prefix or not ch.name.startswith(self.w.prefix)) and not ch.allow_foreign:
                 self.fail(ztag, "base zone was not created by us (needs allow_foreign=True)")
                 continue
             if ("profile_zone", ch.camera, f"{pc.name}/{ch.name}") in self.seen:
@@ -731,8 +742,10 @@ class Writer:
         locked: tuple[str, ...] = (),
         settle: float | None = None,
         validate_schema: bool = False,
+        schema: dict[str, Any] | None = None,
     ) -> None:
         self.validate_schema = validate_schema  # check every written fragment against Frigate's own schema (needs [validate])
+        self._schema = schema
         self.settle = settle  # seconds read-back may wait for Frigate's async apply; None = module SETTLE
         self.client, self.allow_write, self.supported, self.prefix, self.locked = client, allow_write, supported, prefix, set(locked)
         with _LOCKS_GUARD:
@@ -751,7 +764,7 @@ class Writer:
         except FrigateError:
             raw = None  # not admin: planning works, apply() will refuse
         cfg = self.client.config()
-        schema = self.client.schema() if self.validate_schema else None
+        schema = self._schema if self._schema is not None else (self.client.schema() if self.validate_schema else None)
         ctx = _Ctx(self, cfg, minor, raw, schema)
         for ch in sorted(changes, key=lambda c: isinstance(c, ProfileSettingChange)):  # profile settings last: they need the profiles
             if isinstance(ch, Change):
@@ -822,7 +835,7 @@ class Writer:
                 z = zones.get(n)
                 if not _NAME.match(n) or not isinstance(z, dict):
                     raise WriteRefused(f"{camera}/{n}: no such zone")
-                if not n.startswith(self.prefix) or f"{camera}/{n}" in self.locked or _is_locked(n, z):
+                if not self.prefix or not n.startswith(self.prefix) or f"{camera}/{n}" in self.locked or _is_locked(n, z):
                     raise WriteRefused(f"{camera}/{n}: not ours or locked, never switched")
                 if n in on_ and z.get("enabled_in_config") is False:
                     raise WriteRefused(f"{camera}/{n}: disabled in the config, Frigate cannot switch it on at runtime")
@@ -881,12 +894,18 @@ class Writer:
 
             put(name)
             deadline = time.monotonic() + (SETTLE if self.settle is None else self.settle)
-            while self.client.active_profile() != name:
-                if time.monotonic() >= deadline:
+            try:
+                while self.client.active_profile() != name:
+                    if time.monotonic() >= deadline:
+                        with contextlib.suppress(FrigateError):
+                            put(before)
+                        raise FrigateError("profile switch failed: read-back mismatch; earlier profile restored")
+                    time.sleep(0.5)
+            except FrigateError as exc:
+                if "read-back mismatch" not in str(exc):
                     with contextlib.suppress(FrigateError):
                         put(before)
-                    raise FrigateError("profile switch failed: read-back mismatch; earlier profile restored")
-                time.sleep(0.5)
+                raise
             return before
 
     # -- applying -----------------------------------------------------------------------------------------------
@@ -903,10 +922,14 @@ class Writer:
             d = Path(backup_dir)
             d.mkdir(parents=True, exist_ok=True)
             backup = d / f"frigate-config-{datetime.now(UTC).strftime('%Y%m%dT%H%M%S.%fZ')}-{plan.raw_hash[:8]}.yaml"
-            with backup.open("x") as f:  # "x": never overwrite an existing backup
+            fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:  # O_EXCL: never overwrite an existing backup
                 f.write(raw)
             handle = RollbackHandle(plan.base, str(backup), plan.inverse, plan.undo_expect)
-            backup.with_suffix(".handle.json").write_text(handle.to_json())
+            handle_path = backup.with_suffix(".handle.json")
+            hfd = os.open(handle_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(hfd, "w", encoding="utf-8") as hf:
+                hf.write(handle.to_json())
             try:
                 for c in plan.calls:
                     self._call(c)
@@ -963,7 +986,7 @@ class Writer:
             if e.fields is None:
                 ok = item is None
             elif e.kind in ("setting", "profile_setting"):
-                ok = _covers(item, e.fields)
+                ok = (item is None or isinstance(item, dict)) if not e.fields else _covers(item, e.fields)
             else:
                 # 0.17 zones have no `enabled` field: Frigate drops it, so an absent key is not a mismatch (found on a real 0.17)
                 ok = isinstance(item, dict) and all(
@@ -982,7 +1005,7 @@ class Writer:
         except FrigateError:
             pass
         try:  # fallback: put the whole file back; live state only follows after a restart
-            text = Path(handle.backup_path).read_text()
+            text = Path(handle.backup_path).read_text(encoding="utf-8")
             self.client._send("POST", "/api/config/save", {"save_option": "restart" if restart else "saveonly"}, text)
         except (FrigateError, OSError):
             return False

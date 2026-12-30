@@ -9,7 +9,7 @@ Who is asked depends on who writes to Frigate here:
 * ``survey.frigate.offer_url`` set: Kestrel. The zones are posted to ``POST {offer_url}/api/privacy-offers`` and Kestrel keeps
   them as a proposal for a person to approve in its own UI. Deleted zones are sent as ``retract``, which Kestrel turns into an
   approval-only removal.
-* else ``survey.frigate.writer: osprey``: Osprey, through the shared raptor-vision writer, after someone accepts in the console.
+* else ``survey.frigate.writer: osprey``: Osprey, through the shared raptor-optics writer, after someone accepts in the console.
 * else nobody: the blackout stays console-only.
 
 What was offered is remembered per camera. A zone's id carries a hash of its box, so moving or resizing one is a new zone: the
@@ -27,7 +27,7 @@ import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from ..third_party.raptor_vision.frigate import Change, FrigateClient, FrigateError, Removal
+from ..third_party.raptor_optics.frigate import Change, FrigateClient, FrigateError, Removal
 from .client import OspreyError
 from .config import Frigate
 from .frigate_writer import make_writer

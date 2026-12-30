@@ -17,13 +17,13 @@ from typing import Any, Final
 
 from PIL import Image, ImageChops
 
-from ..third_party.raptor_vision import labels as rv_labels
-from ..third_party.raptor_vision.geometry import rasterize
-from ..third_party.raptor_vision.types import Region
+from ..third_party.raptor_optics import labels as rv_labels
+from ..third_party.raptor_optics.geometry import rasterize
+from ..third_party.raptor_optics.types import Region
 
 from . import survey_plan as sp
 
-# The vocabulary is raptor-vision's. The first twelve keep Osprey's old order because a stored labels.png holds indexes into
+# The vocabulary is raptor-optics's. The first twelve keep Osprey's old order because a stored labels.png holds indexes into
 # this tuple; the new labels are appended, never inserted. ``building`` is not listed: it is the alias of ``wall_eaves``.
 _LEGACY: Final = ("door", "gate", "driveway", "path", "street", "yard", "fence_line", "sky", "wall_eaves",
                   "foliage", "glare_source", "other")

@@ -115,14 +115,14 @@ where they overlap.
 ## Scene layer
 
 The parts of Survey that understand a picture are the shared library
-[raptor-vision](https://github.com/grayslawson/raptor-vision) (MIT), which Kestrel, the sidecar
+[raptor-optics](https://github.com/grayslawson/raptor-optics) (MIT), which Kestrel, the sidecar
 that proposes Frigate zones for any camera, uses too. Osprey carries its core, unchanged, in
-`src/osprey/third_party/raptor_vision/` (see the `VERSION` file there; refresh it with
-`scripts/sync-raptor-vision.sh vX.Y.Z`). It is copied in rather than installed so that every way
+`src/osprey/third_party/raptor_optics/` (see the `VERSION` file there; refresh it with
+`scripts/sync-raptor-optics.sh vX.Y.Z`). It is copied in rather than installed so that every way
 of running Osprey (the image, the Home Assistant app, Nix, the PyPI wheel) works with no network.
 Only the standard library and Pillow are needed. The contract, in the library's own words:
 
-| Piece | In raptor-vision | What Osprey adds |
+| Piece | In raptor-optics | What Osprey adds |
 |---|---|---|
 | Frame | `Frame(jpeg, width, height, kind, ts, key="")` | One per survey picture; `key` is the cell index |
 | Region | `Region(label, polygon, confidence, source, refined, note, extra)`, polygon in 0..1 of the frame; `extra` may hold `entry`, `closer` | `survey_map.LabelGrid.paint_regions` paints a region onto the 2-degree grid; `entry` and `closer` come from `extra` |
@@ -131,7 +131,7 @@ Only the standard library and Pillow are needed. The contract, in the library's 
 | Interest | `interest(label, entry, heat, model)` | Unchanged |
 | Providers and tasks | `ProviderConfig`, `TaskConfig` (`mode`, `provider`, `model`, `send_frames`, `min_confidence`, `threshold`, `fallback`) | `assist.providers` re-exports the library's; `decide.TaskConfig` adds `on_disagree` and `explain` |
 | Map store | `MapStore` | Osprey keeps its own SQLite `SurveyStore` (same contract) |
-| Frigate writer | `raptor_vision.frigate.Writer` | See [Frigate zones](#frigate-zones) |
+| Frigate writer | `raptor_optics.frigate.Writer` | See [Frigate zones](#frigate-zones) |
 
 The scene layer imports nothing about PTZ, Frigate's events or Osprey's web API, and it never
 decides to move a camera.
@@ -179,7 +179,7 @@ passes the picture to the next:
 ```
 
 In the 2026-11 drawing bake-off whole-picture polygons from a cheap vision model beat every tile grid
-and box design, at about $0.0001 a picture ([numbers](https://github.com/grayslawson/raptor-vision/blob/main/docs/bakeoff-2026-11.md)).
+and box design, at about $0.0001 a picture ([numbers](https://github.com/grayslawson/raptor-optics/blob/main/docs/bakeoff-2026-11.md)).
 No model name is built in. With no model set the rules label what they can and the rest stays `unknown`: Survey
 still works, with fewer labels. A decisions provider keeps the tile grid (`survey.tiles`); a chat provider ignores it.
 The model must be a vision model. Check what a gateway sends where: a picture goes only to a provider with `allow_frames`.
@@ -263,7 +263,7 @@ One writer per Frigate. `survey.frigate.writer` says who:
 | `writer` | What happens |
 |---|---|
 | `off` (default) | Nothing is proposed to Frigate. Survey still reads Frigate's events for heat. |
-| `osprey` | Each survey adds a **Frigate zones** proposal. You accept it in the Survey tab; Osprey then writes the zones through raptor-vision's Frigate writer. It needs `survey.frigate.camera`, the camera's name in Frigate, and for Frigate's admin API an `api_key_file` if auth is on. |
+| `osprey` | Each survey adds a **Frigate zones** proposal. You accept it in the Survey tab; Osprey then writes the zones through raptor-optics's Frigate writer. It needs `survey.frigate.camera`, the camera's name in Frigate, and for Frigate's admin API an `api_key_file` if auth is on. |
 | `kestrel` | Osprey does not write. Kestrel fetches the zones from `GET /survey/frigate.json?camera=<id>&kind=day` (Assist's link-token route; use `listen.link_token_file` or Assist's bearer token) and writes them, with the camera's presets for switching sets. |
 
 With `osprey`, the writer reads Frigate first and refuses anything it should not do: an unsupported Frigate

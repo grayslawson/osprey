@@ -528,3 +528,43 @@ def test_a_call_that_arrives_while_the_previous_one_is_still_leaving_the_lease_g
     with rig.world.manager.gate.lease("assist", rig.cam.mac):
         rig.cam.motion.update(rig.cam.motion.position, activity=0)
         rig.engine.cams["default"].camera.goto(1)
+
+
+def test_arrival_skips_stale_snapshot_by_timestamp_and_duplicate_bytes(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, mode="suggest", world={"night": False, "glare": None})
+    try:
+        goto(rig, "BackPorch")
+        cs = rig.engine.cams["default"]
+        orig_snapshot_with_meta = cs.camera.snapshot_with_meta  # type: ignore[attr-defined]
+
+        # First arrival on BackPorch succeeds and records a sample.
+        first_frame, _ = orig_snapshot_with_meta()
+        cs.last_arrival_ts = rig.clock.now
+        cs.camera.snapshot_with_meta = lambda: (first_frame, rig.clock.now + 1.0)  # type: ignore[attr-defined]
+        rig.engine.check("default", "arrival")
+        rows = rig.store._fetchall("SELECT preset FROM samples ORDER BY id")
+        assert [r["preset"] for r in rows] == ["BackPorch"]
+
+        # Move to Gate, but return a snapshot whose timestamp predates arrival.
+        goto(rig, "Gate")
+        rig.clock.now += 60
+        cs.last_arrival_ts = rig.clock.now
+        cs.camera.snapshot_with_meta = lambda: (b"\xff\xd8fresh-looking-but-old", rig.clock.now - 5.0)  # type: ignore[attr-defined]
+        assert rig.engine.check("default", "arrival") is None
+        rows = rig.store._fetchall("SELECT preset FROM samples ORDER BY id")
+        assert [r["preset"] for r in rows] == ["BackPorch"]
+
+        # Without a timestamp header, identical bytes from BackPorch are still skipped on Gate.
+        cs.camera.snapshot_with_meta = lambda: (first_frame, None)  # type: ignore[attr-defined]
+        assert rig.engine.check("default", "arrival") is None
+        rows = rig.store._fetchall("SELECT preset FROM samples ORDER BY id")
+        assert [r["preset"] for r in rows] == ["BackPorch"]
+
+        # A genuinely fresh snapshot for Gate is scored and recorded.
+        gate_frame, _ = orig_snapshot_with_meta()
+        cs.camera.snapshot_with_meta = lambda: (gate_frame, rig.clock.now + 1.0)  # type: ignore[attr-defined]
+        rig.engine.check("default", "arrival")
+        rows = rig.store._fetchall("SELECT preset FROM samples ORDER BY id")
+        assert [r["preset"] for r in rows] == ["BackPorch", "Gate"]
+    finally:
+        rig.close()

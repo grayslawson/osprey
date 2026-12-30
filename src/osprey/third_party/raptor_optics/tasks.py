@@ -47,8 +47,11 @@ def parse_task(name: str, raw: dict[str, Any]) -> TaskConfig:
     if mode != "rules" and not (raw.get("provider") and raw.get("model")):
         raise ValueError(f"task {name}: mode {mode} needs provider and model")
     thr = raw.get("threshold")
+    raw_fallback = raw.get("fallback", [])
+    if not isinstance(raw_fallback, list):
+        raise ValueError(f"task {name}: fallback must be a list")
     fallback: list[tuple[str, float | None]] = []
-    for item in raw.get("fallback", []):
+    for item in raw_fallback:
         if (not isinstance(item, dict) or set(item) - {"model", "threshold"} or not isinstance(item.get("model"), str)
                 or not item["model"]):
             raise ValueError(f"task {name}: fallback entries are {{\"model\": ..., \"threshold\": ...}}")

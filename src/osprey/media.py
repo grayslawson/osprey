@@ -169,7 +169,8 @@ class Stream:
     last_frame_at: float = 0.0  # monotonic arrival of the newest frame; 0 before any
     rebases: int = 0  # timeline discontinuities absorbed (camera reconnects, wraps)
     _ts_offset: int = 0
-    _last_raw: int | None = None
+    _last_raw_by_kind: dict[str, int] = field(default_factory=dict)
+    _last_wall_by_kind: dict[str, float] = field(default_factory=dict)
     _last_out: int = 0
     _last_wall: float = 0.0
     _reconnected: bool = False
@@ -254,30 +255,36 @@ class Stream:
         self._gop.append(frame)
         self._gop_bytes += size
 
-    def _timeline(self, raw: int, now: float) -> int:
+    def _timeline(self, raw: int, now: float, kind: str = "video") -> int:
         """Map the camera's tag timestamp onto one continuous timeline.
 
         Across a camera reconnect the FLV clock usually restarts. Subscribers keep
         their RTP sessions, so the output timeline is rebased to carry on from
-        where it was, advanced by the wall-clock time the gap took. Video and audio
-        share the FLV clock, so one offset keeps them in sync.
+        where it was, advanced by the wall-clock time the gap took. Continuity is
+        checked per media kind (video vs audio) so normal A/V skew cannot trigger
+        spurious rebases, while one shared offset keeps both tracks in sync.
         """
         with self._lock:
             reconnected, self._reconnected = self._reconnected, False
-            if self._last_raw is not None:
-                delta = raw - self._last_raw
-                elapsed = int((now - self._last_wall) * 1000)
+            prev_raw = self._last_raw_by_kind.get(kind)
+            if prev_raw is not None:
+                delta = raw - prev_raw
+                prev_wall = self._last_wall_by_kind.get(kind, self._last_wall)
+                elapsed = int((now - min(prev_wall, self._last_wall)) * 1000)
                 jumped = delta < -BACKWARD_TOLERANCE_MS or delta > elapsed + FORWARD_TOLERANCE_MS
                 if reconnected and abs(delta - elapsed) > RECONNECT_TOLERANCE_MS:
                     jumped = True
                 if jumped:
                     self._ts_offset = self._last_out + max(1, elapsed) - raw
                     self.rebases += 1
-                    log.info("%s: timeline rebased (camera clock stepped %+d ms in %d ms)",
-                             self.name, delta, elapsed)
+                    self._last_raw_by_kind.clear()
+                    self._last_wall_by_kind.clear()
+                    log.info("%s: timeline rebased on %s (camera clock stepped %+d ms in %d ms)",
+                             self.name, kind, delta, elapsed)
             out = raw + self._ts_offset
-            self._last_raw = raw
-            self._last_out = out
+            self._last_raw_by_kind[kind] = raw
+            self._last_wall_by_kind[kind] = now
+            self._last_out = max(self._last_out, out)
             self._last_wall = now
             return out
 
@@ -413,7 +420,7 @@ class Stream:
                 return None
         now = time.monotonic()
         frame = VideoFrame(
-            timestamp=self._timeline(tag.timestamp, now),
+            timestamp=self._timeline(tag.timestamp, now, "video"),
             units=units,
             keyframe=tag.is_keyframe or any(current_fmt.is_keyframe(u) for u in units),
             arrival=now,
@@ -439,7 +446,7 @@ class Stream:
             return None
         now = time.monotonic()
         frame = AudioFrame(
-            timestamp=self._timeline(tag.timestamp, now), payload=packet.payload, arrival=now
+            timestamp=self._timeline(tag.timestamp, now, "audio"), payload=packet.payload, arrival=now
         )
         with self._lock:
             self.last_frame_at = now

@@ -2,7 +2,7 @@
 # requirements-ci.txt.
 #
 
-# Vendored upstream code (scripts/sync-raptor-vision.sh): fix it upstream, not here.
+# Vendored upstream code (scripts/sync-raptor-optics.sh): fix it upstream, not here.
 exclude = ["src/osprey/third_party"]
 
 [lint]

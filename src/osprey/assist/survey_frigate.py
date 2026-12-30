@@ -1,14 +1,14 @@
-"""Frigate's event history as heat on the survey map. Read only. The client and the box maths are raptor-vision's."""
+"""Frigate's event history as heat on the survey map. Read only. The client and the box maths are raptor-optics's."""
 
 from __future__ import annotations
 
 import math
 from typing import Final
 
-from ..third_party.raptor_vision.frigate import FrigateClient
-from ..third_party.raptor_vision.heat import event_center
+from ..third_party.raptor_optics.frigate import FrigateClient
 from . import survey_plan as sp
 from .config import Frigate
+from .survey_heat import event_center
 from .survey_store import SurveyStore
 
 BLOCK: Final = 10.0

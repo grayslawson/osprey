@@ -340,6 +340,80 @@ def test_a_new_ingest_connection_marks_a_reconnect() -> None:
     assert all(f.timestamp > 80 for f in frames), "the replayed clock is moved past the old one"
 
 
+def audio_tag(ts: int) -> flv.Tag:
+    return flv.Tag(flv.TagType.AUDIO, ts, audio_body(hevc.AAC_RAW, AAC_FRAME))
+
+
+def test_interleaved_audio_lagging_video_does_not_rebase() -> None:
+    stream = media.Stream(name="video1")
+    stream.accept(flv.Tag(flv.TagType.VIDEO, 0, video_body(6, hevc.PACKET_SEQUENCE_HEADER, hvcc())))
+    stream.accept(flv.Tag(flv.TagType.AUDIO, 0, audio_body(hevc.AAC_SEQUENCE_HEADER, AAC_ASC)))
+
+    video_out: list[int] = []
+    audio_out: list[int] = []
+    for i in range(20):
+        v_ts = 10_000 + i * 40
+        a_ts = v_ts - 1500  # audio lags video by 1500ms (> BACKWARD_TOLERANCE_MS)
+        vf = stream.accept(video_tag(v_ts))
+        af = stream.accept(audio_tag(a_ts))
+        assert vf is not None and af is not None
+        video_out.append(vf.timestamp)
+        audio_out.append(af.timestamp)
+
+    assert stream.rebases == 0
+    assert video_out == [10_000 + i * 40 for i in range(20)]
+    assert audio_out == [8_500 + i * 40 for i in range(20)]
+    assert stream.position == video_out[-1]
+
+
+def test_backward_jump_within_video_with_interleaved_audio_rebases_once() -> None:
+    stream = media.Stream(name="video1")
+    stream.accept(flv.Tag(flv.TagType.VIDEO, 0, video_body(6, hevc.PACKET_SEQUENCE_HEADER, hvcc())))
+    stream.accept(flv.Tag(flv.TagType.AUDIO, 0, audio_body(hevc.AAC_SEQUENCE_HEADER, AAC_ASC)))
+
+    first_v = stream.accept(video_tag(90_000))
+    first_a = stream.accept(audio_tag(89_900))
+    assert first_v is not None and first_a is not None
+
+    # Camera clock jumps backward on both tracks; video hits first and rebases once.
+    second_v = stream.accept(video_tag(100))
+    second_a = stream.accept(audio_tag(140))
+    assert second_v is not None and second_a is not None
+    assert stream.rebases == 1
+    assert second_v.timestamp > first_v.timestamp
+    assert second_a.timestamp - second_v.timestamp == 40
+
+
+def test_backward_jump_within_audio_is_rebased() -> None:
+    stream = media.Stream(name="video1")
+    stream.accept(flv.Tag(flv.TagType.AUDIO, 0, audio_body(hevc.AAC_SEQUENCE_HEADER, AAC_ASC)))
+
+    first = stream.accept(audio_tag(50_000))
+    second = stream.accept(audio_tag(100))
+    assert first is not None and second is not None
+    assert stream.rebases == 1
+    assert second.timestamp > first.timestamp
+
+
+def test_audio_gap_while_video_continues_does_not_rebase() -> None:
+    stream = media.Stream(name="video1")
+    stream.accept(flv.Tag(flv.TagType.VIDEO, 0, video_body(6, hevc.PACKET_SEQUENCE_HEADER, hvcc())))
+    stream.accept(flv.Tag(flv.TagType.AUDIO, 0, audio_body(hevc.AAC_SEQUENCE_HEADER, AAC_ASC)))
+
+    assert stream.accept(video_tag(10_000)) is not None
+    assert stream.accept(audio_tag(10_000)) is not None
+    # Simulate 6s wall-clock gap on audio while video advances normally across 3 x 2s steps.
+    stream._last_wall_by_kind["audio"] -= 6.0
+    for step in (12_000, 14_000, 16_000):
+        stream._last_wall_by_kind["video"] -= 2.0
+        stream._last_wall -= 2.0
+        assert stream.accept(video_tag(step)) is not None
+    af = stream.accept(audio_tag(16_000))
+    assert af is not None
+    assert stream.rebases == 0
+    assert af.timestamp == 16_000
+
+
 # -------------------------------------------------------------------- connection
 
 

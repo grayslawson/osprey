@@ -16,9 +16,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from PIL import Image
 
-from ..third_party.raptor_vision.frigate import Change, FrigateClient, FrigateError, Plan, Writer
-from ..third_party.raptor_vision.interest import interest
-from ..third_party.raptor_vision.types import Frame, Region
+from ..third_party.raptor_optics.frigate import Change, FrigateClient, FrigateError, Plan, Writer
+from ..third_party.raptor_optics.types import Frame, Region
 
 from . import metrics as metrics_mod
 from . import survey_plan as sp
@@ -29,6 +28,7 @@ from .client import OspreyError
 from .config import Frigate, Schedule
 from .frigate_writer import make_writer
 from .survey_frigate import heat_client, refresh_heat
+from .survey_interest import interest
 from .survey_map import LABELS, LabelGrid, Mosaic, diff_maps, ncc
 from .survey_store import OPEN_STATUSES, SurveyStore
 
@@ -371,7 +371,7 @@ class SurveyService:
     # ------------------------------------------------------------- analyse
     def _label_cells(self, run: dict[str, Any], geo: sp.Geometry, cells: list[dict[str, Any]], grid: LabelGrid,
                      detail: bool) -> int:
-        """Label each picture (raptor-vision, through ``und.label_frame``) and paint the result onto the grid.
+        """Label each picture (raptor-optics, through ``und.label_frame``) and paint the result onto the grid.
 
         A closer picture (``detail``) is cut into a grid twice as fine when a decisions model labels tiles. Pictures are
         labelled a few at a time; a model with no budget left is skipped, so the rest of the survey falls back to the rules.
@@ -639,7 +639,7 @@ class SurveyService:
         return self._frigate_writer(fr, False).plan(changes)
 
     def _apply_frigate(self, p: dict[str, Any], principal: str) -> dict[str, Any]:
-        """Write the zones through raptor-vision's Frigate writer: backup, version gate, locked-config check, read-back."""
+        """Write the zones through raptor-optics's Frigate writer: backup, version gate, locked-config check, read-back."""
         fr = self.e.cfg.survey.frigate
         if fr is None or fr.writer != "osprey" or p["status"] != "pending":
             raise Refused("Osprey is not the Frigate writer here (survey.frigate.writer)")

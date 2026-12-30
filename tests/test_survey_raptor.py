@@ -1,4 +1,4 @@
-"""Survey on raptor-vision: whole-picture chat drawing with fallbacks, the rules floor, and the Frigate writer modes."""
+"""Survey on raptor-optics: whole-picture chat drawing with fallbacks, the rules floor, and the Frigate writer modes."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def test_the_task_keeps_ospreys_two_extra_keys() -> None:
 
 def test_a_labeller_with_no_model_names_what_the_rules_can(tmp_path: Path) -> None:
     from osprey.assist.survey_understand import label_frame
-    from osprey.third_party.raptor_vision.types import Frame
+    from osprey.third_party.raptor_optics.types import Frame
     import io
     from PIL import Image
     img = io.BytesIO()
@@ -249,7 +249,7 @@ def test_the_writer_setting_is_validated() -> None:
 
 def test_the_vendored_library_says_which_release_it_is() -> None:
     import re
-    version = (Path(__file__).resolve().parents[1] / "src" / "osprey" / "third_party" / "raptor_vision" / "VERSION").read_text().strip()
+    version = (Path(__file__).resolve().parents[1] / "src" / "osprey" / "third_party" / "raptor_optics" / "VERSION").read_text().strip()
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
 
 

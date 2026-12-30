@@ -18,18 +18,20 @@ from __future__ import annotations
 
 import contextlib
 import io
+import math
 import statistics
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 from .geometry import clamp, is_valid, mask_to_polygons, rasterize
 from .labels import ALIASES, CRITERIA, LABELS, UNKNOWN, check_labels
-from .providers import ChatProvider, DecisionsProvider, ModelReply, ProviderError
+from .providers import ChatProvider, DecisionsProvider, ModelReply, ProviderError, ResponseCache
 from .tasks import TaskConfig
 from .types import Frame, Poly, Region
 
@@ -147,10 +149,18 @@ def parse_regions(data: dict[str, Any], source: str, min_conf: float = 0.3, labe
             continue
         pts = r.get("polygon")
         conf = r.get("confidence", 0.5)
-        if not isinstance(pts, list) or isinstance(conf, bool) or not isinstance(conf, (int, float)):
+        if not isinstance(pts, list) or isinstance(conf, bool) or not isinstance(conf, (int, float)) or not math.isfinite(conf):
             continue
         try:
-            xy = [(float(p[0]), float(p[1])) for p in pts]
+            xy: list[tuple[float, float]] = []
+            for p in pts:
+                if (not isinstance(p, (list, tuple)) or len(p) < 2 or isinstance(p[0], bool) or isinstance(p[1], bool)
+                        or not isinstance(p[0], (int, float)) or not isinstance(p[1], (int, float))):
+                    raise ValueError("bad point")
+                px, py = float(p[0]), float(p[1])
+                if not (math.isfinite(px) and math.isfinite(py)):
+                    raise ValueError("non-finite point")
+                xy.append((px, py))
         except (TypeError, ValueError, IndexError):
             continue
         top = max((max(abs(x), abs(y)) for x, y in xy), default=0.0)
@@ -254,7 +264,8 @@ class Labeller:
     def __init__(self, task: TaskConfig, provider: ChatProvider | DecisionsProvider | None, *, name: str = "label",
                  grid: tuple[int, int] | None = None, concurrency: int = 4, merge: bool = True, rules_floor: bool = True,
                  strict: bool = False, vote: Sequence[str] = (), coords: str = "auto",
-                 log: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 log: Callable[[dict[str, Any]], None] | None = None,
+                 cache: ResponseCache | bool = False, cache_dir: str | Path | None = None) -> None:
         if coords not in ("auto", "permille", "pixels"):
             raise ValueError(f"coords must be auto, permille or pixels, not {coords!r}")
         self.coords = coords
@@ -262,6 +273,14 @@ class Labeller:
         self.concurrency, self.merge, self.rules_floor, self.strict, self._log = max(1, concurrency), merge, rules_floor, strict, log
         self.vote = tuple(vote)
         self.grid = grid
+        if isinstance(cache, ResponseCache):
+            self.cache: ResponseCache | None = cache
+        elif cache_dir is not None:
+            self.cache = ResponseCache(cache_dir)
+        elif cache:
+            self.cache = ResponseCache()
+        else:
+            self.cache = None
 
     @property
     def model_on(self) -> bool:
@@ -278,15 +297,22 @@ class Labeller:
 
     # -------------------------------------------------------------- plumbing
     def _attempt(self, fn: Callable[[], ModelReply], check: Callable[[ModelReply], Any], *, raise_errors: bool = False,
-                 model: str | None = None) -> Any | None:
+                 model: str | None = None, cache_key: str | None = None) -> Any | None:
         assert self.provider is not None
         rec: dict[str, Any] = {"ts": time.time(), "provider": self.provider.name, "model": model or self.task.model, "task": self.name,
                                "ms": None, "tokens_in": None, "tokens_out": None, "cost": None, "ok": False, "error": None}
         out = None
         try:
-            reply = fn()
+            cached = self.cache.get(cache_key) if self.cache is not None and cache_key is not None else None
+            if cached is not None:
+                reply = cached
+                rec["cached"] = True
+            else:
+                reply = fn()
             rec.update(ms=reply.ms, tokens_in=reply.tokens_in, tokens_out=reply.tokens_out, cost=reply.cost)
             out = check(reply)
+            if cached is None and self.cache is not None and cache_key is not None:
+                self.cache.put(cache_key, reply)
             rec["ok"] = True
         except Exception as exc:  # a model answer must never break the caller
             rec["error"] = str(exc) if isinstance(exc, ProviderError) else f"invalid: {exc}"[:200]
@@ -299,27 +325,31 @@ class Labeller:
         return out
 
     # ----------------------------------------------------- whole picture (chat)
-    def _draw(self, frame: Frame, labels: tuple[str, ...], context: str, model: str, *, raise_errors: bool = False) -> list[Region] | None:
+    def _draw(self, frame: Frame, labels: tuple[str, ...], context: str, model: str, *,
+              jpeg: bytes | None = None, raise_errors: bool = False) -> list[Region] | None:
         p = self.provider
         assert isinstance(p, ChatProvider)
+        img = shrink(frame.jpeg) if jpeg is None else jpeg
+        ck = ResponseCache.key(model, img, labels, context, scope=f"whole:{frame.kind}") if self.cache is not None else None
         return self._attempt(
-            lambda: p.complete(model, _FRAME_SYSTEM, _frame_prompt(frame, labels, context), [shrink(frame.jpeg)], _schema(labels)),
+            lambda: p.complete(model, _FRAME_SYSTEM, _frame_prompt(frame, labels, context), [img], _schema(labels)),
             lambda r: parse_regions(r.data, f"chat:{r.model}", self.task.min_confidence, labels, (frame.width, frame.height), self.coords),
-            raise_errors=raise_errors, model=model)
+            raise_errors=raise_errors, model=model, cache_key=ck)
 
     def _whole(self, frame: Frame, labels: tuple[str, ...], context: str) -> list[Region]:
         models = [self.task.model or "", *(m for m, _ in self.task.fallback)]
+        jpeg = shrink(frame.jpeg)
         if len(self.vote) >= 2:
             with ThreadPoolExecutor(len(self.vote)) as pool:
-                got = list(pool.map(lambda m: self._draw(frame, labels, context, m), self.vote))
-            ok = [g for g in got if g]
-            if len(ok) < 2:
-                return ok[0] if ok else []
-            return vote_regions(ok, "vote:" + "+".join(self.vote))
+                got = list(pool.map(lambda m: self._draw(frame, labels, context, m, jpeg=jpeg), self.vote))
+            answered = [(m, g) for m, g in zip(self.vote, got, strict=True) if g]
+            if len(answered) < 2:
+                return answered[0][1] if answered else []
+            return vote_regions([g for _, g in answered], "vote:" + "+".join(m for m, _ in answered))
         last: Exception | None = None
         for m in models:
             try:
-                out = self._draw(frame, labels, context, m, raise_errors=self.strict)
+                out = self._draw(frame, labels, context, m, jpeg=jpeg, raise_errors=self.strict)
             except Exception as exc:  # strict only: remember the failure, try the next model, raise when none worked
                 last = exc
                 continue
@@ -332,7 +362,8 @@ class Labeller:
     # ----------------------------------------------------------------- tiles
     def _tiles(self, frame: Frame, labels: tuple[str, ...], context: str, grid: tuple[int, int]) -> list[Region]:
         cols, rows = grid
-        img = Image.open(io.BytesIO(shrink(frame.jpeg))).convert("RGB")
+        with Image.open(io.BytesIO(frame.jpeg)) as src:
+            img = src.convert("RGB")
         night = frame.kind == "night"
         cells = [(r, c) for r in range(rows) for c in range(cols)]
         crops = [img.crop((round(c / cols * img.width), round(r / rows * img.height),
@@ -367,13 +398,16 @@ class Labeller:
                             + "\nGive the main thing in the picture as label, your confidence, entry (0 to 1: a way in for a "
                               "person is here) and closer (0 to 1: a closer view would help).")
                     fn: Callable[[], ModelReply] = lambda: p.complete(model, _TILE_SYSTEM, text, [jpeg], _tile_schema(labels))  # noqa: E731
+                    scope = f"tile:chat:{frame.kind}"
                 else:
                     q = {"kind": {"type": "choice", "instructions": "What is the main thing in this part of the picture?",
                                   "criteria": {k: CRITERIA[k] for k in labels}},
                          "entry": {"type": "noul", "instructions": "Is there a door, gate, garage door or other way in for a person?"},
                          "closer": {"type": "noul", "instructions": "Would a closer view help to tell what this is?"}}
                     fn = lambda: p.decide(model, [ctx, jpeg], q)  # noqa: E731
-                result: _Tile | None = self._attempt(fn, lambda r: _check_tile(p, labels, r))
+                    scope = f"tile:decider:{frame.kind}"
+                ck = ResponseCache.key(model, jpeg, labels, context, scope=scope) if self.cache is not None else None
+                result: _Tile | None = self._attempt(fn, lambda r: _check_tile(p, labels, r), cache_key=ck)
                 return result
 
             with ThreadPoolExecutor(self.concurrency) as pool:

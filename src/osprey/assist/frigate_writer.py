@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 
-from ..third_party.raptor_vision.frigate import FrigateClient, FrigateError, Writer
+from ..third_party.raptor_optics.frigate import FrigateClient, FrigateError, Writer
 
 log = logging.getLogger(__name__)
 

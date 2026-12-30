@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from osprey.assist.zoneset import switch, zone_id
-from osprey.third_party.raptor_vision.frigate import Change, FrigateClient, Writer, WriteRefused
+from osprey.third_party.raptor_optics.frigate import Change, FrigateClient, Writer, WriteRefused
 
 URL = os.environ.get("OSPREY_TEST_FRIGATE")
 CAM = "cam"

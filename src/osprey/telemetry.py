@@ -48,6 +48,8 @@ ENV_ENDPOINT: Final = "OSPREY_TELEMETRY_ENDPOINT"
 
 TIMEOUT_SEC: Final = 3.0
 HEARTBEAT_INTERVAL_SEC: Final = 86400.0
+HEARTBEAT_RETRY_INITIAL_SEC: Final = 30.0
+HEARTBEAT_RETRY_MAX_SEC: Final = 3600.0
 FINGERPRINT_COOLDOWN_SEC: Final = 3600.0
 MAX_CRASHES_PER_DAY: Final = 20
 MAX_TRACEBACK_FRAMES: Final = 20
@@ -94,6 +96,8 @@ _UNIX_PATH_RE: Final = re.compile(
 _PACKAGE_MARKERS: Final[tuple[str, ...]] = (
     "/src/osprey/",
     "/osprey/",
+    "/src/raptor_optics/",
+    "/raptor_optics/",
     "/src/raptor_vision/",
     "/raptor_vision/",
     "/src/kestrel/",
@@ -396,7 +400,10 @@ def _post_json(endpoint: str, payload: dict[str, Any], timeout: float = TIMEOUT_
         opener = urllib.request.build_opener(_NoRedirectHandler())
         with opener.open(req, timeout=timeout) as resp:
             status = int(getattr(resp, "status", 200))
-            return 200 <= status < 300
+            if not (200 <= status < 300):
+                log.debug("telemetry send returned HTTP %d", status)
+                return False
+            return True
     except Exception as exc:  # pragma: no cover - defensive boundary
         log.debug("telemetry send failed: %s", type(exc).__name__)
         return False
@@ -484,6 +491,9 @@ class TelemetryClient:
         self._poster = _post_json if poster is None else poster
         self._clock = clock
         self._lock = threading.Lock()
+        self._hb_failing = False
+        self._stop_event = threading.Event()
+        self._hb_thread: threading.Thread | None = None
         self._state = self._load_state()
         self._enabled, self._endpoint, self._source = self._resolve_settings()
 
@@ -677,8 +687,20 @@ class TelemetryClient:
         ok = self._poster(self._endpoint, payload, TIMEOUT_SEC)
         if ok:
             with self._lock:
+                recovered = self._hb_failing
+                self._hb_failing = False
                 self._state["last_heartbeat_at"] = now
                 self._save_state_locked()
+            if recovered:
+                log.info("telemetry heartbeat delivery recovered")
+        else:
+            with self._lock:
+                first_failure = not self._hb_failing
+                self._hb_failing = True
+            if first_failure:
+                log.warning("telemetry heartbeat delivery failed; will retry with backoff")
+            else:
+                log.debug("telemetry heartbeat retry failed")
         return ok
 
     def send_heartbeat_async(self, features: Mapping[str, bool | str] | None = None) -> threading.Thread | None:
@@ -693,6 +715,69 @@ class TelemetryClient:
         )
         thread.start()
         return thread
+
+    def start_heartbeat_loop(
+        self,
+        features: Mapping[str, bool | str] | None = None,
+        *,
+        initial_backoff: float = HEARTBEAT_RETRY_INITIAL_SEC,
+        max_backoff: float = HEARTBEAT_RETRY_MAX_SEC,
+    ) -> threading.Thread | None:
+        """Start a daemon thread delivering heartbeats with retry backoff and 24h cadence."""
+        if not self._enabled or not self._endpoint:
+            return None
+        snap_features = dict(features) if features is not None else None
+        with self._lock:
+            if self._hb_thread is not None and self._hb_thread.is_alive():
+                return self._hb_thread
+            self._stop_event.clear()
+            thread = threading.Thread(
+                target=self._heartbeat_loop,
+                args=(snap_features, initial_backoff, max_backoff),
+                name="osprey-telemetry-hb",
+                daemon=True,
+            )
+            self._hb_thread = thread
+        thread.start()
+        return thread
+
+    def stop(self, timeout: float = 2.0) -> None:
+        """Signal the background heartbeat loop to exit and join briefly."""
+        self._stop_event.set()
+        with self._lock:
+            thread = self._hb_thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=timeout)
+
+    def _heartbeat_loop(
+        self,
+        features: Mapping[str, bool | str] | None,
+        initial_backoff: float,
+        max_backoff: float,
+    ) -> None:
+        backoff = max(0.0, initial_backoff)
+        cap = max(backoff, max_backoff)
+        while not self._stop_event.is_set():
+            if not self._enabled or not self._endpoint:
+                return
+            now = self._clock()
+            if self.should_send_heartbeat(now):
+                if self.send_heartbeat(features):
+                    backoff = max(0.0, initial_backoff)
+                    wait_sec = min(HEARTBEAT_INTERVAL_SEC, cap)
+                else:
+                    wait_sec = backoff
+                    backoff = min(cap, backoff * 2.0 if backoff > 0 else cap)
+            else:
+                with self._lock:
+                    last = self._state.get("last_heartbeat_at")
+                if isinstance(last, (int, float)):
+                    wait_sec = max(1.0, (float(last) + HEARTBEAT_INTERVAL_SEC) - now)
+                else:
+                    wait_sec = HEARTBEAT_INTERVAL_SEC
+                wait_sec = min(wait_sec, cap)
+            if self._stop_event.wait(wait_sec):
+                return
 
     def _allow_crash_report(self, fingerprint: str, now: float) -> bool:
         cutoff_day = now - HEARTBEAT_INTERVAL_SEC

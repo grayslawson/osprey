@@ -66,11 +66,11 @@ class MapStore:
 
     def put(self, camera: str, kind: str, body: Mapping[str, Any], files: Mapping[str, bytes] | None = None) -> dict[str, Any]:
         """Save a map and return its record: ``{"id", "camera", "kind", "ts", **body}``. Older maps beyond ``keep`` are deleted."""
-        names = dict(files or {})
-        for name in names:
+        names: dict[str, bytes] = {}
+        for name, data in (files or {}).items():
             if name == _BODY:
                 raise ValueError(f"{_BODY} is reserved")
-            _safe(name, "file name")
+            names[_safe(name, "file name")] = data
         base = self._dir(camera, kind)
         with self._lock:
             ids = self._ids(base)
@@ -78,19 +78,23 @@ class MapStore:
             rec = {"id": map_id, "camera": camera, "kind": kind, "ts": self._clock(), **body}
             path = base / str(map_id)
             path.mkdir(parents=True, mode=0o700)
-            for name, data in names.items():
-                _write(path / name, data)
+            for safe_key, data in names.items():
+                _write(path / safe_key, data)
             _write(path / _BODY, json.dumps(rec).encode())
             for old in ids[self.keep - 1:]:
                 shutil.rmtree(base / str(old), ignore_errors=True)
         return rec
 
-    def _read(self, camera: str, kind: str, map_id: int) -> dict[str, Any] | None:
+    @staticmethod
+    def _read_at(base: Path, map_id: int) -> dict[str, Any] | None:
         try:
-            rec = json.loads((self._dir(camera, kind) / str(map_id) / _BODY).read_bytes())
+            rec = json.loads((base / str(map_id) / _BODY).read_bytes())
         except (OSError, ValueError):
             return None
         return rec if isinstance(rec, dict) else None
+
+    def _read(self, camera: str, kind: str, map_id: int) -> dict[str, Any] | None:
+        return self._read_at(self._dir(camera, kind), map_id)
 
     def latest(self, camera: str, kind: str) -> dict[str, Any] | None:
         for map_id in self._ids(self._dir(camera, kind)):
@@ -106,8 +110,11 @@ class MapStore:
         """Records of a camera, newest first (ids descend per kind; with ``kind=None`` all kinds, newest ``ts`` first). No file bytes."""
         cam = self.root / _safe(camera, "camera")
         with self._lock:
-            kinds = [kind] if kind is not None else sorted(p.name for p in cam.iterdir() if p.is_dir()) if cam.is_dir() else []
-            recs = [r for k in kinds for i in self._ids(self._dir(camera, k)) if (r := self._read(camera, k, i)) is not None]
+            if kind is not None:
+                bases = [self._dir(camera, kind)]
+            else:
+                bases = sorted((p for p in cam.iterdir() if p.is_dir()), key=lambda p: p.name) if cam.is_dir() else []
+            recs = [r for b in bases for i in self._ids(b) if (r := self._read_at(b, i)) is not None]
         return recs if kind is not None else sorted(recs, key=lambda r: float(r.get("ts", 0)), reverse=True)
 
     def delete(self, camera: str, kind: str, map_id: int) -> bool:

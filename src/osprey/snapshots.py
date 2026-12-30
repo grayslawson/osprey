@@ -57,6 +57,7 @@ class Store:
         self.base_url = base_url.rstrip("/")
         self._pending: dict[str, Pending] = {}
         self.latest: dict[str, bytes] = {}
+        self.latest_at: dict[str, float] = {}
         self._lock = threading.Lock()
 
     def mint(self, mac: str) -> tuple[str, str]:
@@ -76,6 +77,7 @@ class Store:
         pending.deliver(image)
         with self._lock:
             self.latest[pending.mac] = image
+            self.latest_at[pending.mac] = time.time()
         return True
 
     def awaiting(self, token: str) -> Pending | None:

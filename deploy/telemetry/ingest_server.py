@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency privacy-first telemetry collector for Osprey, raptor-vision, and kestrel.
+"""Zero-dependency privacy-first telemetry collector for Osprey, raptor-optics, and kestrel.
 
 Security and privacy invariants:
 - Binds to 127.0.0.1:8096 by default (intended to sit behind Traefik/Caddy TLS).
@@ -44,10 +44,11 @@ ALLOWED_EVENTS: Final[frozenset[str]] = frozenset(
     {"install_heartbeat", "crash_report", "user_feedback"}
 )
 ALLOWED_APPS: Final[frozenset[str]] = frozenset(
-    {"osprey", "raptor-vision", "kestrel"}
+    {"osprey", "raptor-optics", "raptor-vision", "kestrel"}
 )
 APP_REPOS: Final[dict[str, str]] = {
     "osprey": "grayslawson/osprey",
+    "raptor-optics": "grayslawson/raptor-optics",
     "raptor-vision": "grayslawson/raptor-vision",
     "kestrel": "grayslawson/kestrel",
 }
@@ -100,6 +101,8 @@ _CTRL_CHARS_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PACKAGE_MARKERS: Final[tuple[str, ...]] = (
     "/src/osprey/",
     "/osprey/",
+    "/src/raptor_optics/",
+    "/raptor_optics/",
     "/src/raptor_vision/",
     "/raptor_vision/",
     "/src/kestrel/",

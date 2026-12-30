@@ -1,7 +1,7 @@
 # Osprey Self-Hosted Telemetry Collector & Observatory
 
 Zero-dependency Python 3.13 stack for opt-in telemetry across `osprey`,
-`raptor-vision`, and `kestrel`:
+`raptor-optics` (and legacy `raptor-vision`), and `kestrel`:
 
 - **`ingest_server.py`** (`127.0.0.1:8096`): HTTP collector accepting
   `install_heartbeat`, `crash_report`, and `user_feedback` events, plus cached
@@ -99,7 +99,8 @@ Both services run with `DynamicUser = true`, strict systemd sandboxing, and
 Supported `app` values and triage routing:
 
 - `osprey` -> `grayslawson/osprey`
-- `raptor-vision` -> `grayslawson/raptor-vision`
+- `raptor-optics` -> `grayslawson/raptor-optics`
+- `raptor-vision` -> `grayslawson/raptor-vision` (legacy)
 - `kestrel` -> `grayslawson/kestrel`
 
 ## Automated Issue Triage

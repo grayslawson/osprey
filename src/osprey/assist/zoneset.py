@@ -15,7 +15,7 @@ import logging
 import re
 from typing import Any
 
-from ..third_party.raptor_vision.frigate import DEFAULT_PREFIX, Writer
+from ..third_party.raptor_optics.frigate import DEFAULT_PREFIX, Writer
 
 log = logging.getLogger(__name__)
 

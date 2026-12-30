@@ -86,17 +86,26 @@ def iou(a: Poly, b: Poly, res: int = 160) -> float:
 def _dp(pts: list[Point], eps: float) -> list[Point]:
     if len(pts) < 3:
         return pts
-    (x0, y0), (x1, y1) = pts[0], pts[-1]
-    dx, dy = x1 - x0, y1 - y0
-    norm = (dx * dx + dy * dy) ** 0.5 or 1e-12
-    dmax, idx = 0.0, 0
-    for i in range(1, len(pts) - 1):
-        d = abs(dy * (pts[i][0] - x0) - dx * (pts[i][1] - y0)) / norm
-        if d > dmax:
-            dmax, idx = d, i
-    if dmax <= eps:
-        return [pts[0], pts[-1]]
-    return _dp(pts[: idx + 1], eps)[:-1] + _dp(pts[idx:], eps)
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        lo, hi = stack.pop()
+        if hi - lo <= 1:
+            continue
+        (x0, y0), (x1, y1) = pts[lo], pts[hi]
+        dx, dy = x1 - x0, y1 - y0
+        norm = (dx * dx + dy * dy) ** 0.5 or 1e-12
+        dmax, idx = 0.0, lo
+        for i in range(lo + 1, hi):
+            d = abs(dy * (pts[i][0] - x0) - dx * (pts[i][1] - y0)) / norm
+            if d > dmax:
+                dmax, idx = d, i
+        if dmax > eps:
+            keep[idx] = True
+            stack.append((lo, idx))
+            stack.append((idx, hi))
+    return [p for p, k in zip(pts, keep, strict=True) if k]
 
 
 def simplify(poly: Poly, eps: float = 0.008) -> Poly:

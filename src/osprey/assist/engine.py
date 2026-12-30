@@ -8,6 +8,7 @@ gives up until the next trigger.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import threading
 import time
@@ -98,7 +99,10 @@ class _Cam:
     scene_since: float = 0.0
     arrival_at: float | None = None
     last_check: float = 0.0
+    last_arrival_ts: float | None = None
     last_arrival_check: dict[str, float] = field(default_factory=dict)
+    last_scored_preset: str | None = None
+    last_scored_frame_hash: bytes | None = None
     reason: str = ""
     survey: bool = False   # a survey owns the camera: quality checks wait
     arrival_reason: str = "patrol"
@@ -282,7 +286,9 @@ class Engine:
         self.verify_visit(cs.id, preset, scene)
         last = cs.last_arrival_check.get(preset, 0.0)
         if self.clock() - last >= ARRIVAL_GAP_SEC:
-            cs.last_arrival_check[preset] = self.clock()
+            now = self.clock()
+            cs.last_arrival_ts = now
+            cs.last_arrival_check[preset] = now
             self.check(cs.id, "arrival")
 
     # ------------------------------------------------- arrival / change events
@@ -461,6 +467,15 @@ class Engine:
             log.info("assist: profile for %s %s sets %s", preset, scene, sorted(diff))
             self._write_isp(cs, diff)
 
+    def _fetch_snapshot(self, cs: _Cam) -> tuple[bytes, float | None]:
+        fetcher = getattr(cs.camera, "snapshot_with_meta", None)
+        if callable(fetcher):
+            frame, snap_time = fetcher()
+            return frame, snap_time
+        frame = cs.camera.snapshot()
+        snap_time = getattr(cs.camera, "last_snapshot_time", None)
+        return frame, snap_time if isinstance(snap_time, (int, float)) else None
+
     # ---------------------------------------------------------------- check
     def check(self, cam_id: str, trigger: str = "manual") -> int | None:
         """Look at the current view once. Returns the decision id when one was made."""
@@ -485,13 +500,30 @@ class Engine:
             cs.reason = ""
             scene = str((state.get("assist_signals") or {}).get("scene") or (state.get("ptz") or {}).get("scene") or "DAY").upper()
             preset = self._preset_name(state, sentry)
-            frame = cs.camera.snapshot()
+            frame, snap_time = self._fetch_snapshot(cs)
+            frame_hash = hashlib.sha256(frame).digest()
+            if trigger == "arrival":
+                if snap_time is not None and cs.last_arrival_ts is not None and snap_time < cs.last_arrival_ts:
+                    log.info("assist: skipping stale snapshot for %s arrival on %s (snap=%.3f < arrival=%.3f)",
+                             cs.id, preset, snap_time, cs.last_arrival_ts)
+                    return None
+                if (
+                    cs.last_scored_preset is not None
+                    and cs.last_scored_preset != preset
+                    and cs.last_scored_frame_hash is not None
+                    and frame_hash == cs.last_scored_frame_hash
+                ):
+                    log.info("assist: skipping unchanged snapshot for %s arrival on %s (same bytes as %s)",
+                             cs.id, preset, cs.last_scored_preset)
+                    return None
             try:
                 metrics = metrics_mod.compute(frame)
             except ValueError as exc:
                 log.warning("assist: unusable snapshot: %s", exc)
                 return None
             cs.last_check = self.clock()
+            cs.last_scored_preset = preset
+            cs.last_scored_frame_hash = frame_hash
             hour = time.localtime(self.clock()).tm_hour
             z = self.book.z(cs.id, preset, scene, hour, metrics)
             detector = cs.detectors.setdefault((preset, scene), Detector())
