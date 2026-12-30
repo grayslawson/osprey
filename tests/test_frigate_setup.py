@@ -250,7 +250,9 @@ def test_backup_creates_missing_parent_directory(tmp_path: Path) -> None:
 def test_backup_avoids_same_second_filename_collision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(frigate_setup.time, "strftime", lambda _fmt: "frigate-config-backup-20261230-010203")
+    import time
+
+    monkeypatch.setattr(time, "strftime", lambda _fmt: "frigate-config-backup-20261230-010203")
     first = frigate_setup.backup(tmp_path, "first")
     second = frigate_setup.backup(tmp_path, "second")
     third = frigate_setup.backup(tmp_path, "third")

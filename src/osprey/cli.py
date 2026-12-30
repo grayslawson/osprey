@@ -280,7 +280,8 @@ def telemetry_command(argv: list[str], env: MutableMapping[str, str] = os.enviro
             cfg_data = loaded
     except (OSError, ValueError):
         cfg_data = {}
-    cfg_telemetry = cfg_data.get("telemetry") if isinstance(cfg_data.get("telemetry"), dict) else None
+    raw_tel = cfg_data.get("telemetry")
+    cfg_telemetry = raw_tel if isinstance(raw_tel, dict) else None
     client = telemetry.TelemetryClient(state, env=env, config_telemetry=cfg_telemetry)
     features = telemetry.detect_features(config_data=cfg_data, state_dir=state)
 

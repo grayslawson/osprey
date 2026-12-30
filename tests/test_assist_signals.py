@@ -169,7 +169,7 @@ def test_signal_cache_deduplicates_respects_ttl_lru_errors_and_allow_frames(tmp_
             1.0, 1, 1, 0.0, model,
         )
 
-    prov.decide = fake_decide  # type: ignore[method-assign]
+    prov.decide = fake_decide  # type: ignore[method-assign, union-attr]
     sig = Signals(cfg.tasks, {"gw": prov}, cache_ttl_sec=10.0, cache_max=2, clock=lambda: now[0])
 
     # Error is NOT cached: first fails, second retries and succeeds.

@@ -526,6 +526,7 @@ def test_autofix_workflow_yaml_and_repo_policy() -> None:
     assert isinstance(data, dict)
     # YAML parses unquoted `on:` as boolean True or string "on".
     triggers = data.get("on", data.get(True))
+    assert isinstance(triggers, dict)
     assert "schedule" in triggers
     assert "workflow_dispatch" in triggers
 

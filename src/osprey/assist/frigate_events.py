@@ -59,17 +59,23 @@ def parse_event(payload: bytes, now: float) -> FrigateEvent | None:
     def _finite(v: object) -> bool:
         return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
+    def _finite_float(v: object) -> float | None:
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+            return float(v)
+        return None
+
     box = after.get("box")
     parsed: tuple[float, float, float, float] | None = None
     if isinstance(box, list) and len(box) == 4 and all(_finite(v) for v in box):
         parsed = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
-    score = after.get("top_score", after.get("score"))
-    start, end = after.get("start_time"), after.get("end_time")
+    score = _finite_float(after.get("top_score", after.get("score")))
+    start = _finite_float(after.get("start_time"))
+    end = _finite_float(after.get("end_time"))
     return FrigateEvent(eid, cam, str(raw["type"]), label[:64],
-                        float(score) if _finite(score) else 0.0,
+                        score if score is not None else 0.0,
                         parsed, bool(after.get("stationary")),
-                        float(start) if _finite(start) else now,
-                        float(end) if _finite(end) else None, now)
+                        start if start is not None else now,
+                        end, now)
 
 
 class FrigateEvents:

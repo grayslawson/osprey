@@ -255,9 +255,10 @@ def test_onvif_read_only_uses_parsed_json(
 def test_doctor_validates_cameras_mqtt_and_port_bounds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
+    import shutil
     from osprey import doctor
 
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: "ss" if name == "ss" else None)
+    monkeypatch.setattr(shutil, "which", lambda name: "ss" if name == "ss" else None)
     monkeypatch.setattr(doctor, "_listening", lambda _port: False)
     config = tmp_path / "osprey.json"
     config.write_text(json.dumps({"host": "192.0.2.10", "cameras": [{"mac": "bad"}]}))

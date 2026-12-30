@@ -286,13 +286,17 @@ def test_install_excepthooks_chains_cleanly(tmp_path: Path, monkeypatch: pytest.
     monkeypatch.setattr(sys, "excepthook", prev_sys)
     monkeypatch.setattr(threading, "excepthook", prev_thread)
 
+    def _record_post(url: str, payload: dict[str, Any], timeout: float) -> bool:
+        posted.append(payload)
+        return True
+
     client = telemetry.TelemetryClient(
         tmp_path,
         env={
             telemetry.ENV_ENABLED: "1",
             telemetry.ENV_ENDPOINT: "https://telemetry.example.org/ingest",
         },
-        poster=lambda url, payload, timeout: (posted.append(payload) or True),
+        poster=_record_post,
     )
     telemetry.install_excepthooks(client)
 

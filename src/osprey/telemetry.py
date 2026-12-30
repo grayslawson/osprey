@@ -315,7 +315,8 @@ def detect_features(
             with suppress(OSError, ValueError):
                 raw = json.loads(privacy_file.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
-                    cams = raw.get("cameras") if isinstance(raw.get("cameras"), dict) else raw
+                    raw_cams = raw.get("cameras")
+                    cams = raw_cams if isinstance(raw_cams, dict) else raw
                     privacy_zones = any(bool(v) for v in cams.values() if isinstance(v, list))
 
     return {

@@ -955,7 +955,7 @@ def test_set_codec_returns_false_on_write_error() -> None:
 
     ctl, control, _ = _harness()
 
-    def fail_send(_data: bytes) -> None:
+    def fail_send(_data: Any, _flags: int = 0) -> None:
         raise OSError("pipe dead")
 
     control.sock.sendall = fail_send  # type: ignore[method-assign]

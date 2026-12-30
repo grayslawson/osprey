@@ -118,8 +118,10 @@ def test_password_sources_file_env_prompt_and_legacy(
     assert custody.main(["status", "--host", "h", "--user", "u"]) == 0
     assert seen[-1] == "from-env"
 
+    import getpass
+
     monkeypatch.delenv("OSPREY_PROTECT_PASSWORD", raising=False)
-    monkeypatch.setattr(custody.getpass, "getpass", lambda _prompt: "from-prompt")
+    monkeypatch.setattr(getpass, "getpass", lambda _prompt: "from-prompt")
     assert custody.main(["status", "--host", "h", "--user", "u"]) == 0
     assert seen[-1] == "from-prompt"
 

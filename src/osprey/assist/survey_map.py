@@ -226,12 +226,16 @@ class LabelGrid:
             return
         res = 128
         label_idx = {name: i for i, name in enumerate(LABELS)}
+        def _extra_byte(r: Region, key: str) -> int:
+            val = r.extra.get(key)
+            return round((float(val) if isinstance(val, (int, float)) else 0.0) * 255)
+
         masks = [
             (
                 label_idx.get(r.label, 255),
                 max(1, min(255, round(r.confidence * 255))),
-                round((float(r.extra["entry"]) if isinstance(r.extra.get("entry"), (int, float)) else 0.0) * 255),
-                round((float(r.extra["closer"]) if isinstance(r.extra.get("closer"), (int, float)) else 0.0) * 255),
+                _extra_byte(r, "entry"),
+                _extra_byte(r, "closer"),
                 rasterize(r.polygon, res, res),
             )
             for r in regions

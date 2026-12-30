@@ -136,7 +136,7 @@ def test_live_ws_false_skips_websocket_immediately(served: Any, browser: Any) ->
     orig_state = server.web.state
 
     def patched_state(camera_id: str, services: Any) -> dict[str, Any]:
-        doc = orig_state(camera_id, services)
+        doc: dict[str, Any] = dict(orig_state(camera_id, services))
         media_doc = dict(doc.get("media") or {})
         media_doc["preview"] = media_doc.get("preview") or "preview/video1"
         media_doc["live_ws"] = False

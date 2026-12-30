@@ -593,7 +593,7 @@ def test_signals_active_respects_frames_and_rejects_bad_noul_and_model_mismatch(
             idx[0] += 1
             return out
 
-        prov.decide = fake_decide  # type: ignore[method-assign]
+        prov.decide = fake_decide  # type: ignore[method-assign, union-attr]
         return Signals(cfg.tasks, {"gw": prov})
 
     assert not make_sig(False, True, []).active("quality.glare")
@@ -633,7 +633,7 @@ def test_signals_active_respects_frames_and_rejects_bad_noul_and_model_mismatch(
             raise ProviderError("http 500")
         return ModelReply({"glare": {"type": "noul", "noul": 0.2}}, 1.0, 1, 1, 0.0, model)
 
-    prov_mix.decide = fake_mix  # type: ignore[method-assign]
+    prov_mix.decide = fake_mix  # type: ignore[method-assign, union-attr]
     assert Signals(cfg_mix.tasks, {"gw": prov_mix}).judge("glare", b"b", b"a") is None
 
 

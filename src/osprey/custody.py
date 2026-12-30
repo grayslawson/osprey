@@ -60,8 +60,9 @@ def _camera_model() -> Any:
 def _matches_raw(camera: dict[str, Any], mac: str) -> bool:
     if not mac:
         return True
-    norm = lambda value: value.replace(":", "").replace("-", "").upper()
-    return norm(str(camera.get("mac", ""))) == norm(mac)
+    def _norm(value: str) -> str:
+        return value.replace(":", "").replace("-", "").upper()
+    return _norm(str(camera.get("mac", ""))) == _norm(mac)
 
 
 async def _act(action: str, host: str, user: str, password: str, mac: str, port: int) -> int:
