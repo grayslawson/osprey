@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Badge, Card, Empty, Help } from "./common.js";
+import { confirmAction } from "./confirm.js";
 import { pending as pendingCount } from "../store.js";
 import { act, errorText } from "../actions.js";
 import { ApiError, del, get, pageUrl, post } from "../api.js";
@@ -23,14 +24,14 @@ const MODE_HELP = {
 const STATUS_TONE = { applied: "warn", kept: "ok", reverted: "bad", failed: "bad", pending: "warn" };
 const FILTERS = [["all", "All"], ["pending", "Waiting"], ["applied", "Applied"], ["kept", "Kept"], ["reverted", "Reverted"], ["rejected", "Rejected"]];
 
-const when = (ts) => new Date(ts * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }) : "—");
 const frameUrl = (name) => pageUrl(`api/v1/assist/frames/${encodeURIComponent(name)}.jpg`);
 const percent = (value) => `${Math.round(value * 100)}%`;
 const label = (value) => (value ? String(value).replace(/_/g, " ") : "");
 
 function GlareGrid({ map }) {
   return html`<div class="assist-grid" aria-hidden="true">
-    ${map.map((level, index) => html`<span key=${index} style=${{ opacity: Math.min(level, 9) / 9 * 0.8 }}></span>`)}
+    ${map.map((level, index) => html`<span key=${index} style=${{ opacity: Math.max(0, Math.min(Number(level) || 0, 9)) / 9 * 0.8 }}></span>`)}
   </div>`;
 }
 
@@ -77,8 +78,17 @@ function Pending({ item, busy, run }) {
 function Capability({ id, name, status, busy, setMode }) {
   const mode = status.capabilities && status.capabilities[id] ? status.capabilities[id].mode : "off";
   const ready = (status.implemented || []).includes(id);
-  const [asking, setAsking] = useState(false);
-  const pick = (value) => (value === "auto" && mode !== "auto" ? setAsking(true) : setMode(id, value));
+  const pick = async (value) => {
+    if (value === "auto" && mode !== "auto") {
+      const ok = await confirmAction({
+        title: `Turn on Auto for ${name}?`,
+        message: "Auto applies changes without asking you first, including structural ones if that is allowed. You can still undo each change.",
+        confirmLabel: "Turn on Auto",
+      });
+      if (!ok) return;
+    }
+    setMode(id, value);
+  };
   return html`<li class="assist-cap">
     <div class="row"><strong id=${`cap-${id}`}>${name}</strong>
       ${ready ? null : html`<span class="muted">Arrives in a later release</span>`}</div>
@@ -87,12 +97,6 @@ function Capability({ id, name, status, busy, setMode }) {
         aria-checked=${mode === value} disabled=${!ready || busy} onClick=${() => pick(value)}>${text}</button>`)}
     </div>
     <p class="muted assist-mode-help">${MODE_HELP[mode] || ""}</p>
-    ${asking ? html`<div class="alert tone-warn" role="alertdialog" aria-label="Confirm Auto mode">
-      <p>Auto applies changes without asking you first, including structural ones if that is allowed. You can still undo each change.</p>
-      <div class="row">
-        <button type="button" class="primary" onClick=${() => { setAsking(false); setMode(id, "auto"); }}>Turn on Auto</button>
-        <button type="button" onClick=${() => setAsking(false)}>Cancel</button></div>
-    </div>` : null}
   </li>`;
 }
 
@@ -130,7 +134,6 @@ export function AssistTab() {
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [forget, setForget] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -168,10 +171,15 @@ export function AssistTab() {
   const setMode = (id, mode) => run("settings", { capabilities: { [id]: { mode } } }, `${label(id)} set to ${mode}.`);
 
   async function forgetAll() {
+    if (!(await confirmAction({
+      title: "Forget everything?",
+      message: "Deletes every saved frame and everything Assist has learned. This cannot be undone.",
+      confirmLabel: "Forget everything",
+      danger: true,
+    }))) return;
     setBusy(true);
     const result = await act(del("api/v1/assist/data"), "Assist forgot everything.");
     setBusy(false);
-    setForget(false);
     if (result) { setNote("Assist forgot everything."); setTick((n) => n + 1); }
   }
 
@@ -225,10 +233,7 @@ export function AssistTab() {
     <section aria-labelledby="assist-forget">
       <h2 id="assist-forget">Forget everything</h2>
       <p class="muted">Deletes every saved frame and everything Assist has learned.</p>
-      ${forget ? html`<div class="alert tone-bad" role="alertdialog" aria-label="Confirm forget everything"><p>This cannot be undone.</p>
-        <div class="row"><button type="button" class="danger" disabled=${busy} onClick=${forgetAll}>Forget everything</button>
-        <button type="button" onClick=${() => setForget(false)}>Cancel</button></div></div>`
-        : html`<button type="button" class="danger" onClick=${() => setForget(true)}>Forget everything</button>`}
+      <button type="button" class="danger" disabled=${busy} onClick=${forgetAll}>Forget everything</button>
     </section>
   </div>`;
 }

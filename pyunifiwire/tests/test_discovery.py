@@ -111,3 +111,8 @@ def test_guid_is_rendered_the_conventional_way() -> None:
 def test_a_malformed_mac_is_refused() -> None:
     with pytest.raises(discovery.DiscoveryError):
         discovery.mac_bytes("not-a-mac")
+
+
+def test_non_hex_twelve_char_mac_raises_discovery_error() -> None:
+    with pytest.raises(discovery.DiscoveryError):
+        discovery.mac_bytes("zzzzzzzzzzzz")

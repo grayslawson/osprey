@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Assist and Survey · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey Assist is an optional companion process shipped inside the same container image and Python wheel. It runs off until enabled, listens on 127.0.0.1:8090, and keeps Osprey&#x27;s core controller completely independent. Su…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html" class="active">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Assist-and-Survey.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Assist-and-Survey.md">Edit on GitHub</a></div><h1 id="assist-and-survey">Assist and Survey</h1>
+<p><strong>Osprey Assist</strong> is an optional companion process shipped inside the same container image and Python wheel. It runs off until enabled, listens on <code>127.0.0.1:8090</code>, and keeps Osprey's core controller completely independent.</p>
+<p><strong>Survey</strong> is built into Assist: one click sweeps the camera's full pan/tilt range, stitches a day or night panorama, labels regions, and proposes presets, patrol routes, night glare-avoidance views, and Frigate zones.</p>
+<h2 id="autonomy-ladder">Autonomy ladder<a class="anchor-link" href="#autonomy-ladder" aria-label="Link to section">#</a></h2>
+<p>Every capability (<code>quality</code>, <code>patrol</code>, <code>followup</code>, <code>presets</code>, <code>survey</code>) uses one of five explicit autonomy levels:</p>
+<table><thead><tr><th>Level</th><th>Behaviour</th></tr></thead><tbody><tr><td><code>off</code></td><td>Disabled; no checks or runs execute</td></tr><tr><td><code>observe</code></td><td>Logs what it would do; writes nothing to the camera</td></tr><tr><td><code>suggest</code></td><td><em>(Default)</em> Probes a candidate fix, captures before/after frames, reverts, and waits for approval</td></tr><tr><td><code>act</code></td><td>Applies safe reversible ISP changes automatically, checks before/after, and reverts if worse</td></tr><tr><td><code>auto</code></td><td>Same as <code>act</code>, plus structural changes (night views / presets / patrol) inside strict budgets with undo</td></tr></tbody></table>
+<p>Every applied fix is re-checked immediately, after 1 minute, and after 10 minutes. If the problem does not improve by at least 10%, or another metric regresses by 10%, Assist reverts the lever and rests it for 24 hours. An operator <strong>Undo</strong> rests it for 7 days.</p>
+<h2 id="local-rules-vs-ai-providers">Local rules vs AI providers<a class="anchor-link" href="#local-rules-vs-ai-providers" aria-label="Link to section">#</a></h2>
+<p>With no provider configured, Assist uses <strong>local image rules only</strong> and sends zero frames off your network. When you opt in to a provider:</p>
+<ul><li><strong><code>chat</code></strong> providers (OpenAI-compatible <code>/chat/completions</code>): recommended for <code>survey.label</code>, drawing whole-picture labelled polygons with fallback model chains.</li><li><strong><code>decisions</code></strong> providers (OpenRouter-style <code>/decisions</code>): return typed probabilities for <code>choice</code>, <code>noul</code>, and <code>score</code> questions (<code>quality.diagnose</code>, <code>quality.judge</code>, or tiled survey labels).</li></ul>
+<div class="callout info"><strong>Note:</strong> <span>Frames leave your host only when <strong>both</strong> <code>allow_frames: true</code> is set on the provider <strong>and</strong> <code>send_frames: true</code> is set on the specific task.</span></div>
+<h2 id="picture-quality-night-glare">Picture quality &amp; night glare<a class="anchor-link" href="#picture-quality-night-glare" aria-label="Link to section">#</a></h2>
+<p>Assist builds per-preset, day/night baselines so a dark scene isn't falsely flagged as underexposed.</p>
+<table><thead><tr><th>Symptom</th><th>First lever</th></tr></thead><tbody><tr><td>Glare at night</td><td>Nearby view offset (&lt;= 4% range) that cuts IR wall bounce by &gt;= 50%, saved as <code>&lt;Name&gt;Night</code></td></tr><tr><td>Glare by day</td><td>Lower <code>aeTargetPercent</code>, then <code>hdr</code></td></tr><tr><td>Blur</td><td>Small zoom nudge (plus optional <code>touch_focus</code> if enabled in <code>levers</code>)</td></tr><tr><td>Too dark / too bright</td><td><code>aeTargetPercent</code>, then <code>brightness</code> / <code>contrast</code></td></tr><tr><td>Noise</td><td>Raise <code>denoise</code></td></tr></tbody></table>
+<p>Assist never writes <code>focusPosition</code>, <code>irLedLevel</code>, <code>irLedMode</code>, or <code>wdr</code>: the G5 PTZ ignores them on the wire, and Osprey enforces the block on Assist's token.</p>
+<h2 id="self-tuning-presets">Self-tuning presets<a class="anchor-link" href="#self-tuning-presets" aria-label="Link to section">#</a></h2>
+<p>When <code>capabilities.presets.mode</code> is above <code>off</code>, Assist can propose capped re-aims (always &lt;= 3% pan/tilt range) for:</p>
+<ol><li><strong>Lasting glare</strong>: after 20+ samples across 3+ days with 60% glare.</li><li><strong>Activity drift</strong>: when 30+ moving Frigate <code>person</code> detections cluster more than 15% off-center.</li><li><strong>Compose probe</strong>: optional weekly <code>presets.compose</code> framing review.</li><li><strong>Busy spots</strong>: weekly Survey proposal (<code>Busy spot N</code>) where Frigate sees &gt;= 10 events with no preset aimed there.</li></ol>
+<p>Every re-aim is always an approval card with before/after frames and a sharpness check (rejecting any aim below 90% of prior sharpness), because raw motor <code>focus</code> values on the G5 PTZ do not reliably match lens sharpness.</p>
+<h2 id="panorama-survey-pipeline">Panorama Survey pipeline<a class="anchor-link" href="#panorama-survey-pipeline" aria-label="Link to section">#</a></h2>
+<div class="mermaid">flowchart LR
+  sweep[&quot;1. Snake Sweep (24 wide cells on G5)&quot;] --&gt; stitch[&quot;2. Equirectangular Stitch + Seam Score&quot;]
+  stitch --&gt; label[&quot;3. raptor-vision Label (16 classes)&quot;]
+  label --&gt; zoom[&quot;4. Targeted Zoom-Ins (up to 8)&quot;]
+  zoom --&gt; heat[&quot;5. Interest Score (Prior + Model + Frigate Heat)&quot;]
+  heat --&gt; prop[&quot;6. Proposals: Presets, Patrol Route, Night Views, Frigate Zones&quot;]</div>
+<p>For a G5 PTZ (<code>350° × 100°</code> travel, <code>99.7° × 51.9°</code> wide FOV at 25% overlap), the wide sweep visits <strong>6 × 4 = 24 cells</strong> in a snake order and stitches a <code>450° × 152°</code> equirectangular mosaic. It yields immediately if Frigate starts tracking or an operator touches the controls, resuming from the next cell once free.</p>
+<h3 id="frigate-zone-sync">Frigate zone sync<a class="anchor-link" href="#frigate-zone-sync" aria-label="Link to section">#</a></h3>
+<p>Survey supports three <code>survey.frigate.writer</code> modes:</p>
+<ul><li><code>off</code> <em>(default)</em>: no Frigate proposals emitted.</li><li><code>osprey</code>: accepting a proposal writes per-preset <code>rv_</code> zones to Frigate (with config backup, version check, lock guard, and read-back) and toggles only the active preset's zones on arrival.</li><li><code>kestrel</code>: Kestrel polls <code>GET /survey/frigate.json</code> using the read-only <code>listen.link_token_file</code> bearer token.</li></ul>
+<h2 id="where-you-approve-suggestions">Where you approve suggestions<a class="anchor-link" href="#where-you-approve-suggestions" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Console</strong>: <code>Assist</code> and <code>Survey</code> tabs with before/after diff, glare grid overlay, Apply / Reject with reason / Snooze 24 h / Undo.</li><li><strong>Home Assistant</strong>: MQTT discovery device with mode selects, pending counter, before/after images, Approve/Reject buttons, plus the phone notification blueprint (<code>homeassistant/blueprints/automation/osprey/assist_approve.yaml</code>).</li><li><strong>ntfy</strong>: optional push alerts (<code>attach_frames: true</code> opts in to images).</li></ul>
+<h2 id="full-references">Full references<a class="anchor-link" href="#full-references" aria-label="Link to section">#</a></h2>
+<ul><li><a href="../docs/assist.html">Assist Guide (<code>docs/assist.md</code>)</a></li><li><a href="../docs/survey.html">Survey Guide (<code>docs/survey.md</code>)</a></li></ul>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";const theme = document.documentElement.getAttribute("data-theme") === "light" ? "default" : "dark";mermaid.initialize({ startOnLoad: true, theme });</script></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

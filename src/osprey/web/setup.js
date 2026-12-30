@@ -56,9 +56,13 @@
       if (current) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
     }
     const titled = sections.filter((x) => x.dataset.title);
-    const at = Math.max(0, titled.findIndex((x) => x.dataset.step === step));
-    $("#step-text").textContent = `Step ${at + 1} of ${titled.length}: ${titled[at].dataset.title}`;
-    $("#meter-fill").style.width = `${Math.round(((at + 1) / titled.length) * 100)}%`;
+    const rawAt = titled.findIndex((x) => x.dataset.step === step);
+    if (rawAt >= 0) {
+      $("#step-text").textContent = `Step ${rawAt + 1} of ${titled.length}: ${titled[rawAt].dataset.title}`;
+      $("#meter-fill").style.width = `${Math.round(((rawAt + 1) / titled.length) * 100)}%`;
+    } else if (step === "signin") {
+      $("#step-text").textContent = "Sign in to continue.";
+    }
     const focus = $(`section[data-step="${step}"] input, section[data-step="${step}"] button:not([disabled])`);
     if (focus) focus.focus();
   }
@@ -189,14 +193,17 @@
       radio.addEventListener("change", () => pick(camera));
       label.append(radio, element("strong", camera.model || "UniFi camera"), " ", element("span", camera.hostname ? `“${camera.hostname}”` : "", "muted"));
       const details = element("div", "", "hint");
-      details.append(element("span", `${camera.ip} \u00b7 ${String(camera.mac).replace(/(..)(?=.)/g, "$1:")}`, "mono"), ` \u00b7 Firmware ${camera.firmware || "unknown"} `);
+      const rawMac = String(camera.mac || "");
+      const cleanMac = rawMac.replace(/[^0-9a-f]/gi, "");
+      const prettyMac = (cleanMac.length === 12 ? cleanMac : rawMac).replace(/(..)(?=.)/g, "$1:");
+      details.append(element("span", `${camera.ip} \u00b7 ${prettyMac}`, "mono"), ` \u00b7 Firmware ${camera.firmware || "unknown"} `);
       const fw = { tested: ["tested", "ok"], untested: ["untested", "warn"] }[camera.firmware_status] || ["unknown", "warn"];
       details.append(badge(fw[0], fw[1]), " ");
       if (camera.managed === true) details.append(badge("managed by a controller", "bad"));
       else if (camera.managed === false) details.append(badge("ready to adopt", "ok"));
       if (!camera.ptz) details.append(" ", badge("not a PTZ model", "warn"));
       item.append(label, details);
-      if (camera.firmware_status !== "tested") item.append(element("p", camera.firmware_message, "hint"));
+      if (camera.firmware_status !== "tested" && camera.firmware_message) item.append(element("p", camera.firmware_message, "hint"));
       list.append(item);
     });
     if (state.cameras.length === 1) {
@@ -226,9 +233,11 @@
   $("#scan").addEventListener("click", scan);
 
   $("#lookup").addEventListener("click", async () => {
+    const button = $("#lookup");
     const ip = cameraForm.elements.ip.value.trim();
     const status = $("#scan-status");
     if (!ip) { cameraForm.elements.ip.focus(); return; }
+    button.disabled = true;
     status.textContent = `Asking ${ip}…`;
     try {
       const found = (await call("POST", "api/setup/discover", { ip })).cameras || [];
@@ -241,6 +250,8 @@
       }
     } catch (failure) {
       status.textContent = failure.message;
+    } finally {
+      button.disabled = false;
     }
   });
 
@@ -354,6 +365,7 @@
 
   async function watchAdoption(list, seconds = 120) {
     const waiting = step(list, "Waiting for the camera to connect and adopt…", "warn");
+    let waitingVideo = null;
     const deadline = Date.now() + seconds * 1000;
     let adopted = false;
     while (Date.now() < deadline) {
@@ -363,12 +375,12 @@
       const adoption = checks.find((c) => c.id === "adoption");
       if (!adopted && adoption && adoption.status === "ok") {
         adopted = true;
-        waiting.remove();
+        if (waiting.isConnected) waiting.remove();
         step(list, adoption.detail, "ok");
-        step(list, "Waiting for video…", "warn");
+        waitingVideo = step(list, "Waiting for video…", "warn");
       }
       if (adopted && checks.some((c) => String(c.id).startsWith("track:") && c.status === "ok")) {
-        list.lastChild.remove();
+        if (waitingVideo && waitingVideo.isConnected) waitingVideo.remove();
         step(list, "Video is flowing.", "ok");
         $("#adopt-next").disabled = false;
         return;
@@ -456,7 +468,9 @@
       const request = { ...frigateRequest(), base: state.frigateBase, restart: $("#frigate-restart").checked };
       const result = await call("POST", "api/v1/setup/frigate/apply", request);
       $("#frigate-preview").hidden = true;
-      $("#frigate-result").textContent = `${result.message} The previous config is saved in ${result.backup}.`;
+      $("#frigate-result").textContent = result.backup
+        ? `${result.message} The previous config is saved in ${result.backup}.`
+        : result.message || "Frigate config updated.";
     } catch (failure) {
       frigateFailure(failure);
     } finally {
@@ -487,7 +501,7 @@
         const mark = { ok: "Pass", bad: "Fail", skip: "Skip" }[check.status] || check.status;
         const text = element("span");
         text.append(element("strong", check.label), document.createElement("br"), check.detail);
-        if (check.help) {
+        if (check.help && (/^https?:\/\//i.test(check.help) || (check.help.startsWith("/") && !check.help.startsWith("//")))) {
           const link = element("a", "How to fix this");
           link.href = check.help;
           link.target = "_blank";

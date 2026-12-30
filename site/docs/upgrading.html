@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upgrading · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey keeps everything it needs between versions in its state directory: the certificate the camera trusts, osprey.json, the generated secrets, presets and patrols. Upgrading means running a newer image or package again…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html" class="active">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/upgrading.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/upgrading.md">Edit on GitHub</a></div><h1 id="upgrading">Upgrading</h1>
+<p>Osprey keeps everything it needs between versions in its state directory: the certificate the camera trusts, <code>osprey.json</code>, the generated secrets, presets and patrols. Upgrading means running a newer image or package against the same state. The <a href="https://github.com/grayslawson/osprey/blob/main/CHANGELOG.md">changelog</a> and each <a href="https://github.com/grayslawson/osprey/releases">GitHub release</a> list what changed.</p>
+<p>Every 0.9 release so far is a beta. Read the notes for each version you skip over, and test with the camera you care about before you rely on a new beta.</p>
+<h2 id="before-you-upgrade">Before you upgrade<a class="anchor-link" href="#before-you-upgrade" aria-label="Link to section">#</a></h2>
+<ol><li>Read the release notes, looking for a <strong>Breaking</strong> section.</li><li>Copy the state out of the container so you can go back:</li></ol>
+<pre><code class="language-sh">   docker compose -f compose.release.yaml cp osprey:/var/lib/osprey ./osprey-state-backup</code></pre>
+<p>The copy holds secrets. Keep it <code>0600</code> or on an encrypted volume.</p>
+<ol><li>Keep the previous image tag in your notes. The update helper never rolls back on its own.</li></ol>
+<h2 id="container">Container<a class="anchor-link" href="#container" aria-label="Link to section">#</a></h2>
+<p>Pin the new tag, then let the helper check and apply it. Without <code>--apply</code> it only validates the Compose file and prints the image it would use:</p>
+<pre><code class="language-sh">scripts/osprey-update.sh --file compose.release.yaml --env-file .env \
+  --image ghcr.io/grayslawson/osprey:NEW_VERSION
+scripts/osprey-update.sh --file compose.release.yaml --env-file .env \
+  --image ghcr.io/grayslawson/osprey:NEW_VERSION --apply</code></pre>
+<p>Or edit <code>OSPREY_IMAGE</code> in your <code>.env</code> and run <code>docker compose -f compose.release.yaml up -d</code>. Check <code>/healthz</code> and the Health tab afterwards, then watch a Frigate autotracking test.</p>
+<p>To roll back, run the same command with the previous tag. Older releases ignore state files they do not know, such as <code>osprey-presets.json</code>, but save presets and patrols again if you changed them on the newer one.</p>
+<h2 id="home-assistant-app">Home Assistant app<a class="anchor-link" href="#home-assistant-app" aria-label="Link to section">#</a></h2>
+<p>Update it from <strong>Settings → Apps</strong>. The options and the data in <code>/data/osprey</code> stay as they are.</p>
+<h2 id="nixos">NixOS<a class="anchor-link" href="#nixos" aria-label="Link to section">#</a></h2>
+<p>Change the version in the flake input (<code>github:grayslawson/osprey/vNEW_VERSION</code>) and rebuild. The state directory <code>/var/lib/osprey</code> is reused.</p>
+<h2 id="python-wheel">Python wheel<a class="anchor-link" href="#python-wheel" aria-label="Link to section">#</a></h2>
+<p>Install the newer wheel into the same virtual environment, then restart the service:</p>
+<pre><code class="language-sh">pip install --upgrade &quot;osprey-ptz[mqtt] @ https://github.com/grayslawson/osprey/releases/download/vNEW_VERSION/osprey_ptz-NEW_VERSION-py3-none-any.whl&quot;</code></pre>
+<p>Replace <code>NEW_VERSION</code> with the release you want, as in <code>0.9.0b3</code>.</p>
+<h2 id="move-a-legacy-install-to-secure-mode">Move a legacy install to secure mode<a class="anchor-link" href="#move-a-legacy-install-to-secure-mode" aria-label="Link to section">#</a></h2>
+<p>An install from before secure mode keeps anonymous ONVIF and RTSP and open media ports. Osprey records that as <code>legacy</code> in <code>security-mode</code> in the state directory, and warns about it at every start. To check:</p>
+<pre><code class="language-sh">docker compose -f compose.release.yaml exec osprey cat /var/lib/osprey/security-mode</code></pre>
+<p>To switch, plan a short window and have the Frigate configuration open.</p>
+<ol><li>Set <code>OSPREY_SECURITY=secure</code>. With the release Compose file, add it to a <code>compose.override.yaml</code>:</li></ol>
+<pre><code class="language-yaml">   services:
+     osprey:
+       environment:
+         OSPREY_SECURITY: secure</code></pre>
+<p>In the Home Assistant app, set the <code>security</code> option to <code>secure</code>.</p>
+<ol><li>Name the camera's address, so the media ports accept only the camera: <code>ip</code> in a <code>cameras</code> entry, <code>--expected-camera-ip</code>, or <code>camera_ip</code> in the app. Reserve that address in your router.</li><li>Restart Osprey and read the log. For each service without credentials, Osprey generates a password and keeps it in <code>onvif-password</code> or <code>rtsp-password</code> in the state directory; the log names the file. If you already configured credentials, it keeps yours. The generated users are <code>frigate</code> for ONVIF and <code>osprey</code> for RTSP (before 0.9.0b7, <code>osprey</code> for both, and the password was in the log).</li><li>Give every client its login. In Frigate, use <code>rtsp://osprey:RTSP_PASSWORD@host:8554/...</code> for the inputs and set <code>onvif.user</code> and <code>onvif.password</code>. Home Assistant's ONVIF integration needs the ONVIF login too.</li><li>If the ONVIF user is not <code>frigate</code>, rename it or add the name to <code>ptz.autotrack_users</code>. Otherwise Frigate's moves count as a person's. See <a href="installation.html#onvif-authentication">installation</a>.</li><li>Check that Frigate still detects, records and tracks.</li></ol>
+<p>To go back, set <code>OSPREY_SECURITY=legacy</code> and restart. To keep one service anonymous inside secure mode, set <code>OSPREY_ONVIF_AUTH=disabled</code> or <code>OSPREY_RTSP_AUTH=disabled</code>. The <a href="security.html#secure-mode-and-legacy-mode">security</a> page explains both modes.</p>
+<h2 id="notes-for-older-installs">Notes for older installs<a class="anchor-link" href="#notes-for-older-installs" aria-label="Link to section">#</a></h2>
+<p>These apply if you ran Osprey before 0.9 or from an early checkout.</p>
+<ul><li>The controller moved from <code>cuckoo/</code> to <code>osprey/</code>. Anything that starts <code>cuckoo/main.py</code> has to start <code>osprey/main.py</code>. The image, the Home Assistant app, the NixOS package and the wheel already do.</li><li>File names changed. The defaults are <code>osprey.json</code> and <code>osprey.pem</code>. Osprey still reads an existing <code>cuckoo.json</code> or <code>cuckoo.pem</code> when the new file is missing, so a camera keeps trusting its certificate. Keep that file.</li><li>Logger names changed from <code>cuckoo.*</code> to <code>osprey.*</code>. Update any log filters or alerts.</li><li><code>handoff.sh</code> variables. The script reads <code>OSPREY_*</code> and falls back to the old <code>CUCKOO_*</code> names. The controller itself reads only <code>OSPREY_*</code>.</li><li>Presets. The first start of a release with the preset table creates <code>osprey-presets.json</code>. Presets saved before then lived only in memory, so save them again. See <a href="ptz-health.html#home-preset-and-persistence">PTZ health</a>.</li><li><strong>The discovery UUID did not change</strong>, so NVRs keep seeing the same device after the rename.</li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

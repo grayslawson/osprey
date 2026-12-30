@@ -1,6 +1,6 @@
 // The Survey tab: the panorama with labelled regions, proposed presets as pins and the patrol path.
 // Everything goes through the /api/v1/assist/survey/ proxy.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { html } from "./html.js";
 import { Badge, Card } from "./common.js";
 import { Icon } from "./icons.js";
@@ -11,6 +11,9 @@ import { cam } from "../store.js";
 const BASE = "api/v1/assist/survey";
 const FAST_MS = 3000;
 const SLOW_MS = 10000;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 5;
+const ZOOM_STEP = 0.5;
 const MODES = [["off", "Off"], ["observe", "Observe"], ["suggest", "Suggest"], ["act", "Act"], ["auto", "Auto"]];
 const COLORS = {
   door: "#e6503c", gate: "#f09628", driveway: "#788296", path: "#c8aa6e", street: "#505064", yard: "#6ebe5a",
@@ -30,7 +33,9 @@ const asset = (name, cam_id, kind, v) => pageUrl(`${BASE}/${name}${q(cam_id, `&k
 
 function place(ext, az, el) {
   const [az0, el0, az1, el1] = ext;
-  return { left: `${((az - az0) / (az1 - az0)) * 100}%`, top: `${((el1 - el) / (el1 - el0)) * 100}%` };
+  const spanAz = az1 - az0 || 1;
+  const spanEl = el1 - el0 || 1;
+  return { left: `${((az - az0) / spanAz) * 100}%`, top: `${((el1 - el) / spanEl) * 100}%` };
 }
 
 function azel(geo, p) {
@@ -68,7 +73,7 @@ function Detail({ item, geo, map, camId, busy, run, onClose }) {
     ${item.type === "route" ? html`<ol class="survey-route">${item.points.map((p) => html`<li key=${p.name}>${p.name}${p.dwell_sec ? `, ${Math.round(p.dwell_sec)} s` : ""}${(item.new || []).includes(p.name) ? " (new)" : ""}</li>`)}</ol>
       <p class="muted">${item.policy === "merge" ? "Your own stops keep their order. New ones go where they add the least travel." : "This replaces the whole route."}${item.enable ? " The patrol will be switched on." : ""}</p>` : null}
     <div class="row">
-      ${(item.type === "preset" || item.type === "night") ? html`<button type="button" disabled=${busy || run} onClick=${() => post(`${BASE}/proposals/${item.id}/goto`, {}).catch(() => {})}>Go there</button>` : null}
+      ${(item.type === "preset" || item.type === "night") ? html`<button type="button" disabled=${busy || run} onClick=${() => act(post(`${BASE}/proposals/${item.id}/goto`, {}), `Going to ${item.name || "view"}.`)}>Go there</button>` : null}
       ${can ? html`<button type="button" class="primary" disabled=${busy} onClick=${() => onClose("accept")}>Accept</button>
         <button type="button" disabled=${busy} onClick=${() => onClose("reject")}>Reject</button>` : null}
     </div>
@@ -87,7 +92,101 @@ export function SurveyTab() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [tick, setTick] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
+  const stageRef = useRef(null);
+  const panDrag = useRef(null);
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
+  zoomRef.current = zoom;
+  panRef.current = pan;
   const running = !!(status && status.busy);
+
+  const clampPan = (x, y, z) => {
+    const el = stageRef.current;
+    if (!el || z <= MIN_ZOOM) return { x: 0, y: 0 };
+    const rect = el.getBoundingClientRect();
+    const maxX = (rect.width * (z - 1)) / 2;
+    const maxY = (rect.height * (z - 1)) / 2;
+    return {
+      x: Math.min(maxX, Math.max(-maxX, x)),
+      y: Math.min(maxY, Math.max(-maxY, y)),
+    };
+  };
+
+  const resetView = () => {
+    setZoom(MIN_ZOOM);
+    setPan({ x: 0, y: 0 });
+    panDrag.current = null;
+    setPanning(false);
+  };
+
+  const applyZoom = (nextZoom, anchorX = 0, anchorY = 0) => {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(nextZoom * 100) / 100));
+    const prevZoom = zoomRef.current;
+    const prevPan = panRef.current;
+    const ratio = prevZoom > 0 ? clamped / prevZoom : 1;
+    const nextX = clamped <= MIN_ZOOM ? 0 : anchorX - (anchorX - prevPan.x) * ratio;
+    const nextY = clamped <= MIN_ZOOM ? 0 : anchorY - (anchorY - prevPan.y) * ratio;
+    setZoom(clamped);
+    setPan(clampPan(nextX, nextY, clamped));
+  };
+
+  useEffect(() => {
+    setStatus(null);
+    setMap(null);
+    setNoMap(false);
+    setOpen(null);
+    setDown(false);
+    setNote("");
+    resetView();
+  }, [camId]);
+
+  const mapId = map ? map.id : 0;
+  useEffect(() => {
+    resetView();
+  }, [kind, mapId]);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return undefined;
+    const onWheel = (event) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const anchorX = event.clientX - (rect.left + rect.width / 2);
+      const anchorY = event.clientY - (rect.top + rect.height / 2);
+      const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2;
+      applyZoom(zoomRef.current * factor, anchorX, anchorY);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [mapId, noMap]);
+
+  function panDown(event) {
+    if (zoom <= MIN_ZOOM || event.target.closest(".survey-pin")) return;
+    if (event.button !== undefined && event.button !== 0 && event.pointerType === "mouse") return;
+    stageRef.current.setPointerCapture(event.pointerId);
+    panDrag.current = { pointerId: event.pointerId, x0: event.clientX, y0: event.clientY, px: pan.x, py: pan.y };
+    setPanning(true);
+  }
+
+  function panMove(event) {
+    const d = panDrag.current;
+    if (!d || event.pointerId !== d.pointerId) return;
+    setPan(clampPan(d.px + (event.clientX - d.x0), d.py + (event.clientY - d.y0), zoomRef.current));
+  }
+
+  function panUp(event) {
+    const d = panDrag.current;
+    if (!d || event.pointerId !== d.pointerId) return;
+    if (stageRef.current && stageRef.current.hasPointerCapture(event.pointerId)) {
+      stageRef.current.releasePointerCapture(event.pointerId);
+    }
+    panDrag.current = null;
+    setPanning(false);
+  }
 
   useEffect(() => {
     let stopped = false;
@@ -148,7 +247,7 @@ export function SurveyTab() {
 
   const run_ = status.run;
   // Frigate zones are a row to accept only when Osprey is the Frigate writer; otherwise Kestrel fetches them or nothing writes them.
-  const proposals = map ? map.proposals.filter((p) => p.type !== "frigate" || p.writer === "osprey") : [];
+  const proposals = map ? (map.proposals || []).filter((p) => p.type !== "frigate" || p.writer === "osprey") : [];
   const pendingList = proposals.filter((p) => p.status === "pending");
   const geo = map ? map.geometry : null;
   const route = proposals.filter((p) => p.type === "route").slice(-1)[0];
@@ -205,23 +304,36 @@ export function SurveyTab() {
       <div class="row survey-toggles">
         ${[["labels", "Regions"], ["pins", "Presets"], ["path", "Patrol path"], ["changes", `Changes (${changeBlocks.length})`]].map(([k, t]) => html`
           <label class="inline" key=${k}><input type="checkbox" checked=${view[k]} onChange=${(e) => setView({ ...view, [k]: e.currentTarget.checked })} /> ${t}</label>`)}
+        <div class="row survey-zoom" role="group" aria-label="Panorama zoom">
+          <button type="button" aria-label="Zoom out panorama" disabled=${zoom <= MIN_ZOOM}
+            onClick=${() => applyZoom(zoom - ZOOM_STEP)}>−</button>
+          <span class="mono survey-zoom-readout" aria-live="polite">${Math.round(zoom * 100)}%</span>
+          <button type="button" aria-label="Zoom in panorama" disabled=${zoom >= MAX_ZOOM}
+            onClick=${() => applyZoom(zoom + ZOOM_STEP)}>+</button>
+          <button type="button" aria-label="Reset panorama zoom" disabled=${zoom <= MIN_ZOOM && pan.x === 0 && pan.y === 0}
+            onClick=${resetView}>Reset</button>
+        </div>
       </div>
-      <div class="survey-stage" style=${{ aspectRatio: `${map.size[0]} / ${map.size[1]}` }}>
-        <img class="survey-pano" src=${asset("panorama.jpg", camId, kind, map.id)} alt=${`Panorama of everything the camera can see, ${kind}`} />
-        ${view.labels ? html`<img class="survey-overlay" src=${asset("overlay.png", camId, kind, map.id)} alt="" aria-hidden="true" />` : null}
-        ${view.labels ? map.regions.filter((r) => r.area >= 300 || r.interest >= 0.5).map((r) => html`
-          <span class="survey-label" key=${r.id} style=${{ ...place(map.extent, r.center[0], r.center[1]), borderColor: COLORS[r.label] }}>${LABEL[r.label] || r.label}</span>`) : null}
-        ${view.path && path.length > 1 ? html`<svg class="survey-path" viewBox=${`0 0 ${map.extent[2] - map.extent[0]} ${map.extent[3] - map.extent[1]}`} preserveAspectRatio="none" aria-hidden="true">
-          <polyline points=${path.map((s) => `${s.az - map.extent[0]},${map.extent[3] - s.el}`).join(" ")} />
-        </svg>` : null}
-        ${view.path ? path.map((s, i) => html`<span class="survey-step" key=${s.name} style=${place(map.extent, s.az, s.el)} aria-hidden="true">${i + 1}</span>`) : null}
-        ${view.changes ? changeBlocks.map((c, i) => html`<span class="survey-change" key=${i} style=${place(map.extent, c.az, c.el)} title=${`${c.change.replace("_", " ")} (${Math.round(c.score * 100)}%)`}><${Icon} name="alert" size=${14} /></span>`) : null}
-        ${view.pins ? presetPins.map((p) => { const [a, e] = azel(geo, p); return html`
-          <button type="button" key=${p.id} class=${`survey-pin tone-${PROP_TONE[p.status] || "muted"}${open === p.id ? " on" : ""}`}
-            style=${place(map.extent, a, e)} aria-label=${`${p.name}, ${p.status}`} aria-pressed=${open === p.id}
-            onClick=${() => setOpen(open === p.id ? null : p.id)}><${Icon} name=${p.type === "night" ? "moon" : "video"} size=${16} /></button>`; }) : null}
+      <div class="survey-stage" ref=${stageRef} style=${{ aspectRatio: `${map.size[0]} / ${map.size[1]}` }}
+        data-zoomed=${zoom > MIN_ZOOM ? "true" : "false"} data-panning=${panning ? "true" : "false"}
+        onPointerDown=${panDown} onPointerMove=${panMove} onPointerUp=${panUp} onPointerCancel=${panUp}>
+        <div class="survey-canvas" style=${zoom > MIN_ZOOM || pan.x !== 0 || pan.y !== 0 ? { transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` } : undefined}>
+          <img class="survey-pano" src=${asset("panorama.jpg", camId, kind, map.id)} alt=${`Panorama of everything the camera can see, ${kind}`} draggable="false" />
+          ${view.labels ? html`<img class="survey-overlay" src=${asset("overlay.png", camId, kind, map.id)} alt="" aria-hidden="true" draggable="false" />` : null}
+          ${view.labels ? map.regions.filter((r) => r.area >= 300 || r.interest >= 0.5).map((r) => html`
+            <span class="survey-label" key=${r.id} style=${{ ...place(map.extent, r.center[0], r.center[1]), borderColor: COLORS[r.label] || COLORS.other }}>${LABEL[r.label] || r.label}</span>`) : null}
+          ${view.path && path.length > 1 ? html`<svg class="survey-path" viewBox=${`0 0 ${map.extent[2] - map.extent[0]} ${map.extent[3] - map.extent[1]}`} preserveAspectRatio="none" aria-hidden="true">
+            <polyline points=${path.map((s) => `${s.az - map.extent[0]},${map.extent[3] - s.el}`).join(" ")} />
+          </svg>` : null}
+          ${view.path ? path.map((s, i) => html`<span class="survey-step" key=${s.name} style=${place(map.extent, s.az, s.el)} aria-hidden="true">${i + 1}</span>`) : null}
+          ${view.changes ? changeBlocks.map((c, i) => html`<span class="survey-change" key=${i} style=${place(map.extent, c.az, c.el)} title=${`${c.change.replace("_", " ")} (${Math.round(c.score * 100)}%)`}><${Icon} name="alert" size=${14} /></span>`) : null}
+          ${view.pins ? presetPins.map((p) => { const [a, e] = azel(geo, p); return html`
+            <button type="button" key=${p.id} class=${`survey-pin tone-${PROP_TONE[p.status] || "muted"}${open === p.id ? " on" : ""}`}
+              style=${place(map.extent, a, e)} aria-label=${`${p.name}, ${p.status}`} aria-pressed=${open === p.id}
+              onClick=${() => setOpen(open === p.id ? null : p.id)}><${Icon} name=${p.type === "night" ? "moon" : "video"} size=${16} /></button>`; }) : null}
+        </div>
       </div>
-      <p class="muted">${when(mapNow.ts)}. ${map.regions.length} regions, ${Math.round(map.coverage * 100)}% covered${map.seams && map.seams.mean !== null ? `, seams ${Math.round(map.seams.mean * 100)}% aligned` : ""}${map.used_model ? "" : ". Labelled by rules only: add a model for better labels."}</p>
+      <p class="muted">${mapNow ? `${when(mapNow.ts)}. ` : ""}${map.regions.length} regions, ${Math.round(map.coverage * 100)}% covered${map.seams && map.seams.mean !== null ? `, seams ${Math.round(map.seams.mean * 100)}% aligned` : ""}${map.used_model ? "" : ". Labelled by rules only: add a model for better labels."}</p>
       ${picked ? html`<${Detail} item=${picked} geo=${geo} map=${map} camId=${camId} busy=${busy} run=${running} onClose=${choose(picked)} />` : null}
     </${Card}>`}
 

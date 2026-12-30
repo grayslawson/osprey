@@ -176,9 +176,10 @@ class Timing:
     snapshot_sec: float = 0.5
 
 
-def estimate_sec(geo: Geometry, cells: list[Cell], zoom_ins: int = 0, timing: Timing = Timing(),
+def estimate_sec(geo: Geometry, cells: list[Cell], zoom_ins: int = 0, timing: Timing | None = None,
                  start: tuple[float, float] | None = None) -> dict[str, float]:
     """Camera time for the sweep, and for ``zoom_ins`` closer looks (a typical hop of a quarter of the range)."""
+    timing = timing or Timing()
     pos = start if start is not None else (cells[0].az, cells[0].el) if cells else (0.0, 0.0)
     sweep = 0.0
     for cell in cells:

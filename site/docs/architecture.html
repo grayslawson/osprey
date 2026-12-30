@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Osprey architecture · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey is a UniFi controller on one side and a standard ONVIF camera on the other. The whole design is organised around keeping those two faces from knowing about each other. The device model (model.py) is the seam. Nort…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html" class="active">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/architecture.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/architecture.md">Edit on GitHub</a></div><h1 id="osprey-architecture">Osprey architecture</h1>
+<p>Osprey is a UniFi controller on one side and a standard ONVIF camera on the other. The whole design is organised around keeping those two faces from knowing about each other.</p>
+<pre><code>  ┌─ north: ONVIF ────────────────────────────────────────────┐
+  │  Device · Media · PTZ · Events · Imaging   (SOAP/HTTP)     │
+  │  WS-Discovery (UDP 3702)   ·   RTSP out (TCP 8554)         │
+  └───────────────────────────┬───────────────────────────────┘
+                              │  device model  (the only shared vocabulary)
+  ┌───────────────────────────┴───────────────────────────────┐
+  │  core: camera state, profiles, presets, event bus         │
+  └───────────────────────────┬───────────────────────────────┘
+                              │  controller API
+  ┌───────────────────────────┴───────────────────────────────┐
+  │  south: the controller                                    │
+  │   · adoption + management  (TLS WS :7442)                 │
+  │   · ptz1 channel           (second WS, same path)         │
+  │   · media ingest           (TCP :7550, H.264/H.265 + AAC) │
+  │   · snapshot upload        (TCP :7444, camera POSTs to us)│
+  │   · discovery / custody    (UDP :10001, HTTPS :443)       │
+  └───────────────────────────────────────────────────────────┘</code></pre>
+<p><strong>The device model (<code>model.py</code>) is the seam.</strong> North knows nothing of the camera's <code>functionName</code>s; south knows nothing of SOAP. Everything that crosses between them goes through a typed model: an adopted <code>Camera</code> with its axis ranges, tracks, presets and motion state. That is what makes each layer testable without the one below it: the ONVIF face can be driven against a hand-built model, and the controller can be driven against a fake socket, with no camera and no client in sight.</p>
+<p>Every protocol fact below was measured against a real UniFi Protect controller and a real UVC G5 PTZ. The full write-up, with captures, is in the <a href="https://github.com/rjmotion/unifi-guides">flock guides</a>; this file states only what shapes the code.</p>
+<h2 id="south-being-the-controller">South: being the controller<a class="anchor-link" href="#south-being-the-controller" aria-label="Link to section">#</a></h2>
+<p><strong>Adoption.</strong> The camera dials <code>:7442</code> over TLS (it does not validate the controller's certificate) and upgrades to a WebSocket with subprotocol <code>secure_transfer</code>. It then pings <code>timeSync</code>, and keeps pinging, each message referencing the controller's last, until its clock converges. <strong>Only then</strong> does it send its <code>hello</code>. The controller must answer <em>every</em> timeSync (a reply flag is not a reason to ignore one) and must <strong>not</strong> speak first. Once the camera's hello arrives, replying to it is the gate; the reply carries a null <code>controllerUuid</code> with <code>overrideUuid: true</code>. The settings suite that follows is <strong>ack-gated</strong>: message N+1 is released only when N is acknowledged.</p>
+<p><strong>PTZ</strong> rides a <em>second</em> WebSocket. The controller sends <code>EnablePtzControl</code> with its own URL; the camera dials back on the same path negotiating subprotocol <code>ptz1</code>. There is no absolute-move verb: a move is <em>configure a preset, then go to it</em> (<code>Preset</code> with <code>action:config</code> then <code>action:go</code>), and presets carry a focus value (stored, but not applied on recall), so the model is four axes. Position is both polled (<code>GetCurrentPosition</code>) and pushed (<code>EventMotorState</code>). The sentry patrol, MQTT commands and Osprey Assist take a per-camera movement lease. ONVIF (Frigate) and console moves do not; they are arbitrated instead. <code>arbitration.py</code> tags each move <code>auto</code>, <code>manual</code>, <code>patrol</code> or <code>assist</code> so a manual hold can hold off autotracking and an autotracker can take the camera from a patrol or Assist move that is still travelling.</p>
+<p><strong>Media</strong> is pushed, not pulled. Arming a track with a <code>destinations</code> address makes the camera dial it and write <code>extendedFlv</code>, FLV with 20 bytes between tags instead of 4, HEVC under codec id 8 (or H.264 under id 7), AAC-LC 16 kHz. The sequence header is not a standard <code>hvcC</code>/<code>avcC</code>; the parameter sets are length-prefixed and config is signalled by the FLV frame type. Each track carries the codec it was armed for, and the camera encodes <code>h264</code>, <code>h265</code> and <code>mjpg</code> natively. Osprey arms H.264 on all three channels by default, because Home Assistant's ONVIF integration requires an H.264 profile; any channel can be set to H.265. <code>flv</code>/<code>hevc</code>/<code>avc</code>/<code>annexb</code> in <a href="https://github.com/rjmotion/pyunifiwire"><code>pyunifiwire</code></a> handle all of this.</p>
+<p><strong>Snapshots</strong> are pushed too: the controller sends <code>GetRequest</code> with a one-time <code>:7444</code> upload URL and the camera POSTs the JPEG back.</p>
+<p><strong>Custody.</strong> A camera that already belongs to a controller reconnects to whoever holds <code>:7442</code> but refuses commands: taking the socket is not taking the camera. It has to be <em>told</em> to adopt a new controller: <code>custody.py</code> asks the resident controller to release it, and <code>manage.py</code> POSTs <code>/api/1.2/manage</code> to point it here.</p>
+<h2 id="north-the-onvif-camera">North: the ONVIF camera<a class="anchor-link" href="#north-the-onvif-camera" aria-label="Link to section">#</a></h2>
+<p>The adopted <code>Camera</code> model is rendered as ONVIF: Device, Media, PTZ, Events and Imaging over SOAP; WS-Discovery so clients find it; and an RTSP server that re-packetises the pushed H.265 or H.264 (RFC 7798 / RFC 6184) and AAC as standard RTP, with one media profile per armed track so a client picks the codec it wants. PTZ maps the ONVIF move and preset operations onto the <code>ptz1</code> channel: normalised −1..1 coordinates in, motor units out, clamped to the camera's own announced ranges.</p>
+<p>Two things a schema-validating client (Home Assistant uses <code>python-onvif-zeep</code>) demands that hand-formed SOAP does not: XML element order matters (the ONVIF <code>Capabilities</code> and profile structures are strict sequences, and out-of-order elements are silently dropped), and a media profile must embed a <code>PTZConfiguration</code> for PTZ to be offered at all.</p>
+<p>The north face can serve the same camera twice. The <strong>primary persona</strong> is the camera with PTZ; the <strong>media persona</strong> is the same media with no PTZ at all, for a recorder such as UniFi Protect that must never move the head. They are two <em>devices</em>, not two names for one: each derives its own serial, MAC, hostname, endpoint UUID and friendly name, so an NVR records them separately. WS-Discovery answers with one ProbeMatch per persona, the media persona first, so a client that takes the first match adopts the one that cannot move the camera. The reply is kept inside one datagram, because a discovery message larger than the path MTU is fragmented, and fragments get dropped.</p>
+<p>The RTSP side serves several clients at once without letting one of them hold up the rest. A track the camera is not pushing answers 503 and playing sessions on it end with an RTCP BYE after <code>STALL_TEARDOWN</code> seconds of silence. Each client has a bounded queue that falls back to the next keyframe instead of stalling ingest, and is dropped if a write stays blocked for <code>SEND_TIMEOUT</code>. New clients start on a keyframe with parameter sets in band, and each track sends RTCP sender reports every couple of seconds.</p>
+<h2 id="testing">Testing<a class="anchor-link" href="#testing" aria-label="Link to section">#</a></h2>
+<p>Each layer is tested without the one below it, and the assembled whole is tested against a fake peer:</p>
+<ul><li><strong>layer</strong>: model arithmetic, the settings suite, PTZ encoding, RTP fragmentation, SOAP parsing, discovery filtering. No I/O.</li><li><strong>adoption</strong>: the real <code>Controller</code> against a fake socket, so the sequencing rules (the timeSync ping-pong, ack-gating, the PTZ-channel request) are executed rather than described.</li><li><strong>stack</strong>: every server on ephemeral ports, a fake camera adopting over real TLS, then the ONVIF face checked against it.</li><li><strong>acceptance</strong> (<a href="https://github.com/grayslawson/osprey/tree/main/harness"><code>harness/</code></a>): a real ONVIF client (<code>python-onvif-zeep</code>, the Home Assistant stack) walking the onboarding and the full PTZ surface against a live Osprey, verified against a fake peer and a real G5 PTZ.</li></ul>
+<h2 id="not-built">Not built<a class="anchor-link" href="#not-built" aria-label="Link to section">#</a></h2>
+<p>Talkback (AAC out over UDP <code>:7004</code>), MJPEG <code>:7551</code>, applying Imaging settings, and a wire-level preset delete (<code>RemovePreset</code> currently forgets the slot locally only).</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

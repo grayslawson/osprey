@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troubleshooting and Diagnostics · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="When something misbehaves, work from facts outward: run osprey doctor, inspect /healthz and the Console Health tab, then check the specific symptom below. Or from a source checkout: It validates configuration syntax, por…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html" class="active">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Troubleshooting-and-Diagnostics.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Troubleshooting-and-Diagnostics.md">Edit on GitHub</a></div><h1 id="troubleshooting-and-diagnostics">Troubleshooting and Diagnostics</h1>
+<p>When something misbehaves, work from facts outward: run <code>osprey doctor</code>, inspect <code>/healthz</code> and the Console <strong>Health</strong> tab, then check the specific symptom below.</p>
+<h2 id="first-stops">First stops<a class="anchor-link" href="#first-stops" aria-label="Link to section">#</a></h2>
+<h3 id="1-run-osprey-doctor">1. Run <code>osprey doctor</code><a class="anchor-link" href="#1-run-osprey-doctor" aria-label="Link to section">#</a></h3>
+<pre><code class="language-sh">docker compose -f compose.release.yaml exec osprey osprey doctor</code></pre>
+<p>Or from a source checkout:</p>
+<pre><code class="language-sh">./scripts/osprey doctor</code></pre>
+<p>It validates configuration syntax, ports, TLS certificate state, camera reachability, RTSP/ONVIF endpoints, and security posture with stable exit codes.</p>
+<h3 id="2-query-health-metrics-endpoints">2. Query health &amp; metrics endpoints<a class="anchor-link" href="#2-query-health-metrics-endpoints" aria-label="Link to section">#</a></h3>
+<p>All three are read-only and never expose MAC addresses, IPs, preset names, or credentials:</p>
+<table><thead><tr><th>Endpoint</th><th>Purpose</th></tr></thead><tbody><tr><td><code>GET http://&lt;host&gt;:8000/healthz</code></td><td>Overall health (<code>200</code> healthy / <code>503</code> unhealthy), <code>version</code>, per-track <code>last_frame_age</code>, <code>ptz.recovery</code></td></tr><tr><td><code>GET http://&lt;host&gt;:8000/readyz</code></td><td>Readiness probe for orchestrators</td></tr><tr><td><code>GET http://&lt;host&gt;:8000/metrics</code></td><td>Prometheus-format counters and gauges</td></tr></tbody></table>
+<h3 id="3-tail-recent-logs">3. Tail recent logs<a class="anchor-link" href="#3-tail-recent-logs" aria-label="Link to section">#</a></h3>
+<pre><code class="language-sh">docker compose -f compose.release.yaml logs --tail 200 osprey</code></pre>
+<h2 id="common-symptoms-fixes">Common symptoms &amp; fixes<a class="anchor-link" href="#common-symptoms-fixes" aria-label="Link to section">#</a></h2>
+<h3 id="camera-never-connects-camera-false">Camera never connects (<code>&quot;camera&quot;: false</code>)<a class="anchor-link" href="#camera-never-connects-camera-false" aria-label="Link to section">#</a></h3>
+<ul><li><strong>Not adopted yet</strong>: run the setup wizard's adopt step or <code>osprey adopt --camera 192.0.2.20</code> (<code>ubnt</code>/<code>ubnt</code> after factory reset).</li><li><strong>Still managed by Protect</strong>: remove it from Protect, factory-reset the camera, adopt into Osprey, then run <code>osprey protect-guard</code>.</li><li><strong>Blocked ports / VLAN</strong>: verify TCP <code>7442</code>, <code>7444</code>, and <code>7550</code> are open from the camera subnet to <code>OSPREY_HOST</code>.</li><li><strong>Bridged container</strong>: camera scans (<code>UDP 10001</code>) and WS-Discovery (<code>UDP 3702</code>) do not cross Docker bridges. Use host networking, or enter the camera IP and click <strong>Look up</strong> in the wizard.</li><li><strong>Allow-list mismatch</strong>: check logs for <code>rejected unregistered camera</code> or <code>rejecting media ingest from unregistered peer</code>.</li></ul>
+<h3 id="no-video-or-503-service-unavailable">No video or <code>503 Service Unavailable</code><a class="anchor-link" href="#no-video-or-503-service-unavailable" aria-label="Link to section">#</a></h3>
+<ul><li>RTSP returns <code>503</code> with <code>Retry-After</code> until the camera pushes its first frame on TCP <code>7550</code>. Tracks silent for 30 s mark <code>/healthz</code> as <code>degraded</code>.</li><li><code>404</code> on <code>/video3</code> usually means only <code>video1</code> and <code>video2</code> are armed (the Home Assistant app default).</li><li>Test directly from the Frigate host:</li></ul>
+<pre><code class="language-sh">ffprobe -rtsp_transport tcp rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video2</code></pre>
+<ul><li>Home Assistant ONVIF errors with <code>&quot;no H.264 streams available&quot;</code>: switch at least one track to <code>h264</code> in Settings.</li></ul>
+<h3 id="frigate-autotracking-stops-or-fights-manual-hold">Frigate autotracking stops or fights manual hold<a class="anchor-link" href="#frigate-autotracking-stops-or-fights-manual-hold" aria-label="Link to section">#</a></h3>
+<ul><li>Check the <strong>Lease Pill</strong> in the console.</li><li>Confirm Frigate's ONVIF username is <code>frigate</code> (or listed in <code>ptz.autotrack_users</code>). Pre-<code>0.9.0b7</code> installs defaulted to <code>osprey</code>.</li><li>Confirm <code>onvif.tls_insecure: false</code> in Frigate YAML.</li><li>Verify a <code>home</code> preset exists and matches <code>return_preset</code>.</li></ul>
+<h3 id="ptz-motor-state-timeout"><code>PTZ motor state timeout</code><a class="anchor-link" href="#ptz-motor-state-timeout" aria-label="Link to section">#</a></h3>
+<p>Logged when a move runs 15 s without an idle report. The motor state becomes <code>UNKNOWN</code> while Osprey polls <code>GetCurrentPosition</code>. If it persists:</p>
+<ol><li>Click <strong>Recover PTZ</strong> on the Live tab to recycle the <code>ptz1</code> channel.</li><li>Check <code>/healthz</code> for <code>ptz.unanswered_position_requests</code> and <code>ptz.recovery</code>.</li><li>Look for <code>PTZ watchdog:</code> in logs (Osprey attempts channel recovery before ever requesting a camera reboot, capped at twice).</li></ol>
+<h3 id="soft-out-of-focus-picture-on-g5-ptz">Soft / out-of-focus picture on G5 PTZ<a class="anchor-link" href="#soft-out-of-focus-picture-on-g5-ptz" aria-label="Link to section">#</a></h3>
+<p>Measured hardware issue on G5 PTZ: zoom nudges and ISP <code>focusPosition</code> calls do not reliably recover a stuck soft lens, whereas a camera reboot does. Osprey Assist guards preset re-aims with visual before/after sharpness checks so it never saves a softer preset.</p>
+<h2 id="getting-help">Getting help<a class="anchor-link" href="#getting-help" aria-label="Link to section">#</a></h2>
+<p>When opening a GitHub issue, attach a redacted <code>osprey probe</code> bundle (never a raw <code>--dump</code> file) and strip all passwords, private IPs, MAC addresses, and recordings.</p>
+<ul><li><a href="../docs/troubleshooting.html">Full Troubleshooting Guide (<code>docs/troubleshooting.md</code>)</a></li><li><a href="../docs/faq.html">FAQ (<code>docs/faq.md</code>)</a></li><li><a href="../docs/ptz-health.html">PTZ Health (<code>docs/ptz-health.md</code>)</a></li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

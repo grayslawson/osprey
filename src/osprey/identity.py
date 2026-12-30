@@ -67,7 +67,7 @@ def hostname_label(name: str) -> str:
 
 def interface_mac(name: str, sysfs: str = SYSFS_NET) -> str | None:
     """The MAC of a local interface (Linux sysfs), or None when unavailable."""
-    if _IFACE_RE.fullmatch(name) is None:
+    if name in (".", "..") or _IFACE_RE.fullmatch(name) is None:
         return None
     try:
         value = (Path(sysfs) / name / "address").read_text(encoding="ascii").strip()

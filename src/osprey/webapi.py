@@ -353,18 +353,34 @@ class _Request:
     query: dict[str, list[str]]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward the Assist bearer token across an HTTP redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+_ASSIST_OPENER: Final = urllib.request.build_opener(_NoRedirect())
+
+
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"non-standard JSON value: {token}")
+
+
 class WebApp:
     """Owns ``/``, ``/ui/*``, ``/api/v1/*`` and ``/cameras/<id>/`` redirects."""
 
     def __init__(self, server: "OnvifServer", web_root: Path = WEB_ROOT) -> None:
         self.server = server
         self.web_root = web_root
-        self.poll_interval = 0.1       # PTZ coalescing period (10 Hz)
         self.streams_interval = 2.0
         self.heartbeat_interval = 15.0
         self.max_sse_clients = MAX_SSE_CLIENTS
         self._stopping = threading.Event()
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._wake_seq = 0
+        self._auth_seq = 0
         self._sse_clients = 0
         self._thumbs: OrderedDict[tuple[int, int], bytes] = OrderedDict()
         self._static: dict[str, tuple[tuple[int, int], bytes, str]] = {}
@@ -386,6 +402,7 @@ class WebApp:
 
     def close(self) -> None:
         self._stopping.set()
+        self._wake()
 
     # ------------------------------------------------------------- routing
 
@@ -539,9 +556,12 @@ class WebApp:
             return
         try:
             with manager.gate.lease("assist", camera.mac):
+                self._wake()
                 yield
         except BlockingIOError:
             raise ApiError(HTTPStatus.CONFLICT, "ptz_busy", "another producer is moving the camera") from None
+        finally:
+            self._wake()
 
     def _assist_fetch(self, method: str, rest: str, data: bytes | None,
                       limit: int = assist_scope.PROXY_MAX_BYTES) -> tuple[int, str, bytes]:
@@ -555,7 +575,7 @@ class WebApp:
                      "Content-Type": "application/json", "Accept": "application/json, image/jpeg, image/png"},
         )
         try:
-            with urllib.request.urlopen(upstream, timeout=assist_scope.PROXY_TIMEOUT_SEC) as reply:  # noqa: S310
+            with _ASSIST_OPENER.open(upstream, timeout=assist_scope.PROXY_TIMEOUT_SEC) as reply:  # noqa: S310
                 status, kind, payload = reply.status, reply.headers.get("Content-Type", ""), reply.read(limit + 1)
         except urllib.error.HTTPError as exc:
             status, kind, payload = exc.code, exc.headers.get("Content-Type", ""), exc.read(limit + 1)
@@ -581,7 +601,7 @@ class WebApp:
             parsed = self._read_json(h)
             data = json.dumps(parsed, separators=(",", ":")).encode()
         query = "&".join(
-            f"{quote(key)}={quote(value[0])}" for key, value in sorted(request.query.items())
+            f"{quote(key, safe='')}={quote(value[0], safe='')}" for key, value in sorted(request.query.items())
             if key in assist_scope.PROXY_QUERY and value
         )
         status, kind, payload = self._assist_fetch(request.method, rest + (f"?{query}" if query else ""),
@@ -979,6 +999,7 @@ class WebApp:
             manager.configure(mac, sentry_config)
         except ValueError as exc:
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid", str(exc)) from None
+        self._wake()
         return HTTPStatus.OK, manager.snapshot(mac)
 
     def sentry_hold(self, services: "Services", data: object) -> tuple[HTTPStatus, dict[str, object]]:
@@ -991,11 +1012,13 @@ class WebApp:
         if not isinstance(reason, str) or len(reason) > 64:
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid", "reason must be text of at most 64 characters")
         held = manager.hold(mac, float(seconds or 1.0), reason)
+        self._wake()
         return HTTPStatus.OK, {"ok": True, "held": held, "remaining_sec": round(manager.hold_remaining(mac), 1)}
 
     def sentry_release(self, services: "Services") -> tuple[HTTPStatus, dict[str, object]]:
         manager = self._sentry_manager(services)
         manager.release(self._sentry_mac(services))
+        self._wake()
         return HTTPStatus.OK, {"ok": True}
 
     def sentry_dwell(self, services: "Services", data: object) -> tuple[HTTPStatus, dict[str, object]]:
@@ -1014,11 +1037,13 @@ class WebApp:
             dwell[name] = float(value)
         ttl = self._float(fields, "ttl_sec", 1.0, MAX_DWELL_TTL_SEC) or 1.0
         applied = manager.set_dwell(mac, dwell, ttl)
+        self._wake()
         return HTTPStatus.OK, {"ok": True, "applied": applied or {}, "ttl_sec": ttl}
 
     def sentry_dwell_clear(self, services: "Services") -> tuple[HTTPStatus, dict[str, object]]:
         manager = self._sentry_manager(services)
         manager.clear_dwell(self._sentry_mac(services))
+        self._wake()
         return HTTPStatus.OK, {"ok": True}
 
     def sentry_delete(self, services: "Services") -> tuple[HTTPStatus, dict[str, object]]:
@@ -1028,6 +1053,7 @@ class WebApp:
             raise ApiError(HTTPStatus.NOT_FOUND, "no_sentry",
                            "this camera has no idle patrol configured")
         manager.remove(mac)
+        self._wake()
         return HTTPStatus.OK, {"ok": True}
 
     @staticmethod
@@ -1102,6 +1128,19 @@ class WebApp:
             "status": ptz_state(camera, enabled=services.ptz_enabled)["status"],
         }
 
+    def _live_ws_allowed(self, services: "Services") -> bool:
+        """True when raw WebCodecs ``/live`` can currently be served for this camera."""
+        if self._zone_list(services):
+            return False
+        camera = services.backend.camera()
+        if camera is None:
+            return False
+        track = next((t for t in camera.tracks if t.codec.value == "h264"), None)
+        if track is None:
+            return False
+        stream = services.backend.video_stream(track.name)
+        return stream is not None and livews.why_not(stream) is None
+
     def state(self, camera_id: str, services: "Services") -> dict[str, object]:
         """The full snapshot sent as the first SSE ``state`` event."""
         camera = services.backend.camera()
@@ -1137,6 +1176,7 @@ class WebApp:
                 "preview": f"{media}preview/{quote(preview, safe='')}" if preview else None,
                 "snapshot": f"api/v1/cameras/{quote(camera_id, safe='')}/snapshot.jpg",
                 "legacy": f"{media}legacy",
+                "live_ws": self._live_ws_allowed(services),
             },
             "endpoints": {
                 "onvif": services.address("/onvif/device_service"),
@@ -1320,14 +1360,18 @@ class WebApp:
         else:
             settings = self._isp_settings(data)
         self._ptz_camera(services)
-        return HTTPStatus.OK, {"acked": services.backend.change_isp(settings)}
+        acked = services.backend.change_isp(settings)
+        self._wake()
+        return HTTPStatus.OK, {"acked": acked}
 
     @staticmethod
     def _isp_settings(data: object) -> dict[str, object]:
         if not isinstance(data, dict) or len(data) > 32:
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid", "expected a JSON object of ISP settings")
         for key, value in data.items():
-            if not isinstance(value, (str, int, float, bool)) or not re.fullmatch(r"[A-Za-z0-9]{1,40}", key):
+            if (not isinstance(value, (str, int, float, bool))
+                    or (isinstance(value, float) and not math.isfinite(value))
+                    or not re.fullmatch(r"[A-Za-z0-9]{1,40}", key)):
                 raise ApiError(HTTPStatus.BAD_REQUEST, "invalid", f"bad ISP setting {key!r}")
         return data
 
@@ -1601,6 +1645,10 @@ class WebApp:
         self._drain(h)
         if principal[0] not in ("anonymous", "ingress"):
             self.server.services.auth.logout(principal[0])
+        with self._cond:
+            self._auth_seq += 1
+            self._wake_seq += 1
+            self._cond.notify_all()
         self._send_json(h, HTTPStatus.OK, {"authenticated": False},
                         headers=(("Set-Cookie", h.session_cookie("", max_age=0)),))
 
@@ -1644,7 +1692,7 @@ class WebApp:
         if h.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise ApiError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "content_type", "Content-Type must be application/json")
         try:
-            return json.loads(raw.decode("utf-8")) if raw else {}
+            return json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant) if raw else {}
         except (ValueError, UnicodeDecodeError):
             raise ApiError(HTTPStatus.BAD_REQUEST, "invalid_json", "request body is not valid JSON") from None
 
@@ -1731,10 +1779,18 @@ class WebApp:
                     self._sse_clients -= 1
 
     def _wake(self) -> None:
-        """Hint that state changed (reserved for push-based producers)."""
+        """Wake every waiting SSE stream immediately."""
+        with self._cond:
+            self._wake_seq += 1
+            self._cond.notify_all()
+
+    def notify(self) -> None:
+        """Notify waiting SSE streams that camera, log, preset or signal state changed."""
+        self._wake()
 
     def _emit_presets(self) -> None:
-        """Preset changes are picked up by each stream's diff; kept as a seam."""
+        """Wake SSE streams after a preset or privacy change."""
+        self._wake()
 
     def _events(self, request: _Request) -> None:
         h = request.handler
@@ -1771,6 +1827,9 @@ class WebApp:
             h.wfile.flush()
 
         logs = services.logs
+        with self._cond:
+            wake_seq = self._wake_seq
+            auth_seq = self._auth_seq
         # Take the log cursor before the state snapshot: a record logged while
         # the snapshot is built or sent is then delivered, not skipped.
         seq = logs.last_seq if last_seq is None else last_seq
@@ -1780,6 +1839,7 @@ class WebApp:
         last_ptz = state["ptz"]
         last_health = state["health"]
         last_presets = state["presets"]
+        last_assist_signals = state["assist_signals"]
         last_adopted = state["camera"] is not None and bool(
             isinstance(state["camera"], dict) and state["camera"].get("adopted"))
         last_connected = state["camera"] is not None and bool(
@@ -1792,7 +1852,7 @@ class WebApp:
         peer = self._peer(h)
         ingress = bool(websecurity.ingress_prefix(h.headers))
         token_auth = self._bearer(h) is not None  # the Assist token has no session to expire
-        while not self._stopping.wait(self.poll_interval):
+        while not self._stopping.is_set():
             now = time.monotonic()
             frames: list[bytes] = []
             camera = services.backend.camera()
@@ -1800,6 +1860,10 @@ class WebApp:
             if _changed(ptz, last_ptz, ignore=("updated_at",)):
                 frames.append(sse_frame("ptz", ptz))
                 last_ptz = ptz
+            signals = self.assist_signals(services)
+            if _changed(signals, last_assist_signals):
+                frames.append(sse_frame("assist_signals", signals))
+                last_assist_signals = signals
             for entry in logs.since(seq, minimum, limit=200):
                 seq = max(seq, int(str(entry.get("seq", seq))))
                 frames.append(sse_frame("log", entry, event_id=seq))
@@ -1820,7 +1884,11 @@ class WebApp:
                 if health != last_health:
                     frames.append(sse_frame("health", health))
                     last_health = health
-            if not token_auth and now - last_auth >= min(self.heartbeat_interval, 5.0):
+            with self._cond:
+                current_auth_seq = self._auth_seq
+            auth_interval = min(self.heartbeat_interval, 5.0)
+            if not token_auth and (current_auth_seq != auth_seq or now - last_auth >= auth_interval):
+                auth_seq = current_auth_seq
                 last_auth = now
                 if services.auth.principal(cookie, peer=peer, ingress=ingress) is None:
                     write(sse_frame("session", {"authenticated": False}))
@@ -1830,6 +1898,14 @@ class WebApp:
             if frames:
                 write(b"".join(frames))
                 last_write = now
+            deadline = min(last_streams + self.streams_interval, last_write + self.heartbeat_interval)
+            if not token_auth:
+                deadline = min(deadline, last_auth + auth_interval)
+            wait_sec = max(0.0, deadline - time.monotonic())
+            with self._cond:
+                if not self._stopping.is_set() and self._wake_seq == wake_seq:
+                    self._cond.wait(timeout=wait_sec)
+                wake_seq = self._wake_seq
 
 
 def _is_busy(refusal: str) -> bool:

@@ -393,3 +393,39 @@ def test_rtsp_server_challenges_clients_when_digest_auth_is_configured() -> None
         if client is not None:
             client.close()
         server.stop()
+
+
+def test_parse_transport_rejects_duplicate_interleaved_channel() -> None:
+    assert rtsp.parse_transport("RTP/AVP/TCP;unicast;interleaved=0-0") is None
+
+
+def test_request_track_ignores_query_string() -> None:
+    req = rtsp.Request(method="SETUP", uri="rtsp://host/video1/trackID=1?token=abc", headers={})
+    assert req.track == 1
+
+
+def test_udp_pair_supports_ipv4_and_ipv6() -> None:
+    import pytest
+
+    rtp4, rtcp4 = rtsp.udp_pair("127.0.0.1")
+    try:
+        assert rtp4.family == socket.AF_INET
+        assert rtcp4.family == socket.AF_INET
+        p4 = rtp4.getsockname()[1]
+        assert p4 % 2 == 0 and rtcp4.getsockname()[1] == p4 + 1
+    finally:
+        rtp4.close()
+        rtcp4.close()
+
+    try:
+        rtp6, rtcp6 = rtsp.udp_pair("::1")
+    except OSError:
+        pytest.skip("IPv6 loopback unavailable in this environment")
+    try:
+        assert rtp6.family == socket.AF_INET6
+        assert rtcp6.family == socket.AF_INET6
+        p6 = rtp6.getsockname()[1]
+        assert p6 % 2 == 0 and rtcp6.getsockname()[1] == p6 + 1
+    finally:
+        rtp6.close()
+        rtcp6.close()

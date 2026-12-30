@@ -198,3 +198,18 @@ def test_assist_calls_that_overlap_share_the_lease_and_others_stay_out() -> None
         with pytest.raises(BlockingIOError):
             with gate.lease("assist", "cam"):
                 pass
+
+
+def test_sentry_patrol_rejects_non_finite_timings() -> None:
+    patrol = SentryPatrol(goto_preset=lambda _n: True, tracking_active=lambda: False, camera_idle=lambda: True, interval_sec=10)
+    with pytest.raises(ValueError):
+        SentryPatrol(goto_preset=lambda _n: True, tracking_active=lambda: False, camera_idle=lambda: True, interval_sec=float("nan"))
+    with pytest.raises(ValueError):
+        patrol.configure([PatrolPoint("a", dwell_sec=float("nan"))])
+    patrol.configure([PatrolPoint("a", dwell_sec=10)])
+    with pytest.raises(ValueError):
+        patrol.hold(float("inf"))
+    with pytest.raises(ValueError):
+        patrol.set_dwell({"a": float("nan")}, 10.0)
+    with pytest.raises(ValueError):
+        patrol.set_dwell({"a": 10.0}, float("inf"))

@@ -22,7 +22,6 @@ jobs:
       - name: Validate npm package metadata
         working-directory: packaging/npm
         run: |
-          npm install --ignore-scripts --package-lock=false
           node --check bin/osprey.js
           node bin/osprey.js --help
           npm pack --dry-run
@@ -32,5 +31,5 @@ jobs:
         # Parse-only check: no build and no network fetch of nixpkgs. The
         # VM test in the flake runs in nixos-vm.yml.
         run: |
-          docker run --rm -v "$PWD:/src" -w /src nixos/nix:2.24.10 \
-            sh -c 'for f in flake.nix package.nix nix/osprey.nix; do nix-instantiate --parse "$f" >/dev/null; done'
+          docker run --rm -v "$PWD:/src" -w /src nixos/nix:2.24.10@sha256:a09d508c2e46d3a4c7205ff3fa0d506d626a5a966c31e879df7efe737e22f003 \
+            sh -c 'for f in flake.nix package.nix nix/osprey.nix nix/vm-test.nix; do nix-instantiate --parse "$f" >/dev/null; done'

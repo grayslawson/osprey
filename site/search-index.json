@@ -1,0 +1,261 @@
+[
+  {
+    "title": "Osprey documentation",
+    "section": "Docs",
+    "url": "docs/README.html",
+    "headings": "Set up · Use with Frigate and Protect · Operate · Develop",
+    "excerpt": "When behavior changes, update the guide that covers it and add new guides to this index. Keep credentials, private addresses and recordings out of every page."
+  },
+  {
+    "title": "API reference",
+    "section": "Docs",
+    "url": "docs/api.html",
+    "headings": "Operator API · Sign in · Conventions · Routes · ptz/move · Sentry bodies · Osprey Assist routes · Server sent events · Limits · Health and metrics",
+    "excerpt": "Osprey has four network surfaces. This page covers the HTTP ones that you script against. ONVIF is a standard, so the table at the end only lists where Osprey serves it. There is no OpenAPI file. The routes below come fr…"
+  },
+  {
+    "title": "Osprey architecture",
+    "section": "Docs",
+    "url": "docs/architecture.html",
+    "headings": "South: being the controller · North: the ONVIF camera · Testing · Not built",
+    "excerpt": "Osprey is a UniFi controller on one side and a standard ONVIF camera on the other. The whole design is organised around keeping those two faces from knowing about each other. The device model (model.py) is the seam. Nort…"
+  },
+  {
+    "title": "Osprey Assist",
+    "section": "Docs",
+    "url": "docs/assist.html",
+    "headings": "What it does · Turn it on · Autonomy · Self-tuning presets · What it will not do · Approving · Models · One model per question · Compare models · Data and privacy",
+    "excerpt": "Osprey Assist watches the camera's picture, spots glare, blur, bad exposure and noise, and proposes a fix. You approve it in the console or in Home Assistant, or you let Assist apply it within limits and undo it when it…"
+  },
+  {
+    "title": "Authentication",
+    "section": "Docs",
+    "url": "docs/authentication.html",
+    "headings": "Console password · Sessions, CSRF and throttling · Home Assistant ingress · Operator logs · Multiple ONVIF principals",
+    "excerpt": "This page covers the console password, sessions, Home Assistant ingress and ONVIF users. Port exposure and RTSP are in security. The setup wizard sets the password for you. To set it by hand, generate a PBKDF2 hash from…"
+  },
+  {
+    "title": "Camera models",
+    "section": "Docs",
+    "url": "docs/camera-models.html",
+    "headings": "Privacy zones · Firmware · Help add a model: osprey probe · What a maintainer does with a bundle",
+    "excerpt": "Osprey never writes a privacy mask to a camera. The G5 PTZ offers privacy zones in UniFi Protect, but the controller messages Osprey speaks and has measured (video, ISP, device, OSD, sound and LED, smart detect, audio ev…"
+  },
+  {
+    "title": "Configuration",
+    "section": "Docs",
+    "url": "docs/configuration.html",
+    "headings": "Config file · Ports · Cameras · PTZ · Sentry · MQTT · PTZ speed · ONVIF identity · Discovery · Environment variables",
+    "excerpt": "Osprey reads settings from three places. A command-line flag beats the config file, and the config file beats the built-in default. Secrets come from environment variables or files, never from flags. osprey.json holds no…"
+  },
+  {
+    "title": "Osprey controller",
+    "section": "Docs",
+    "url": "docs/development.html",
+    "headings": "Verified on hardware · Data flow · Run from source · Configuration · Testing without a camera · Real video without a camera · A real ONVIF client · Testing with the real camera · Protocol notes · Licence",
+    "excerpt": "The controller is the osprey package in src/osprey/. It plays the part of a UniFi console for a UniFi PTZ camera: it accepts the camera's connection, runs adoption and the settings the camera expects, receives the video…"
+  },
+  {
+    "title": "FAQ",
+    "section": "Docs",
+    "url": "docs/faq.html",
+    "headings": "Do I need Frigate? · Why can't Frigate talk to the camera directly? · Do I lose UniFi Protect? · Which cameras work? · Is it safe to expose to the Internet? · Does it transcode video? · Why does Home Assistant say \"no H.264 streams available\"? · Can it run several cameras? · Does it need Docker? · What breaks it?",
+    "excerpt": "No. Osprey serves the camera as a standard ONVIF device with RTSP streams, so VLC, ffplay and Home Assistant's ONVIF integration work with it too. Frigate is what Osprey was built for, because Frigate's autotracking need…"
+  },
+  {
+    "title": "Frigate connection settings",
+    "section": "Docs",
+    "url": "docs/frigate-connection.html",
+    "headings": "",
+    "excerpt": "Osprey stores a Frigate base URL for the console's Health check and links. It never installs, starts, configures or calls Frigate's API to change anything. Signed-in operators can read or change it: The POST needs the se…"
+  },
+  {
+    "title": "Frigate",
+    "section": "Docs",
+    "url": "docs/frigate-integration.html",
+    "headings": "Camera entry · Detect and record on different tracks · Codecs · Frigate URL in the console · Check the connection · Presets · Autotracking · Calibration · Manual control and autotracking",
+    "excerpt": "Osprey is not an NVR. Run Frigate as you already do, and add Osprey to it as an ONVIF camera with an RTSP stream. Use Osprey's address, not the physical camera's. Frigate sends PTZ commands to Osprey, and Osprey moves th…"
+  },
+  {
+    "title": "Installation",
+    "section": "Docs",
+    "url": "docs/installation.html",
+    "headings": "Before you start · Container image · First run · Host and bridge networking · Manual setup · ONVIF authentication · Rootless Podman · Your own configuration file · Point the camera at Osprey · Add the camera to Frigate",
+    "excerpt": "Osprey runs as one service next to an existing Frigate. It does not install, configure or run Frigate. Pick one install path: Every path uses the same ports. The camera connects to Osprey on TCP 7442 (control, TLS), 7444…"
+  },
+  {
+    "title": "MQTT",
+    "section": "Docs",
+    "url": "docs/mqtt.html",
+    "headings": "Commands · State and events",
+    "excerpt": "MQTT is off by default. When enabled, Osprey connects to your broker as a client; it does not run a broker. The bridge needs the paho-mqtt package, which the container image includes and the wheel installs with osprey-pt…"
+  },
+  {
+    "title": "Multiple cameras",
+    "section": "Docs",
+    "url": "docs/multi-camera.html",
+    "headings": "",
+    "excerpt": "One Osprey process can serve several cameras. List each one's MAC, display name and optional IP hint in osprey.json: MACs are normalised and must be unique; separators are optional. With a list present, Osprey rejects an…"
+  },
+  {
+    "title": "NixOS",
+    "section": "Docs",
+    "url": "docs/nixos.html",
+    "headings": "Options · Assist · Networking · Checks",
+    "excerpt": "flake.nix exports packages.<system>.default and nixosModules.default. The package builds from the source tree, with its version from VERSION. The module runs Osprey as a hardened DynamicUser systemd service: Add the flak…"
+  },
+  {
+    "title": "Onboarding checks",
+    "section": "Docs",
+    "url": "docs/onboarding-runbook.html",
+    "headings": "Preflight a checkout · Keep secrets out of the config · Deployment boundary · Setup wizard recovery",
+    "excerpt": "Run these before connecting a camera. They are local and read-only: they adopt no camera, change no Protect or Frigate setting and read no secret. From the repository root, confirm you are on the revision you mean to run…"
+  },
+  {
+    "title": "Operator console",
+    "section": "Docs",
+    "url": "docs/operator-ui.html",
+    "headings": "Routes · Overview · Camera free pill and Cameras · Live · Patrol · Assist tab · Insights tab · Privacy zones · Frigate masks (asked first, every time) · Backup and restore",
+    "excerpt": "Osprey serves a browser app at / on the ONVIF port (8000 by default). It needs an admin password; see authentication. The app has no build step. Preact, htm and signals are vendored under src/osprey/web/vendor with pinne…"
+  },
+  {
+    "title": "UniFi Protect alongside Frigate",
+    "section": "Docs",
+    "url": "docs/protect-dual-adoption.html",
+    "headings": "A: the media persona · Its own identity · Discovery · Adopt it in Protect · B: one device, two users · Letting Protect move the camera · Tell the entries apart · Debugging an ONVIF client · Test without hardware",
+    "excerpt": "A UniFi camera has one native controller at a time. When Osprey is that controller, Protect cannot natively adopt the same camera. Protect can still record it, by adopting Osprey as a third-party ONVIF camera that serves…"
+  },
+  {
+    "title": "Protect guard",
+    "section": "Docs",
+    "url": "docs/protect-guard.html",
+    "headings": "With osprey protect-guard · By hand in UniFi Network · Protect on a separate NVR · Hand the camera back to Protect",
+    "excerpt": "A UniFi Protect console on the same network sees the camera through UniFi discovery and lists it under UniFi Devices with an Adopt button. One click takes the camera from Osprey: video and PTZ stop, and the camera has to…"
+  },
+  {
+    "title": "PTZ health, recovery and the home preset",
+    "section": "Docs",
+    "url": "docs/ptz-health.html",
+    "headings": "What can go wrong · Motion state rules · Watchdog and recovery · Health endpoint · Readiness endpoint · Home preset and persistence · Upgrade and rollback",
+    "excerpt": "How Osprey detects and recovers a stuck PTZ channel, what /healthz, /readyz and /metrics report, and how the home preset is created and kept. The camera opens a dedicated ptz1 WebSocket back to Osprey. That socket can st…"
+  },
+  {
+    "title": "Osprey quality map",
+    "section": "Docs",
+    "url": "docs/quality.html",
+    "headings": "Updating the ledger",
+    "excerpt": "This ledger records what each domain's tests prove. It does not claim that every integration is production-ready. Update a row when code, tests or supported installations change. When a row’s bar changes, include the rea…"
+  },
+  {
+    "title": "Security",
+    "section": "Docs",
+    "url": "docs/security.html",
+    "headings": "Secure mode and legacy mode · The camera's address · Network · What each port exposes · ONVIF authentication · RTSP authentication · Console · MQTT · Input limits · Secrets",
+    "excerpt": "Osprey's ONVIF and RTSP services speak to ordinary camera clients on the local network. Treat them as camera-network services, not Internet services. Osprey picks one of two modes the first time it starts and writes the…"
+  },
+  {
+    "title": "Sentry patrol",
+    "section": "Docs",
+    "url": "docs/sentry.html",
+    "headings": "How a patrol runs · When it stands down · Configuration · Runtime changes win · A different view at night · Pausing and reshaping the patrol at runtime · Frigate zones and autotracking · Tracking and focus: lessons from a real install · Operator console · REST API",
+    "excerpt": "Sentry moves an idle PTZ camera through a list of presets on a timer, so it covers more ground than one fixed view. When Frigate starts autotracking or a person takes control, the patrol stands down. When they let go, it…"
+  },
+  {
+    "title": "Survey",
+    "section": "Docs",
+    "url": "docs/survey.html",
+    "headings": "Start one · What you get · Autonomy · Yielding · Grid math · Scene layer · Data model · Model tasks · Interest · Proposals",
+    "excerpt": "Survey is the part of Osprey Assist that sets a camera up for you. You press one button. The camera sweeps its whole range, Assist stitches the pictures into a panorama and works out what each part shows. Then it propose…"
+  },
+  {
+    "title": "Telemetry and bug reporting",
+    "section": "Docs",
+    "url": "docs/telemetry.html",
+    "headings": "Opting in and out · Inspecting what is sent · Automatic crash reports · Offline bug reports",
+    "excerpt": "Osprey does not send telemetry or crash reports unless you explicitly opt in. When disabled (the default), no background network requests are made and no crash hooks are installed. Enable telemetry with an https:// colle…"
+  },
+  {
+    "title": "Troubleshooting",
+    "section": "Docs",
+    "url": "docs/troubleshooting.html",
+    "headings": "The camera never connects · The camera connects but adoption does not finish · No video · PTZ motor state timeout · Frigate does not track · Image soft for hours on a G5 PTZ · Frigate gets 401 or cannot connect after an upgrade · The camera connects but video is refused · Everything is unhealthy right after the first start · Discovery does not find Osprey",
+    "excerpt": "Start with osprey doctor (see verify a deployment) and the console's Health tab. Then find your symptom below. The log commands assume the release Compose file; use journalctl -u osprey or your own log path elsewhere. /h…"
+  },
+  {
+    "title": "Uninstall and return to UniFi Protect",
+    "section": "Docs",
+    "url": "docs/uninstall.html",
+    "headings": "1. Remove what Osprey added around Protect · 2. Give the camera back · 3. Remove Osprey · Container · Home Assistant app · NixOS · Python wheel · Homebrew, Chocolatey and npm · Proxmox · 4. Clean up around it",
+    "excerpt": "This page takes the camera back to Protect and removes Osprey. Do the camera first, while Osprey is still running, so you can check each step. Osprey never flashes firmware or logs in to the camera over SSH. Adoption set…"
+  },
+  {
+    "title": "Upgrading",
+    "section": "Docs",
+    "url": "docs/upgrading.html",
+    "headings": "Before you upgrade · Container · Home Assistant app · NixOS · Python wheel · Move a legacy install to secure mode · Notes for older installs",
+    "excerpt": "Osprey keeps everything it needs between versions in its state directory: the certificate the camera trusts, osprey.json, the generated secrets, presets and patrols. Upgrading means running a newer image or package again…"
+  },
+  {
+    "title": "Osprey Wiki",
+    "section": "Wiki",
+    "url": "wiki/Home.html",
+    "headings": "Start here · How Osprey fits in your stack · Quick links",
+    "excerpt": "Welcome to the Osprey operator and engineering wiki. Osprey lets you run a UniFi G5 PTZ camera with Frigate autotracking and standard ONVIF/RTSP tooling, without UniFi Protect controlling the camera."
+  },
+  {
+    "title": "Architecture and Protocol",
+    "section": "Wiki",
+    "url": "wiki/Architecture-and-Protocol.html",
+    "headings": "The seam · Southbound: UniFi camera wire protocol (pyunifiwire) · 1. Discovery (UDP 10001) · 2. Control channel (TLS WebSocket :7442) · 3. PTZ subchannel (ptz1) · 4. Media ingest (TCP :7550, extendedFlv) · 5. Snapshot upload (TCP :7444) · Northbound: Dual-Persona ONVIF & RTSP · Zero-stall RTSP fanout · Arbitration & movement leases",
+    "excerpt": "Osprey is split cleanly down the middle around a typed device model (src/osprey/model.py). The north face exposes standard ONVIF and RTSP; the south face speaks the private UniFi camera wire protocol through pyunifiwire.…"
+  },
+  {
+    "title": "Assist and Survey",
+    "section": "Wiki",
+    "url": "wiki/Assist-and-Survey.html",
+    "headings": "Autonomy ladder · Local rules vs AI providers · Picture quality & night glare · Self-tuning presets · Panorama Survey pipeline · Frigate zone sync · Where you approve suggestions · Full references",
+    "excerpt": "Osprey Assist is an optional companion process shipped inside the same container image and Python wheel. It runs off until enabled, listens on 127.0.0.1:8090, and keeps Osprey's core controller completely independent. Su…"
+  },
+  {
+    "title": "Ecosystem",
+    "section": "Wiki",
+    "url": "wiki/Ecosystem.html",
+    "headings": "Core & companion projects · pyunifiwire · raptor-vision · Kestrel · Osprey Assist & Survey · Integration & distribution targets · Architecture relationship · Attribution",
+    "excerpt": "Osprey is designed as one clean, focused piece of a modular open-source stack for self-hosted UniFi PTZ cameras and Frigate NVR. The shared UniFi camera wire-protocol library bundled directly under pyunifiwire/. Zero hea…"
+  },
+  {
+    "title": "Frigate Autotracking Guide",
+    "section": "Wiki",
+    "url": "wiki/Frigate-Autotracking-Guide.html",
+    "headings": "Minimal Frigate camera block · Track resolutions and codecs · Presets and the home rule · Calibration · Arbitration and manual hold · Full reference",
+    "excerpt": "Osprey exposes your UniFi G5 PTZ as a standard ONVIF camera with zero-transcode RTSP streams. Frigate handles detection, recording, retention, and autotracking exactly as it would with any native ONVIF PTZ camera. The se…"
+  },
+  {
+    "title": "Hardware and Firmware",
+    "section": "Wiki",
+    "url": "wiki/Hardware-and-Firmware.html",
+    "headings": "Supported camera matrix · G5 PTZ optical & mechanical measurements · Firmware compatibility · Measured G5 PTZ focus behavior (2026-11-30) · Adding a new model with osprey probe · Platform support · Full reference",
+    "excerpt": "Hardware testing uncovered important quirks operators should know: osprey probe is strictly read-only. It sends a single UDP 10001 discovery probe and parses a message dump, outputting a redacted JSON bundle safe to atta…"
+  },
+  {
+    "title": "Security and Networking",
+    "section": "Wiki",
+    "url": "wiki/Security-and-Networking.html",
+    "headings": "Ports and trust boundaries · Secure mode vs legacy mode · UniFi Protect Guard · Application hardening · Privacy zones: honest boundary · Full references",
+    "excerpt": "Osprey is designed for a trusted LAN or dedicated camera VLAN. Never forward any Osprey port to the public Internet. On first boot with an empty state volume, Osprey selects secure mode and persists it to security-mode:…"
+  },
+  {
+    "title": "Troubleshooting and Diagnostics",
+    "section": "Wiki",
+    "url": "wiki/Troubleshooting-and-Diagnostics.html",
+    "headings": "First stops · 1. Run osprey doctor · 2. Query health & metrics endpoints · 3. Tail recent logs · Common symptoms & fixes · Camera never connects (\"camera\": false) · No video or 503 Service Unavailable · Frigate autotracking stops or fights manual hold · PTZ motor state timeout · Soft / out-of-focus picture on G5 PTZ",
+    "excerpt": "When something misbehaves, work from facts outward: run osprey doctor, inspect /healthz and the Console Health tab, then check the specific symptom below. Or from a source checkout: It validates configuration syntax, por…"
+  },
+  {
+    "title": "Changelog",
+    "section": "Changelog",
+    "url": "changelog.html",
+    "headings": "[Unreleased] · Added · [0.9.0b8] - 2026-12-01 · Added · Changed · Fixed · Tests and CI · [0.9.0b7] - 2026-11-24 · Controller · Assist · Tests · [0.9.0b6] - 2026-11-24",
+    "excerpt": "Every release of Osprey, newest first. Each section is generated from the Conventional Commit titles merged for that release, and it is also the body of the GitHub release. See cliff.toml and CONTRIBUTING.md. The section…"
+  }
+]

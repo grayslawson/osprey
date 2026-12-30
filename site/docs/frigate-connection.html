@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frigate connection settings · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey stores a Frigate base URL for the console&#x27;s Health check and links. It never installs, starts, configures or calls Frigate&#x27;s API to change anything. Signed-in operators can read or change it: The POST needs the se…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html" class="active">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/frigate-connection.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/frigate-connection.md">Edit on GitHub</a></div><h1 id="frigate-connection-settings">Frigate connection settings</h1>
+<p>Osprey stores a Frigate base URL for the console's Health check and links. It never installs, starts, configures or calls Frigate's API to change anything.</p>
+<p>Signed-in operators can read or change it:</p>
+<pre><code class="language-text">GET  /api/frigate
+POST /api/frigate  {&quot;base_url&quot;:&quot;http://frigate.example.com:5000&quot;}</code></pre>
+<p>The POST needs the session and CSRF token, like every other change. Only <code>http</code> and <code>https</code> URLs with a valid host and port are accepted; credentials, query strings, fragments and other schemes are rejected.</p>
+<p>The value is kept in the file named by <code>OSPREY_FRIGATE_CONFIG_FILE</code>. The setup wizard and the NixOS module set it to <code>frigate.json</code> in the state directory. Without it, the setting lasts until the next restart.</p>
+<p>Frigate's own authentication stays in Frigate.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frigate · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey is not an NVR. Run Frigate as you already do, and add Osprey to it as an ONVIF camera with an RTSP stream. Use Osprey&#x27;s address, not the physical camera&#x27;s. Frigate sends PTZ commands to Osprey, and Osprey moves th…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html" class="active">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/frigate-integration.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/frigate-integration.md">Edit on GitHub</a></div><h1 id="frigate">Frigate</h1>
+<p>Osprey is not an NVR. Run Frigate as you already do, and add Osprey to it as an ONVIF camera with an RTSP stream. Use Osprey's address, not the physical camera's. Frigate sends PTZ commands to Osprey, and Osprey moves the camera over its private control channel.</p>
+<h2 id="camera-entry">Camera entry<a class="anchor-link" href="#camera-entry" aria-label="Link to section">#</a></h2>
+<pre><code class="language-yaml">cameras:
+  driveway_ptz:
+    ffmpeg:
+      inputs:
+        - path: rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video2
+          roles: [detect, record]
+    onvif:
+      host: 192.0.2.10
+      port: 8000
+      user: frigate
+      password: ONVIF_PASSWORD</code></pre>
+<p>The setup wizard shows this block with your address, ports and passwords filled in, and can <a href="installation.html#add-the-camera-to-frigate">add it to Frigate</a> for you. To write it by hand: new installs require both logins. The RTSP user is <code>osprey</code>, the ONVIF user is <code>frigate</code>, and the passwords are the ones the wizard showed, kept in <code>rtsp-password</code> and <code>onvif-password</code> in the state directory. The ONVIF user has to be <code>frigate</code> (or a name in <code>ptz.autotrack_users</code>) for autotracking to work. Credentials generated before 0.9.0b7 use the ONVIF user <code>osprey</code>; the <a href="installation.html#onvif-authentication">installation page</a> shows how to rename it. An install that predates secure mode may still be anonymous, in which case drop the credentials. See <a href="security.html">security</a>.</p>
+<p>Osprey's three tracks are <code>video1</code> (2688×1512), <code>video2</code> (1280×720) and <code>video3</code> (640×360). Leave the credentials out only if the matching authentication is off. Keep <code>onvif.tls_insecure: false</code>; see <a href="security.html#onvif-authentication">security</a>.</p>
+<h3 id="detect-and-record-on-different-tracks">Detect and record on different tracks<a class="anchor-link" href="#detect-and-record-on-different-tracks" aria-label="Link to section">#</a></h3>
+<p>Frigate does not have to detect on the stream it records. A common setup is to record the full resolution track and detect on a smaller one, which takes less CPU. Give each its own input:</p>
+<pre><code class="language-yaml">cameras:
+  driveway_ptz:
+    ffmpeg:
+      inputs:
+        - path: rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video1
+          roles: [record]
+        - path: rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video3
+          roles: [detect]
+    detect:
+      width: 640
+      height: 360</code></pre>
+<p>Whichever track you use, it has to be one that Osprey arms. See <a href="#codecs">codecs</a> for the defaults, and note that Frigate's <code>detect</code> dimensions must match the track.</p>
+<h3 id="codecs">Codecs<a class="anchor-link" href="#codecs" aria-label="Link to section">#</a></h3>
+<p>Each track is H.264 or H.265, set in <code>tracks</code> (see <a href="configuration.html">configuration</a>) or from the console's <strong>Settings</strong> tab. Osprey passes the camera's stream through without transcoding, so the track's codec is the codec Frigate receives.</p>
+<table><thead><tr><th>Where</th><th>Default</th></tr></thead><tbody><tr><td>Container, NixOS, wheel</td><td><code>video1</code>, <code>video2</code> and <code>video3</code>, all H.264</td></tr><tr><td>Home Assistant app</td><td><code>video1:h264,video2:h265</code></td></tr></tbody></table>
+<p>The Home Assistant app arms only those two tracks, so <code>video3</code> does not exist there and <code>video2</code> is H.265. If you follow the examples above in the app, use <code>video1</code> for both roles, or change the app's <code>tracks</code> option to <code>video1:h264,video2:h264,video3:h264</code>.</p>
+<p>Keep at least one H.264 track. Home Assistant's ONVIF integration refuses a device that offers only H.265 ("no H.264 streams available"), and some other clients cannot decode H.265. H.265 is a choice you make for smaller recordings, and Frigate decodes it for detection. Test your own player before you commit to it.</p>
+<p>Labels, zones, detectors, recording, retention, autotracking and zoom are configured in Frigate. Osprey never changes them.</p>
+<h2 id="frigate-url-in-the-console">Frigate URL in the console<a class="anchor-link" href="#frigate-url-in-the-console" aria-label="Link to section">#</a></h2>
+<p>In <strong>Settings → Frigate</strong>, enter the Frigate base URL, such as <code>http://frigate.example.com:5000</code>. Osprey uses it for the Health check and a link. It is not a control channel and grants no access to Frigate. See <a href="frigate-connection.html">Frigate connection settings</a>.</p>
+<h2 id="check-the-connection">Check the connection<a class="anchor-link" href="#check-the-connection" aria-label="Link to section">#</a></h2>
+<ol><li>Frigate can reach Osprey's ONVIF port and the RTSP stream decodes.</li><li>A <code>home</code> preset exists, or another preset you name in <code>return_preset</code>.</li><li>Autotracking works in a supervised test.</li><li>Osprey's Health tab and logs show no refused or contended moves.</li></ol>
+<p>A healthy Osprey does not mean Frigate is detecting or tracking correctly. Check Frigate's own logs too.</p>
+<h2 id="presets">Presets<a class="anchor-link" href="#presets" aria-label="Link to section">#</a></h2>
+<p>ONVIF <code>GetPresets</code> returns every saved preset. Presets persist across restarts, and if no <code>home</code> exists Osprey saves the camera's first confirmed position as <code>home</code>, so <code>return_preset: home</code> works out of the box. Turn this off with <code>ptz.auto_home: false</code>; see <a href="ptz-health.html">PTZ health</a>.</p>
+<p>Frigate reads the preset list when it initialises the camera and keeps it in memory. After you add or rename a preset in Osprey, restart Frigate or save the camera's ONVIF settings in Frigate to reload it; its log reports how many presets it found. Frigate also lower-cases preset names, so names that differ only in case collide. Use names such as <code>home</code>, <code>back-porch</code> and <code>lower-gate</code>, and set <code>onvif.autotracking.return_preset</code> to the exact one.</p>
+<h2 id="autotracking">Autotracking<a class="anchor-link" href="#autotracking" aria-label="Link to section">#</a></h2>
+<p>Autotracking is a Frigate setting on the same camera entry. A minimal block, with a full-frame zone because Frigate needs a non-empty <code>required_zones</code>:</p>
+<pre><code class="language-yaml">cameras:
+  driveway_ptz:
+    zones:
+      ptz_viewport:
+        coordinates: 0,0,1,0,1,1,0,1
+    onvif:
+      host: 192.0.2.10
+      port: 8000
+      user: frigate
+      password: ONVIF_PASSWORD
+      autotracking:
+        enabled: true
+        track: [person]
+        required_zones: [ptz_viewport]
+        return_preset: home</code></pre>
+<p>Frigate's autotracking documentation covers the other keys, such as <code>zooming</code> and <code>timeout</code>. Autotracking relies on relative moves within the field of view. Osprey only has the lens calibration for the G5 PTZ, so on other models those moves are off and autotracking may not work.</p>
+<h3 id="calibration">Calibration<a class="anchor-link" href="#calibration" aria-label="Link to section">#</a></h3>
+<p>Frigate can measure how fast the PTZ moves, so it predicts where a tracked object will be after a move. Turn it on for one start, then off again:</p>
+<pre><code class="language-yaml">cameras:
+  driveway_ptz:
+    onvif:
+      autotracking:
+        calibrate_on_startup: true</code></pre>
+<p>Frigate moves the camera in small steps, measures the time, and writes a <code>movement_weights</code> entry into its own configuration. After that, set <code>calibrate_on_startup</code> back to <code>false</code>. Frigate's <a href="https://docs.frigate.video/configuration/autotracking">autotracking documentation</a> describes the process.</p>
+<p>Track <code>person</code> only if the camera also patrols. Frigate has no label priority and locks onto the first tracked label in the zone, so with <code>car</code> listed a parked car can hold the camera for minutes while people go unfollowed. Other labels are still detected and recorded. See <a href="sentry.html#tracking-and-focus-lessons-from-a-real-install">sentry</a>.</p>
+<p>Frigate's calibration moves reach Osprey as ordinary autotracker commands. Osprey drops them during a manual hold, so nobody should touch the camera from the console, MQTT or another ONVIF client while it runs. Stop any <a href="sentry.html">sentry patrol</a> first, make sure the <code>home</code> preset exists, and watch the first calibration so you can stop it if the camera does something odd. Calibrate again if you change <code>ptz.max_speed</code>, because it changes the speed Osprey sends.</p>
+<h2 id="manual-control-and-autotracking">Manual control and autotracking<a class="anchor-link" href="#manual-control-and-autotracking" aria-label="Link to section">#</a></h2>
+<p>When a person moves the camera from the console, MQTT or a non-autotracker ONVIF user, Osprey holds back Frigate's PTZ commands for <code>ptz.manual_hold_sec</code> (default 30 seconds) and then lets autotracking resume. Give Frigate its own ONVIF user and keep it in <code>ptz.autotrack_users</code> (default <code>[&quot;frigate&quot;]</code>). Anonymous ONVIF callers always count as autotrackers. The details are in <a href="protect-dual-adoption.html#letting-protect-move-the-camera">UniFi Protect alongside Frigate</a>.</p>
+<p>If you run a <a href="sentry.html">sentry patrol</a>, gate autotracking on a full-frame zone, as that page explains.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

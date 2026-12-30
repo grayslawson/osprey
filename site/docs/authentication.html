@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Authentication · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="This page covers the console password, sessions, Home Assistant ingress and ONVIF users. Port exposure and RTSP are in security. The setup wizard sets the password for you. To set it by hand, generate a PBKDF2 hash from…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html" class="active">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/authentication.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/authentication.md">Edit on GitHub</a></div><h1 id="authentication">Authentication</h1>
+<p>This page covers the console password, sessions, Home Assistant ingress and ONVIF users. Port exposure and RTSP are in <a href="security.html">security</a>.</p>
+<h2 id="console-password">Console password<a class="anchor-link" href="#console-password" aria-label="Link to section">#</a></h2>
+<p>The setup wizard sets the password for you. To set it by hand, generate a PBKDF2 hash from a source checkout. The password is never printed:</p>
+<pre><code class="language-sh">python3 -c &#x27;import getpass,sys; sys.path.insert(0,&quot;osprey&quot;); from onvif import AdminAuth; print(AdminAuth.hash_password(getpass.getpass()))&#x27;</code></pre>
+<p>Put the hash in <code>osprey-secrets.env</code>, a root-only file outside the repository:</p>
+<pre><code class="language-dotenv">OSPREY_ADMIN_PASSWORD_HASH=pbkdf2_sha256$310000$...</code></pre>
+<p>Osprey loads that file from the config file's directory on start. In the container it is <code>/var/lib/osprey/osprey-secrets.env</code>, which the wizard writes. Set <code>OSPREY_SECRETS_FILE</code> if the file lives elsewhere, and keep it mode <code>0600</code>.</p>
+<p>Or set <code>OSPREY_ADMIN_PASSWORD_FILE</code> to a file that holds the password. Use one method, not both.</p>
+<p>Without a password the console is <strong>locked</strong>: the browser app and <code>/legacy</code> answer <code>503</code> with a hint, and no camera control is possible. The public snapshot and the ONVIF and RTSP services are not affected. For local development only, set <code>OSPREY_ADMIN_AUTH=disabled</code> to open the console without a password; Osprey logs a warning on every start while this is set.</p>
+<h2 id="sessions-csrf-and-throttling">Sessions, CSRF and throttling<a class="anchor-link" href="#sessions-csrf-and-throttling" aria-label="Link to section">#</a></h2>
+<ul><li>Sign-in sets an <code>osprey_session</code> cookie that is <code>HttpOnly</code>, <code>SameSite=Strict</code>, and scoped to the app's path. It is marked <code>Secure</code> when the browser reached Osprey over HTTPS, which Osprey detects from <code>X-Forwarded-Proto</code> or <code>Forwarded</code>. Set <code>OSPREY_COOKIE_SECURE=1</code> when a proxy sends neither header.</li><li>Every mutating request needs the <code>X-CSRF-Token</code> header that the session returns. The cookie alone is never accepted as proof.</li><li><code>DELETE /api/v1/session</code> (the <strong>Sign out</strong> button) ends the session.</li><li>A wrong password returns <code>401</code>. Each client address may fail five times; after that it is locked out for an exponentially growing interval, up to five minutes, and gets <code>429</code> with <code>Retry-After</code>.</li></ul>
+<h2 id="home-assistant-ingress">Home Assistant ingress<a class="anchor-link" href="#home-assistant-ingress" aria-label="Link to section">#</a></h2>
+<p>Home Assistant's ingress proxy sends an <code>X-Ingress-Path</code> header. Osprey accepts only the <code>/api/hassio_ingress/&lt;token&gt;</code> form and builds every redirect, cookie path and page URL under it.</p>
+<p>When <code>OSPREY_TRUSTED_INGRESS_PEER</code> names the proxy's address, requests from exactly that peer with a valid ingress path count as signed in, because Home Assistant has already authenticated the user. They use a per-process CSRF token. The Home Assistant app sets this to the Supervisor's ingress proxy, so the console opened from the sidebar needs no second password. Direct access to port 8000 still needs the admin password. Leave the variable unset outside Home Assistant.</p>
+<p>The console password covers the console and its JSON API only. It does not authenticate ONVIF or RTSP; see <a href="security.html">security</a> for those.</p>
+<h2 id="operator-logs">Operator logs<a class="anchor-link" href="#operator-logs" aria-label="Link to section">#</a></h2>
+<p>The <strong>Logs</strong> tab shows a bounded, live tail of recent log records, and the <code>/legacy</code> console has a <strong>Logs &amp; alerts</strong> panel that polls every five seconds. Both filter to warnings or errors, and the alert badge counts those in the in-memory window. Messages are capped and credential-like values are redacted before they reach the browser.</p>
+<p>The full log is in the host journal or container log, and in <code>logs/osprey.log</code> next to the control certificate (5 MiB, with three rotated copies).</p>
+<h2 id="multiple-onvif-principals">Multiple ONVIF principals<a class="anchor-link" href="#multiple-onvif-principals" aria-label="Link to section">#</a></h2>
+<p>Set <code>OSPREY_ONVIF_USERS_FILE</code> to a JSON file to give each client its own credential and roles. Without it, the single-credential settings (<code>OSPREY_ONVIF_USERNAME</code> with <code>OSPREY_ONVIF_PASSWORD</code> or <code>OSPREY_ONVIF_PASSWORD_FILE</code>) keep working, and that user holds every role. With neither set, ONVIF is anonymous in legacy mode, and Osprey generates a credential in secure mode (see <a href="security.html#secure-mode-and-legacy-mode">security</a>).</p>
+<pre><code class="language-json">{
+  &quot;users&quot;: [
+    {&quot;username&quot;: &quot;frigate&quot;, &quot;password_file&quot;: &quot;/run/secrets/osprey-frigate&quot;,
+     &quot;roles&quot;: [&quot;media&quot;, &quot;events&quot;, &quot;ptz&quot;]},
+    {&quot;username&quot;: &quot;protect&quot;, &quot;password_file&quot;: &quot;/run/secrets/osprey-protect&quot;,
+     &quot;roles&quot;: [&quot;media&quot;, &quot;events&quot;], &quot;allow_from&quot;: [&quot;192.0.2.30/32&quot;]},
+    {&quot;username&quot;: &quot;admin&quot;, &quot;password_file&quot;: &quot;/run/secrets/osprey-admin&quot;,
+     &quot;roles&quot;: [&quot;admin&quot;]}
+  ],
+  &quot;rtsp&quot;: {&quot;require_auth&quot;: true, &quot;anonymous_from&quot;: []}
+}</code></pre>
+<p>Roles: <code>media</code> (metadata, stream and snapshot URIs, snapshots), <code>events</code> (pull-point subscriptions), <code>ptz</code> (status, movement, Stop, presets) and <code>admin</code> (everything, including encoder writes). Any authenticated client may read basic device information. <code>allow_from</code> limits a user to the listed addresses or CIDRs. Each password comes from exactly one of <code>password</code> or <code>password_file</code>. Use <code>password_file</code> for real deployments so the secret stays out of the JSON.</p>
+<p>The <code>rtsp</code> section applies the same users to RTSP Digest. Set <code>anonymous_from</code> only for a client that is proven not to send RTSP credentials. Pre-auth ONVIF calls (<code>GetSystemDateAndTime</code>, <code>GetCapabilities</code>, <code>GetServices</code>, <code>GetWsdlUrl</code>, <code>GetServiceCapabilities</code>) need no credentials, because clients call them first to correct their clock.</p>
+<p>WS-Security replay protection is on for every user by default. A client that reuses nonces can be given <code>&quot;replay_protection&quot;: false</code>. Do this only after a packet capture confirms the reuse, because it weakens protection against replay within the clock-skew window.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

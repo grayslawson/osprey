@@ -215,8 +215,11 @@ def track_stats(server: rtsp.RtspServer, name: str = "video1", kind: str = "vide
 
 
 @contextmanager
-def serving(hub: media.Hub) -> Iterator[rtsp.RtspServer]:
-    server = rtsp.RtspServer(hub, advertise_host="127.0.0.1", port=0, bind_host="127.0.0.1")
+def serving(hub: media.Hub, replay_gop: bool = True) -> Iterator[rtsp.RtspServer]:
+    server = rtsp.RtspServer(
+        hub, advertise_host="127.0.0.1", port=0, bind_host="127.0.0.1",
+        replay_gop=replay_gop,
+    )
     server.start()
     try:
         yield server
@@ -351,10 +354,34 @@ def test_transport_without_explicit_channels_gets_the_tracks_pair() -> None:
 # ----------------------------------------------------------------- over the wire
 
 
+def test_play_replays_cached_gop_immediately_and_matches_rtp_info() -> None:
+    hub = media.Hub()
+    stream = live_stream(hub)
+    stream.accept(inter_tag(40))
+    with serving(hub) as server:
+        player = Player(server.port)
+        try:
+            played = player.play()
+            info = header(played, "rtp-info").split(",")
+            fields = [dict(p.split("=", 1) for p in part.split(";")) for part in info]
+            # First packet is the cached keyframe (ts=0) + parameter sets, then P(40).
+            packets = [player.channel(0) for _ in range(5)]
+            assert all(p is not None for p in packets)
+            first = packets[0]
+            assert first is not None
+            _, seq, ts, _ = rtp_fields(first)
+            assert seq == int(fields[0]["seq"])
+            assert ts == int(fields[0]["rtptime"])
+            nal_types = [(p[12] >> 1) & 0x3F for p in packets if p is not None]
+            assert nal_types == [hevc.NAL_VPS, hevc.NAL_SPS, hevc.NAL_PPS, 19, 1]
+        finally:
+            player.close()
+
+
 def test_play_reports_rtp_info_that_matches_the_first_packets() -> None:
     hub = media.Hub()
     stream = live_stream(hub)
-    with serving(hub) as server:
+    with serving(hub, replay_gop=False) as server:
         player = Player(server.port)
         try:
             played = player.play()
@@ -384,7 +411,7 @@ def test_play_reports_rtp_info_that_matches_the_first_packets() -> None:
 def test_new_clients_start_on_a_keyframe_with_parameter_sets_in_band() -> None:
     hub = media.Hub()
     stream = live_stream(hub, with_audio=False)
-    with serving(hub) as server:
+    with serving(hub, replay_gop=False) as server:
         player = Player(server.port)
         try:
             player.play(audio=False)
@@ -489,7 +516,7 @@ def test_teardown_sends_bye_before_the_reply() -> None:
 def test_sequence_and_timestamps_stay_continuous_across_a_camera_reconnect() -> None:
     hub = media.Hub()
     stream = live_stream(hub, with_audio=False)
-    with serving(hub) as server:
+    with serving(hub, replay_gop=False) as server:
         player = Player(server.port)
         try:
             player.play(audio=False)

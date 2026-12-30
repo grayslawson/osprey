@@ -23,31 +23,36 @@ def ensure(path: Path, common_name: str = "unifi-device") -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     key = path.with_suffix(".key")
     cert = path.with_suffix(".crt")
-    old_umask = os.umask(0o077)  # openssl writes the bare key with the process umask
+    tmp = path.with_suffix(".pem.tmp")
     try:
+        old_umask = os.umask(0o077)  # openssl writes the bare key with the process umask
+        try:
+            subprocess.run(
+                ["openssl", "ecparam", "-name", CURVE, "-genkey", "-noout", "-out", str(key)],
+                check=True,
+                capture_output=True,
+            )
+        finally:
+            os.umask(old_umask)
         subprocess.run(
-            ["openssl", "ecparam", "-name", CURVE, "-genkey", "-noout", "-out", str(key)],
+            [
+                "openssl", "req", "-new", "-x509",
+                "-key", str(key),
+                "-out", str(cert),
+                "-days", str(DAYS),
+                "-subj", f"/CN={common_name}",
+            ],
             check=True,
             capture_output=True,
         )
+        # Created 0600 from the start, never readable by others.
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(cert.read_bytes() + key.read_bytes())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
     finally:
-        os.umask(old_umask)
-    subprocess.run(
-        [
-            "openssl", "req", "-new", "-x509",
-            "-key", str(key),
-            "-out", str(cert),
-            "-days", str(DAYS),
-            "-subj", f"/CN={common_name}",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    # Created 0600 from the start, never readable by others.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(cert.read_bytes() + key.read_bytes())
-    os.chmod(path, 0o600)
-    key.unlink(missing_ok=True)
-    cert.unlink(missing_ok=True)
+        key.unlink(missing_ok=True)
+        cert.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
     return path

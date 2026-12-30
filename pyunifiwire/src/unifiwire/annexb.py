@@ -17,15 +17,18 @@ VCL_MAX: Final = 31  # HEVC NAL types 0..31 are coded slices
 
 
 def annex_b_units(data: bytes) -> Iterator[bytes]:
-    """Split an Annex B stream on start codes, three- or four-byte."""
+    """Split an Annex B stream on three- or four-byte start codes."""
     at = data.find(START_CODE)
     while at >= 0:
         start = at + len(START_CODE)
         following = data.find(START_CODE, start)
-        end = len(data) if following < 0 else following
+        if following < 0:
+            end = len(data)
+        elif following > start and data[following - 1] == 0x00:
+            end = following - 1  # single leading zero belongs to the 4-byte start code
+        else:
+            end = following
         unit = data[start:end]
-        if unit.endswith(b"\x00"):
-            unit = unit.rstrip(b"\x00")  # trailing zero belongs to the next start code
         if unit:
             yield unit
         at = following

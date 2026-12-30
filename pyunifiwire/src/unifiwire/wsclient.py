@@ -191,7 +191,11 @@ def connect(
     """Dial the controller and complete the upgrade."""
     key = client_key()
     raw = socket.create_connection((host, port), timeout=timeout)
-    sock = tls_context(certificate).wrap_socket(raw)
+    try:
+        sock = tls_context(certificate).wrap_socket(raw)
+    except Exception:
+        raw.close()
+        raise
     try:
         sock.sendall(
             upgrade_request(

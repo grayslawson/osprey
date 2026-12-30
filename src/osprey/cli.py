@@ -12,6 +12,7 @@ credentials are resolved here once, so every subcommand sees the same layout:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -115,6 +116,221 @@ def cert_command(argv: list[str], env: MutableMapping[str, str] = os.environ) ->
     return 0
 
 
+def _backup_parts(state: Path) -> tuple[dict[str, object], object, object]:
+    from . import backup, ptz
+    from .presets import PresetStore
+    from .sentry_manager import SentryStore
+    from .sentry_runtime import SentryConfig
+
+    preset_store = PresetStore(state / "osprey-presets.json")
+    sentry_store = SentryStore(state / "sentry.json")
+    raw_presets = preset_store._read()
+    raw_sentries = sentry_store.load()
+    camera_ids = sorted(set(raw_presets) | set(raw_sentries))
+    parts: dict[str, backup.CameraPart] = {}
+    for cid in camera_ids:
+        presets = [p for p in preset_store.load(cid).values() if p.index != ptz.SCRATCH_INDEX]
+        sentry_cfg = None
+        if cid in raw_sentries:
+            try:
+                sentry_cfg = SentryConfig.from_mapping(raw_sentries[cid])
+            except (ValueError, TypeError):
+                sentry_cfg = None
+        parts[cid] = backup.CameraPart(presets=presets, sentry=sentry_cfg)
+    return parts, preset_store, sentry_store  # type: ignore[return-value]
+
+
+def backup_command(argv: list[str], env: MutableMapping[str, str] = os.environ) -> int:
+    """`backup export` writes presets and patrols as JSON; `backup restore` validates and applies one."""
+    from . import backup
+
+    parser = argparse.ArgumentParser(prog="osprey backup", description=backup_command.__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    p_export = sub.add_parser("export", help="export presets and patrol configuration")
+    p_export.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+    p_export.add_argument("--out", type=Path, help="output file path (default: stdout)")
+
+    p_restore = sub.add_parser("restore", help="validate and restore a backup bundle")
+    p_restore.add_argument("file", type=Path, help="backup JSON file to restore")
+    p_restore.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+    p_restore.add_argument("--dry-run", action="store_true", help="validate and show the plan without writing")
+
+    args = parser.parse_args(argv)
+    resolved_state = args.state_dir or state_dir(env) or "."
+    state = Path(resolved_state)
+
+    if args.action == "export":
+        parts, _, _ = _backup_parts(state)
+        document = backup.bundle(parts, None)  # type: ignore[arg-type]
+        text = json.dumps(document, indent=2, sort_keys=True) + "\n"
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(text, encoding="utf-8")
+            print(f"osprey: exported backup to {args.out}", file=sys.stderr)
+        else:
+            sys.stdout.write(text)
+        return 0
+
+    try:
+        size = args.file.stat().st_size
+    except OSError as exc:
+        print(f"osprey: cannot read backup {args.file}: {exc}", file=sys.stderr)
+        return 2
+    if size > backup.MAX_BYTES:
+        print(f"osprey: backup file exceeds {backup.MAX_BYTES} bytes", file=sys.stderr)
+        return 2
+    try:
+        raw = json.loads(args.file.read_text(encoding="utf-8"))
+        wanted, assist = backup.parse(raw)
+    except (OSError, ValueError, backup.BackupError) as exc:
+        print(f"osprey: invalid backup {args.file}: {exc}", file=sys.stderr)
+        return 2
+
+    plan: dict[str, object] = {
+        "ok": True,
+        "dry_run": bool(args.dry_run),
+        "assist": assist is not None,
+        "cameras": {
+            cid: {"presets": len(part.presets), "sentry": part.sentry is not None}
+            for cid, part in wanted.items()
+        },
+    }
+    if args.dry_run:
+        print(json.dumps(plan, indent=2, sort_keys=True))
+        return 0
+
+    from .presets import PresetStore
+    from .sentry_manager import SentryStore
+
+    before_parts, preset_store_obj, sentry_store_obj = _backup_parts(state)
+    preset_store: PresetStore = preset_store_obj  # type: ignore[assignment]
+    sentry_store: SentryStore = sentry_store_obj  # type: ignore[assignment]
+    old_sentries = sentry_store.load()
+    old_presets_by_cam = {cid: preset_store.load(cid) for cid in wanted}
+    try:
+        snapshot = backup.write_snapshot(state / "backups", backup.bundle(before_parts, None))  # type: ignore[arg-type]
+    except OSError as exc:
+        print(f"osprey: cannot write pre-restore snapshot: {exc}", file=sys.stderr)
+        return 1
+    plan["snapshot"] = snapshot.name
+
+    written_presets: list[str] = []
+    try:
+        for cid, part in wanted.items():
+            merged = dict(old_presets_by_cam[cid])
+            merged.update({p.index: p for p in part.presets})
+            if not preset_store.save(cid, merged):
+                raise OSError(f"cannot save presets for {cid}")
+            written_presets.append(cid)
+        new_sentries = dict(old_sentries)
+        sentry_changed = False
+        for cid, part in wanted.items():
+            if part.sentry is not None:
+                new_sentries[cid] = part.sentry.as_dict()
+                sentry_changed = True
+        if sentry_changed and not sentry_store.save(new_sentries):
+            raise OSError("cannot save patrol settings")
+    except OSError as exc:
+        for cid in reversed(written_presets):
+            preset_store.save(cid, old_presets_by_cam[cid])
+        sentry_store.save(old_sentries)
+        print(f"osprey: restore failed ({exc}); rolled back (snapshot: {snapshot.name})", file=sys.stderr)
+        return 1
+
+    print(json.dumps(plan, indent=2, sort_keys=True))
+    return 0
+
+
+def telemetry_command(argv: list[str], env: MutableMapping[str, str] = os.environ) -> int:
+    """`telemetry status|preview|enable|disable|reset-id|report`: opt-in telemetry and redacted bug reports."""
+    from . import telemetry
+
+    parser = argparse.ArgumentParser(prog="osprey telemetry", description=telemetry_command.__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    p_status = sub.add_parser("status", help="show telemetry status and counters")
+    p_status.add_argument("--json", action="store_true", help="emit JSON output")
+    p_status.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+
+    p_preview = sub.add_parser("preview", help="print the exact redacted heartbeat payload")
+    p_preview.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+
+    p_enable = sub.add_parser("enable", help="enable opt-in telemetry to an https:// endpoint")
+    p_enable.add_argument("--endpoint", required=True, help="https:// collector endpoint URL")
+    p_enable.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+
+    p_disable = sub.add_parser("disable", help="disable telemetry")
+    p_disable.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+
+    p_reset = sub.add_parser("reset-id", help="replace the anonymous install_id with a new UUIDv4")
+    p_reset.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+
+    p_report = sub.add_parser("report", help="write a pre-redacted JSON bug report for GitHub Issues")
+    p_report.add_argument("--out", type=Path, help="output file path (default: stdout)")
+    p_report.add_argument("--state-dir", help="state directory (default: $OSPREY_STATE_DIR)")
+
+    args = parser.parse_args(argv)
+    cfg_path = _config_path(None, env)
+    resolved_state = args.state_dir or state_dir(env) or (str(Path(cfg_path).parent) if cfg_path else ".")
+    state = Path(resolved_state)
+    cfg_data: dict[str, object] = {}
+    try:
+        loaded = config.load(cfg_path)
+        if isinstance(loaded, dict):
+            cfg_data = loaded
+    except (OSError, ValueError):
+        cfg_data = {}
+    cfg_telemetry = cfg_data.get("telemetry") if isinstance(cfg_data.get("telemetry"), dict) else None
+    client = telemetry.TelemetryClient(state, env=env, config_telemetry=cfg_telemetry)
+    features = telemetry.detect_features(config_data=cfg_data, state_dir=state)
+
+    if args.action == "status":
+        info = client.status().as_dict()
+        if args.json:
+            print(json.dumps(info, indent=2, sort_keys=True))
+        else:
+            state_label = "enabled" if info["enabled"] else "disabled"
+            print(f"telemetry: {state_label} (source: {info['source']})")
+            print(f"endpoint: {info['endpoint'] or '(none)'}")
+            print(f"install_id: {info['install_id']}")
+            print(f"last_heartbeat: {info['last_heartbeat_at'] or 'never'}")
+            print(f"crash_reports_sent: {info['crash_reports_sent']}")
+        return 0
+
+    if args.action == "preview":
+        print(json.dumps(client.build_heartbeat(features), indent=2, sort_keys=True))
+        return 0
+
+    if args.action == "enable":
+        try:
+            st = client.enable(args.endpoint)
+        except ValueError as exc:
+            print(f"osprey: invalid telemetry endpoint: {exc}", file=sys.stderr)
+            return 2
+        print(f"osprey: telemetry enabled ({st.endpoint})")
+        return 0
+
+    if args.action == "disable":
+        client.disable()
+        print("osprey: telemetry disabled")
+        return 0
+
+    if args.action == "reset-id":
+        new_id = client.reset_id()
+        print(f"osprey: install_id reset to {new_id}")
+        return 0
+
+    report = client.build_bug_report(features=features)
+    text = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text, encoding="utf-8")
+        print(f"osprey: wrote redacted bug report to {args.out}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def _doctor(argv: list[str], env: MutableMapping[str, str]) -> int:
     from . import doctor
     if "--config" not in argv and env.get("OSPREY_CONFIG_FILE"):
@@ -154,6 +370,7 @@ COMMANDS: dict[str, tuple[str, Callable[[list[str], MutableMapping[str, str]], i
     "healthcheck": ("exit 0 when /healthz answers", lambda a, e: _module("healthcheck")([], e)),
     "version": ("print the Osprey version", _version),
     "config": ("config validate: check a config file", _config),
+    "backup": ("backup export|restore: presets and patrol state", backup_command),
     "manage": ("point a camera at this Osprey (adopt)", _module("manage")),
     "adopt": ("same as manage", _module("manage")),
     "custody": ("move a camera between controllers", _module("custody")),
@@ -161,6 +378,7 @@ COMMANDS: dict[str, tuple[str, Callable[[list[str], MutableMapping[str, str]], i
     "probe": ("data bundle for an unsupported camera model", _module("probe")),
     "protect-guard": ("check or create the UniFi firewall policy", _module("protect_guard")),
     "assist": ("the optional Assist helper", _module("assist.cli")),
+    "telemetry": ("opt-in telemetry and redacted bug reports", telemetry_command),
 }
 
 

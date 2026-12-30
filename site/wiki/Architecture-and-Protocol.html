@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture and Protocol · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey is split cleanly down the middle around a typed device model (src/osprey/model.py). The north face exposes standard ONVIF and RTSP; the south face speaks the private UniFi camera wire protocol through pyunifiwire.…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html" class="active">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Architecture-and-Protocol.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Architecture-and-Protocol.md">Edit on GitHub</a></div><h1 id="architecture-and-protocol">Architecture and Protocol</h1>
+<p>Osprey is split cleanly down the middle around a typed <strong>device model</strong> (<code>src/osprey/model.py</code>). The north face exposes standard ONVIF and RTSP; the south face speaks the private UniFi camera wire protocol through <a href="https://github.com/rjmotion/pyunifiwire"><code>pyunifiwire</code></a>. Neither side knows about the other's wire format.</p>
+<h2 id="the-seam">The seam<a class="anchor-link" href="#the-seam" aria-label="Link to section">#</a></h2>
+<div class="mermaid">flowchart TB
+  subgraph North[&quot;North Face (Standards)&quot;]
+    onvif[&quot;ONVIF SOAP/HTTP :8000 (Primary) &amp; :8001 (Media-only)&quot;]
+    wsd[&quot;WS-Discovery UDP :3702&quot;]
+    rtsp[&quot;RTSP Server TCP :8554 (H.264 / H.265 / AAC)&quot;]
+    web[&quot;Operator Console &amp; /api/v1&quot;]
+  end
+  subgraph Core[&quot;Core (Shared Vocabulary)&quot;]
+    model[&quot;Device Model (Camera, Tracks, Presets, Motion)&quot;]
+    arb[&quot;Arbitration &amp; Movement Lease&quot;]
+    priv[&quot;Privacy Zone Masking (Console / Snapshots / Assist)&quot;]
+  end
+  subgraph South[&quot;South Face (UniFi Wire Protocol)&quot;]
+    ctrl[&quot;Control WS :7442 (subprotocol: secure_transfer)&quot;]
+    ptz[&quot;PTZ WS :7442 (subprotocol: ptz1)&quot;]
+    media[&quot;Media Ingest TCP :7550 (extendedFlv)&quot;]
+    snap[&quot;Snapshot Upload TCP :7444 (HTTPS POST)&quot;]
+    disc[&quot;Discovery UDP :10001 / Custody HTTPS :443&quot;]
+  end
+  North &lt;--&gt; Core
+  Core &lt;--&gt; South</div>
+<p>Because every boundary talks exclusively to the device model, Osprey's entire test suite runs without a physical camera, Frigate instance, or MQTT broker.</p>
+<h2 id="southbound-unifi-camera-wire-protocol-pyunifiwire">Southbound: UniFi camera wire protocol (<code>pyunifiwire</code>)<a class="anchor-link" href="#southbound-unifi-camera-wire-protocol-pyunifiwire" aria-label="Link to section">#</a></h2>
+<p>Every protocol behavior documented here was measured against a real UniFi Protect controller (7.1.77) and real UVC G5 PTZ hardware (5.3.95 and 5.5.13.67).</p>
+<h3 id="1-discovery-udp-10001">1. Discovery (UDP <code>10001</code>)<a class="anchor-link" href="#1-discovery-udp-10001" aria-label="Link to section">#</a></h3>
+<p>The controller probes <code>255.255.255.255:10001</code> and multicast group <code>233.89.188.1:10001</code> with the 4-byte packet <code>01 00 00 00</code>. Cameras respond with TLV fields carrying IP/MAC, firmware string, hostname, platform, <code>DEVICE_ID</code>, <code>GUID</code>, and <code>SYSTEM_ID</code>.</p>
+<div class="callout info"><strong>Note:</strong> <span><code>SYSTEM_ID</code> is <strong>little-endian</strong> in UDP discovery (<code>9b a5</code> = <code>0xa59b</code>), but big-endian hex (<code>0xa59b</code>) in the WebSocket <code>camera-model</code> HTTP header. Sending a model name instead of the hex ID causes an immediate <code>400</code> close.</span></div>
+<h3 id="2-control-channel-tls-websocket-7442">2. Control channel (TLS WebSocket <code>:7442</code>)<a class="anchor-link" href="#2-control-channel-tls-websocket-7442" aria-label="Link to section">#</a></h3>
+<p>After adoption (<code>POST /api/1.2/manage</code> over HTTPS <code>:443</code>), <strong>the camera dials Osprey</strong> on <code>/camera/1.0/ws</code> over TLS using WebSocket subprotocol <code>secure_transfer</code>. It presents a self-signed certificate and does not validate the controller's certificate.</p>
+<p>Every message is a UTF-8 JSON envelope sent inside a binary WebSocket frame:</p>
+<pre><code class="language-json">{
+  &quot;from&quot;: &quot;ubnt_avclient&quot;,
+  &quot;to&quot;: &quot;UniFiVideo&quot;,
+  &quot;functionName&quot;: &quot;ubnt_avclient_hello&quot;,
+  &quot;messageId&quot;: 10001,
+  &quot;inResponseTo&quot;: 0,
+  &quot;payload&quot;: {},
+  &quot;responseExpected&quot;: false,
+  &quot;timeStamp&quot;: &quot;2026-07-25T22:00:07.798+00:00&quot;
+}</code></pre>
+<p>Key sequencing invariants:</p>
+<ul><li><strong>Never speak first.</strong> The camera pings <code>timeSync</code> until its clock converges, then transmits <code>ubnt_avclient_hello</code>. Every <code>timeSync</code> must be answered.</li><li><strong>Hello reply is the gate.</strong> Osprey answers with a null <code>controllerUuid</code> and <code>overrideUuid: true</code>.</li><li><strong>Ack-gated settings suite.</strong> Message <code>N+1</code> waits until message <code>N</code> is acknowledged. Bursting causes the camera to reset the channel.</li><li><strong>Scan for <code>{</code>.</strong> Frames may carry leading bytes before the JSON object; <code>pyunifiwire</code> scans for the opening brace rather than assuming offset <code>0</code>.</li></ul>
+<h3 id="3-ptz-subchannel-ptz1">3. PTZ subchannel (<code>ptz1</code>)<a class="anchor-link" href="#3-ptz-subchannel-ptz1" aria-label="Link to section">#</a></h3>
+<p>Osprey sends <code>EnablePtzControl</code> pointing back to its own WebSocket endpoint. The camera opens a second TLS WebSocket negotiating subprotocol <code>ptz1</code>.</p>
+<p>There is no absolute-move verb on the wire. Moving to a coordinate is a two-step command: <code>Preset</code> with <code>action: config</code> followed immediately by <code>action: go</code>. Position is both polled (<code>GetCurrentPosition</code>) and pushed (<code>EventMotorState</code>).</p>
+<h3 id="4-media-ingest-tcp-7550-extendedflv">4. Media ingest (<code>TCP :7550</code>, <code>extendedFlv</code>)<a class="anchor-link" href="#4-media-ingest-tcp-7550-extendedflv" aria-label="Link to section">#</a></h3>
+<p>When Osprey arms a video track with a <code>destinations</code> address, the camera dials TCP <code>7550</code> and pushes <code>extendedFlv</code>:</p>
+<ul><li><strong>20-byte inter-tag trailer</strong> instead of standard FLV's 4-byte PreviousTagSize.</li><li><strong>HEVC under codec id <code>8</code></strong> and <strong>H.264 under codec id <code>7</code></strong>.</li><li><strong>Length-prefixed parameter sets</strong> rather than standard <code>hvcC</code>/<code>avcC</code> boxes.</li><li><strong>Audio</strong>: AAC-LC at 16 kHz.</li></ul>
+<p><code>pyunifiwire</code> demuxes <code>extendedFlv</code> into Annex-B NAL units with zero transcoding, and Osprey re-packetizes them into RFC 7798 (HEVC), RFC 6184 (H.264), and RFC 3640 (AAC) RTP streams.</p>
+<h3 id="5-snapshot-upload-tcp-7444">5. Snapshot upload (<code>TCP :7444</code>)<a class="anchor-link" href="#5-snapshot-upload-tcp-7444" aria-label="Link to section">#</a></h3>
+<p>Osprey issues <code>GetRequest</code> with a one-time upload URL on port <code>7444</code>; the camera POSTs the JPEG frame directly back.</p>
+<h2 id="northbound-dual-persona-onvif-rtsp">Northbound: Dual-Persona ONVIF &amp; RTSP<a class="anchor-link" href="#northbound-dual-persona-onvif-rtsp" aria-label="Link to section">#</a></h2>
+<p>Osprey can publish the same physical camera as <strong>two distinct ONVIF devices</strong>:</p>
+<table><thead><tr><th>Persona</th><th>Default Port</th><th>PTZ Capability</th><th>Intended Consumer</th></tr></thead><tbody><tr><td><strong>Primary</strong></td><td><code>8000</code></td><td>Full PTZ + Presets + Events</td><td>Frigate autotracking, Home Assistant</td></tr><tr><td><strong>Media-only</strong></td><td><code>8001</code></td><td>None (SOAP fault on PTZ calls)</td><td>UniFi Protect or read-only NVRs</td></tr></tbody></table>
+<p>Each persona derives its own MAC, serial, hostname, endpoint UUID, and friendly name (<code>&lt;Name&gt; (media)</code>). WS-Discovery returns the media persona first inside a single unfragmented <code>&lt; 1472</code>-byte UDP datagram so a naive client that grabs the first match gets the safe, non-PTZ device.</p>
+<h3 id="zero-stall-rtsp-fanout">Zero-stall RTSP fanout<a class="anchor-link" href="#zero-stall-rtsp-fanout" aria-label="Link to section">#</a></h3>
+<ul><li>Every client gets a bounded send queue.</li><li>Slow clients drop forward to the next keyframe with in-band SPS/PPS/VPS parameter sets instead of stalling camera ingest.</li><li>Silent tracks answer <code>503 Service Unavailable</code> with <code>Retry-After</code>, and playing sessions receive RTCP <code>BYE</code> after <code>STALL_TEARDOWN</code> seconds of silence.</li><li>RTCP sender reports keep A/V clocks aligned across multiple simultaneous subscribers.</li></ul>
+<h2 id="arbitration-movement-leases">Arbitration &amp; movement leases<a class="anchor-link" href="#arbitration-movement-leases" aria-label="Link to section">#</a></h2>
+<p>Osprey coordinates five actors so they never fight over the motors:</p>
+<table><thead><tr><th>Actor</th><th>Priority / Mechanism</th><th>Behaviour</th></tr></thead><tbody><tr><td><strong>Person (Console / MQTT / non-autotracker ONVIF)</strong></td><td>Manual hold (<code>ptz.manual_hold_sec</code>, default 30 s)</td><td>Immediately preempts patrol/Assist and holds back Frigate autotracking</td></tr><tr><td><strong>Frigate autotracking</strong></td><td>ONVIF user in <code>ptz.autotrack_users</code> (default <code>[&quot;frigate&quot;]</code>)</td><td>Takes over from in-flight patrol or Assist moves; pauses patrol for <code>tracking_hold_sec</code> (default 120 s)</td></tr><tr><td><strong>Sentry patrol</strong></td><td>Per-camera movement lease</td><td>Yields to people, Frigate, and Assist trials</td></tr><tr><td><strong>Osprey Assist / Survey</strong></td><td>Per-camera movement lease (lowest priority)</td><td>Stands down during tracking, manual holds, or busy motors; shares its own lease across back-to-back steps</td></tr></tbody></table>
+<h2 id="deep-dive-references">Deep dive references<a class="anchor-link" href="#deep-dive-references" aria-label="Link to section">#</a></h2>
+<ul><li><a href="../docs/architecture.html">Controller Architecture (<code>docs/architecture.md</code>)</a></li><li><a href="../docs/api.html">Operator API (<code>docs/api.md</code>)</a></li><li><a href="../docs/ptz-health.html">PTZ Health &amp; Watchdog (<code>docs/ptz-health.md</code>)</a></li></ul>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";const theme = document.documentElement.getAttribute("data-theme") === "light" ? "default" : "dark";mermaid.initialize({ startOnLoad: true, theme });</script></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

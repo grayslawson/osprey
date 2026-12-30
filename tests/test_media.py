@@ -51,7 +51,12 @@ def audio_body(packet_type: int, payload: bytes) -> bytes:
 
 def script_body(name: str) -> bytes:
     encoded = name.encode()
-    return b"\x02\x00\x0conMetaData" + b"streamName" + b"\x02" + len(encoded).to_bytes(2, "big") + encoded
+    return (
+        b"\x02\x00\x0aonMetaData"
+        + b"\x00\x0astreamName\x02"
+        + len(encoded).to_bytes(2, "big")
+        + encoded
+    )
 
 
 def tag_bytes(kind: flv.TagType, timestamp: int, body: bytes) -> bytes:
@@ -438,3 +443,89 @@ def test_ingest_allowlist_rejects_unregistered_peer() -> None:
         assert hub.names() == []
     finally:
         server.stop()
+
+
+def test_gop_cache_replays_current_gop_and_resets_on_keyframe_and_reconnect() -> None:
+    stream = media.Stream(name="video1")
+    stream.accept(flv.Tag(flv.TagType.VIDEO, 0, video_body(6, hevc.PACKET_SEQUENCE_HEADER, hvcc())))
+    stream.accept(flv.Tag(flv.TagType.AUDIO, 0, audio_body(hevc.AAC_SEQUENCE_HEADER, AAC_ASC)))
+
+    # First GOP: IDR + P + audio
+    stream.accept(video_tag(0, keyframe=True))
+    stream.accept(video_tag(40, keyframe=False))
+    stream.accept(flv.Tag(flv.TagType.AUDIO, 45, audio_body(hevc.AAC_RAW, AAC_FRAME)))
+    assert len(stream.gop_snapshot()) == 3
+
+    # Late joiner with replay_gop=True immediately receives the cached GOP.
+    watcher = stream.subscribe(wait_for_keyframe=True, replay_gop=True)
+    assert not watcher.waiting_for_keyframe
+    assert watcher.peek_timestamp() == 0
+    replayed = [watcher.take(timeout=0.05) for _ in range(3)]
+    assert [f.timestamp for f in replayed if f is not None] == [0, 40, 45]
+    assert isinstance(replayed[0], media.VideoFrame) and replayed[0].keyframe
+    assert isinstance(replayed[2], media.AudioFrame)
+
+    # New keyframe resets the cache.
+    stream.accept(video_tag(80, keyframe=True))
+    snap = stream.gop_snapshot()
+    assert len(snap) == 1 and snap[0].timestamp == 80
+
+    # Reconnect clears the cache.
+    stream.mark_reconnect()
+    assert stream.gop_snapshot() == []
+
+    # Default subscribe(replay_gop=False) still waits for the next keyframe.
+    plain = stream.subscribe(wait_for_keyframe=True)
+    assert plain.waiting_for_keyframe
+
+
+def test_gop_cache_clears_on_frame_or_byte_budget_overflow(monkeypatch: object) -> None:
+    import pytest
+
+    assert isinstance(monkeypatch, pytest.MonkeyPatch)
+    monkeypatch.setattr(media, "GOP_CACHE_MAX_FRAMES", 2)
+    stream = media.Stream(name="video1")
+    stream.accept(flv.Tag(flv.TagType.VIDEO, 0, video_body(6, hevc.PACKET_SEQUENCE_HEADER, hvcc())))
+    stream.accept(video_tag(0, keyframe=True))
+    stream.accept(video_tag(40, keyframe=False))
+    assert len(stream.gop_snapshot()) == 2
+    stream.accept(video_tag(80, keyframe=False))
+    assert stream.gop_snapshot() == [], "overflowed GOP must be dropped until next keyframe"
+
+    monkeypatch.setattr(media, "GOP_CACHE_MAX_FRAMES", 120)
+    monkeypatch.setattr(media, "GOP_CACHE_MAX_BYTES", 2)
+    stream.accept(video_tag(120, keyframe=True))
+    assert stream.gop_snapshot() == [], "keyframe larger than byte budget is not cached"
+
+
+def test_ingest_server_enables_keepalive_and_closes_idle_socket() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        media.IngestServer(media.Hub(), port=0, idle_timeout=0.0)
+
+    hub = media.Hub()
+    server = media.IngestServer(
+        hub, port=0, fallback_name="video1", bind_host="127.0.0.1", idle_timeout=0.2
+    )
+    server.start()
+    try:
+        host = str(server.server_address[0])
+        port = int(server.server_address[1])
+        with socket.create_connection((host, port), timeout=5) as client:
+            client.settimeout(2.0)
+            start = time.monotonic()
+            assert client.recv(16) == b"", "idle ingest socket must be closed after idle_timeout"
+            assert time.monotonic() - start < 2.0
+    finally:
+        server.stop()
+
+
+def test_enable_keepalive_sets_so_keepalive() -> None:
+    left, right = socket.socketpair()
+    try:
+        media._enable_keepalive(left)
+        assert left.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) != 0
+    finally:
+        left.close()
+        right.close()

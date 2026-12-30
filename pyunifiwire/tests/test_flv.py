@@ -80,8 +80,41 @@ def test_zero_size_tag_is_skipped_without_stalling() -> None:
 
 def test_stream_name_extracted_from_script_body() -> None:
     name = b"OQ5tZVhptKAFSkWG"
-    body = b"\x00onMetaData" + b"streamName" + b"\x02" + len(name).to_bytes(2, "big") + name
+    body = b"\x02\x00\x0aonMetaData\x00\x0astreamName\x02" + len(name).to_bytes(2, "big") + name
     assert flv.stream_name(body) == name.decode()
+
+
+def test_stream_name_requires_amf0_length_prefixed_key_and_string_tag() -> None:
+    name = b"video1"
+    encoded = len(name).to_bytes(2, "big") + name
+    # Missing 2-byte big-endian key length prefix (0x000a) must not match.
+    assert flv.stream_name(b"\x00onMetaData" + b"streamName\x02" + encoded) is None
+    # Key suffix inside another property name must not match.
+    assert flv.stream_name(b"\x00\x0cmystreamName\x02" + encoded) is None
+    # Non-string value tag (0x00 = number) is skipped in favour of a real string entry.
+    body = (
+        b"\x00\x0astreamName\x00" + b"\x00" * 8
+        + b"\x00\x0astreamName\x02" + encoded
+    )
+    assert flv.stream_name(body) == "video1"
+    # Truncated value returns None.
+    assert flv.stream_name(b"\x00\x0astreamName\x02\x00\x0aabc") is None
+
+
+def test_annex_b_units_distinguishes_3_and_4_byte_start_codes_and_preserves_trailing_zeros() -> None:
+    nal1 = b"\x67\x64\x00\x00"  # ends with two legitimate zero bytes
+    nal2 = b"\x68\xee\x00"  # followed by 3-byte start code? Wait: test 4-byte then 3-byte
+    nal3 = b"\x65\x88\x00\x00"  # final NAL ending with two legitimate zero bytes
+    stream = (
+        b"\x00\x00\x00\x01" + nal1
+        + b"\x00\x00\x00\x01" + nal2
+        + b"\x00\x00\x00\x01" + nal3
+    )
+    assert list(annexb.annex_b_units(stream)) == [nal1, nal2, nal3]
+
+    # Mixed 3-byte and 4-byte start codes, plus empty consecutive start codes.
+    mixed = b"\x00\x00\x01\x67\x01\x00\x00\x01\x68\x02\x00\x00\x00\x01\x00\x00\x01\x65\x00"
+    assert list(annexb.annex_b_units(mixed)) == [b"\x67\x01", b"\x68\x02", b"\x65\x00"]
 
 
 def test_stream_name_absent_returns_none() -> None:

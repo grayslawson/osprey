@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FAQ · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="No. Osprey serves the camera as a standard ONVIF device with RTSP streams, so VLC, ffplay and Home Assistant&#x27;s ONVIF integration work with it too. Frigate is what Osprey was built for, because Frigate&#x27;s autotracking need…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html" class="active">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/faq.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/faq.md">Edit on GitHub</a></div><h1 id="faq">FAQ</h1>
+<h2 id="do-i-need-frigate">Do I need Frigate?<a class="anchor-link" href="#do-i-need-frigate" aria-label="Link to section">#</a></h2>
+<p>No. Osprey serves the camera as a standard ONVIF device with RTSP streams, so VLC, <code>ffplay</code> and Home Assistant's ONVIF integration work with it too. Frigate is what Osprey was built for, because Frigate's autotracking needs an ONVIF PTZ camera. Osprey never installs, configures or runs Frigate.</p>
+<h2 id="why-cant-frigate-talk-to-the-camera-directly">Why can't Frigate talk to the camera directly?<a class="anchor-link" href="#why-cant-frigate-talk-to-the-camera-directly" aria-label="Link to section">#</a></h2>
+<p>A UniFi PTZ camera does not speak ONVIF or RTSP to its controller. It talks a private protocol to UniFi Protect: a JSON WebSocket for control, and a pushed FLV style video stream. Osprey plays the controller's part, then serves the camera's video and motion as ONVIF and RTSP.</p>
+<h2 id="do-i-lose-unifi-protect">Do I lose UniFi Protect?<a class="anchor-link" href="#do-i-lose-unifi-protect" aria-label="Link to section">#</a></h2>
+<p>For that camera, Protect stops managing it natively. A camera has one controller at a time, so you have to remove it from Protect, factory-reset it and point it at Osprey. See <a href="uninstall.html">Uninstall and return to Protect</a> to go back, or <a href="protect-dual-adoption.html">Protect alongside Frigate</a> to keep Protect recording the camera as a separate, media only ONVIF device.</p>
+<h2 id="which-cameras-work">Which cameras work?<a class="anchor-link" href="#which-cameras-work" aria-label="Link to section">#</a></h2>
+<p>The UniFi G5 PTZ is the supported model. Other UniFi PTZ cameras adopt and stream, but their pan, tilt and zoom use the ranges the camera reports and the field of view moves that Frigate autotracking relies on are off, so they are experimental. Cameras without PTZ are not a goal. <a href="camera-models.html">Camera models</a> explains how to send a probe bundle for a new model.</p>
+<h2 id="is-it-safe-to-expose-to-the-internet">Is it safe to expose to the Internet?<a class="anchor-link" href="#is-it-safe-to-expose-to-the-internet" aria-label="Link to section">#</a></h2>
+<p>No. Keep Osprey's ports on a trusted LAN or VLAN and never forward them. See <a href="security.html">security</a> for what each port exposes. Reach the console from outside through a VPN or an HTTPS reverse proxy.</p>
+<h2 id="does-it-transcode-video">Does it transcode video?<a class="anchor-link" href="#does-it-transcode-video" aria-label="Link to section">#</a></h2>
+<p>No. The camera pushes H.264 or H.265 per track, and Osprey repackages the stream as RTP without decoding it. The only place Osprey runs FFmpeg is the console's MJPEG live preview.</p>
+<h2 id="why-does-home-assistant-say-no-h264-streams-available">Why does Home Assistant say "no H.264 streams available"?<a class="anchor-link" href="#why-does-home-assistant-say-no-h264-streams-available" aria-label="Link to section">#</a></h2>
+<p>Home Assistant's ONVIF integration rejects a device whose profiles are all H.265. Set at least one track to <code>h264</code>. The default for every track is <code>h264</code>; the Home Assistant app arms <code>video1</code> as H.264 and <code>video2</code> as H.265. See <a href="frigate-integration.html#codecs">Frigate integration</a>.</p>
+<h2 id="can-it-run-several-cameras">Can it run several cameras?<a class="anchor-link" href="#can-it-run-several-cameras" aria-label="Link to section">#</a></h2>
+<p>Yes. One process serves several cameras, each with its own presets and patrol. See <a href="multi-camera.html">multiple cameras</a>.</p>
+<h2 id="does-it-need-docker">Does it need Docker?<a class="anchor-link" href="#does-it-need-docker" aria-label="Link to section">#</a></h2>
+<p>No. The container image is the supported default, but Osprey also runs as a Home Assistant app, a NixOS service and a Python 3.13 wheel. Docker Desktop on macOS and Windows cannot serve a LAN camera, because the camera has to reach the host's real address.</p>
+<h2 id="what-breaks-it">What breaks it?<a class="anchor-link" href="#what-breaks-it" aria-label="Link to section">#</a></h2>
+<p>A camera firmware update can change the protocol. Osprey is beta software written from observed behaviour, and <a href="https://github.com/grayslawson/osprey/blob/main/NOTICE">NOTICE</a> says so. The G5 PTZ is tested on firmware 5.5.13.67 and 5.3.95; Osprey logs a warning on any other version. Run your own tracking test after any camera firmware change.</p>
+<h2 id="what-do-cuckoo-and-finch-mean">What do Cuckoo and Finch mean?<a class="anchor-link" href="#what-do-cuckoo-and-finch-mean" aria-label="Link to section">#</a></h2>
+<p>They are the earlier projects Osprey comes from. <a href="https://github.com/rjmotion/cuckoo">Cuckoo</a> is a controller that isn't there: it adopts a G5 PTZ and re-serves it as ONVIF and RTSP. Osprey is that code carried forward, renamed and extended. <a href="https://github.com/rjmotion/finch">Finch</a> is the reverse, a synthetic camera for testing a controller with no hardware. The wire library both shared is <a href="https://github.com/grayslawson/osprey/blob/main/pyunifiwire/README.md">pyunifiwire</a>, which Osprey bundles. The names survive in old file names such as <code>cuckoo.json</code>; see <a href="upgrading.html">upgrading</a>.</p>
+<h2 id="is-osprey-affiliated-with-ubiquiti">Is Osprey affiliated with Ubiquiti?<a class="anchor-link" href="#is-osprey-affiliated-with-ubiquiti" aria-label="Link to section">#</a></h2>
+<p>No. Osprey is an independent project. Ubiquiti, UniFi and UniFi Protect are trademarks of Ubiquiti Inc., used here only to name the hardware Osprey works with. <a href="https://github.com/grayslawson/osprey/blob/main/NOTICE">NOTICE</a> has the full statement.</p>
+<h2 id="where-do-i-report-a-bug-or-a-new-camera-model">Where do I report a bug or a new camera model?<a class="anchor-link" href="#where-do-i-report-a-bug-or-a-new-camera-model" aria-label="Link to section">#</a></h2>
+<p>Use the issue forms on GitHub. For security problems, follow <a href="https://github.com/grayslawson/osprey/blob/main/SECURITY.md"><code>SECURITY.md</code></a> instead of opening a public issue.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

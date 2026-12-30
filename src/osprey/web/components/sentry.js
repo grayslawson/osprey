@@ -62,7 +62,7 @@ function presetNames(body) {
 function PointThumb({ name }) {
   const state = snapshot.value;
   const wanted = name.trim().toLowerCase();
-  const preset = ((state && state.presets) || []).find((item) => item.name.toLowerCase() === wanted);
+  const preset = ((state && state.presets) || []).find((item) => (item.name || "").toLowerCase() === wanted);
   return html`<span class="point-thumb">${preset && preset.thumbnail
     ? html`<img alt="" loading="lazy" decoding="async" width="72" height="40"
         src=${pageUrl(cameraPath(cam.value, `/presets/${preset.token}/thumbnail.jpg`))} />`
@@ -169,7 +169,9 @@ export function SentryPage() {
     }
 
     poll();
-    const timer = setInterval(poll, POLL_MS);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") poll();
+    }, POLL_MS);
     return () => {
       stopped = true;
       clearInterval(timer);
@@ -206,6 +208,7 @@ export function SentryPage() {
   }
 
   async function apply(enabled) {
+    const id = cam.value;
     const result = buildPayload(draft, enabled);
     if (result.error) {
       setError(result.error);
@@ -213,11 +216,11 @@ export function SentryPage() {
     }
     setBusy(true);
     const response = await act(
-      post(cameraPath(cam.value, "/sentry"), result.payload),
-      enabled === undefined ? "Patrol settings saved." : "Patrol started.",
+      post(cameraPath(id, "/sentry"), result.payload),
+      enabled === true ? "Patrol started." : enabled === false ? "Patrol stopped." : "Patrol settings saved.",
     );
     setBusy(false);
-    if (response) {
+    if (response && cam.value === id) {
       dirty.current = false;
       sentry.value = response;
       setDraft(draftFrom(response.config));
@@ -226,10 +229,11 @@ export function SentryPage() {
   }
 
   async function stop() {
+    const id = cam.value;
     setBusy(true);
-    const response = await act(post(cameraPath(cam.value, "/sentry"), { enabled: false }), "Patrol stopped.");
+    const response = await act(post(cameraPath(id, "/sentry"), { enabled: false }), "Patrol stopped.");
     setBusy(false);
-    if (response) {
+    if (response && cam.value === id) {
       dirty.current = false;
       sentry.value = response;
       setDraft(draftFrom(response.config));
@@ -238,11 +242,12 @@ export function SentryPage() {
   }
 
   async function remove() {
+    const id = cam.value;
     if (!(await confirmAction({ title: "Remove patrol?", message: "Remove this camera's patrol? Its positions are deleted.", confirmLabel: "Remove patrol", danger: true }))) return;
     setBusy(true);
-    const response = await act(del(cameraPath(cam.value, "/sentry")), "Patrol removed.");
+    const response = await act(del(cameraPath(id, "/sentry")), "Patrol removed.");
     setBusy(false);
-    if (response) {
+    if (response && cam.value === id) {
       dirty.current = false;
       sentry.value = null;
       setDraft(draftFrom(null));

@@ -24,6 +24,7 @@ SNAPSHOT_PORT: Final = 7444
 UPLOAD_PREFIX: Final = "/internal/camera-upload/"
 TOKEN_TTL_SEC: Final = 120.0
 MAX_UPLOAD_BYTES: Final = 16 * 1024 * 1024
+HANDSHAKE_TIMEOUT_SEC: Final = 10.0
 
 log = logging.getLogger("osprey.snapshot")
 
@@ -33,7 +34,7 @@ class Pending:
 
     def __init__(self, mac: str) -> None:
         self.mac = mac
-        self.created_at = time.time()
+        self.created_at = time.monotonic()
         self.image: bytes | None = None
         self._arrived = threading.Event()
 
@@ -46,7 +47,7 @@ class Pending:
 
     @property
     def expired(self) -> bool:
-        return time.time() - self.created_at > TOKEN_TTL_SEC
+        return time.monotonic() - self.created_at > TOKEN_TTL_SEC
 
 
 class Store:
@@ -175,6 +176,47 @@ class SnapshotCache:
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 30.0
+
+    def setup(self) -> None:
+        self._handshake_ok = True
+        if isinstance(self.request, ssl.SSLSocket):
+            server = self.server
+            handshake_timeout = (
+                server.handshake_timeout
+                if isinstance(server, SnapshotServer)
+                else HANDSHAKE_TIMEOUT_SEC
+            )
+            previous_timeout = self.request.gettimeout()
+            self.request.settimeout(handshake_timeout)
+            try:
+                self.request.do_handshake()
+            except (ssl.SSLError, OSError) as exc:
+                log.debug(
+                    "snapshot TLS handshake from %s failed: %s",
+                    self.client_address[0],
+                    exc,
+                )
+                self._handshake_ok = False
+                self.close_connection = True
+                return
+            finally:
+                if self._handshake_ok:
+                    try:
+                        self.request.settimeout(previous_timeout)
+                    except OSError:
+                        pass
+        super().setup()
+
+    def handle(self) -> None:
+        if not getattr(self, "_handshake_ok", True):
+            return
+        super().handle()
+
+    def finish(self) -> None:
+        if not getattr(self, "_handshake_ok", True):
+            return
+        super().finish()
 
     @property
     def store(self) -> Store:
@@ -197,6 +239,7 @@ class _Handler(BaseHTTPRequestHandler):
         token = self.path[len(UPLOAD_PREFIX) :].split("?", 1)[0]
         body = self._read_body()
         if body is None:
+            self.close_connection = True
             self._respond(HTTPStatus.BAD_REQUEST)
             return
         body = _extract_upload(body, self.headers.get("Content-Type", ""))
@@ -213,7 +256,7 @@ class _Handler(BaseHTTPRequestHandler):
     do_PUT = do_POST
 
     def _read_body(self) -> bytes | None:
-        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+        if self.headers.get("Transfer-Encoding", "").strip().lower() == "chunked":
             return self._read_chunked()
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -305,16 +348,24 @@ class SnapshotServer(ThreadingHTTPServer):
         port: int = SNAPSHOT_PORT,
         allowed_peers: set[str] | None = None,
         bind_host: str = "0.0.0.0",
+        handshake_timeout: float = HANDSHAKE_TIMEOUT_SEC,
     ) -> None:
         self.store = store
         self.allowed_peers = allowed_peers  # None = open; a set is enforced (see media.IngestServer)
+        self.handshake_timeout = handshake_timeout
         super().__init__((bind_host, port), _Handler, bind_and_activate=False)
-        if cert is not None:
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(str(cert))
-            self.socket = context.wrap_socket(self.socket, server_side=True)
-        self.server_bind()
-        self.server_activate()
+        try:
+            if cert is not None:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.load_cert_chain(str(cert))
+                self.socket = context.wrap_socket(
+                    self.socket, server_side=True, do_handshake_on_connect=False
+                )
+            self.server_bind()
+            self.server_activate()
+        except Exception:
+            self.server_close()
+            raise
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:

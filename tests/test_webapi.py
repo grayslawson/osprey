@@ -885,12 +885,59 @@ def test_sse_pushes_state_then_ptz_changes_quickly(served: Any) -> None:
         assert event == "state" and state["ptz"]["status"] == "IDLE"
         started_at = time.monotonic()
         camera.motion.update(Position(pan=19000, tilt=13000, zoom=365, focus=50), activity=0)
+        server.web.notify()
         ptz, _ = reader.until("ptz")
         assert time.monotonic() - started_at < 0.5
         assert ptz["raw"]["pan"] == 19000
         assert camera.motion.begin(Position(pan=1000), timeout=0.0)
+        server.web.notify()
         ptz, _ = reader.until("ptz")
         assert ptz["status"] == "UNKNOWN" and ptz["error"] == "motor state timeout"
+    finally:
+        reader.close()
+
+
+def test_state_exposes_live_ws_and_sse_emits_assist_signals(served: Any) -> None:
+    from osprey import media, videofmt
+    from unifiwire import avc
+
+    server, service, recorder = served
+    camera = recorder.camera
+    assert camera is not None
+
+    ready_h264 = media.Stream(name="video1", codec_id=videofmt.H264.codec_id)
+    ready_h264.fmt = videofmt.H264
+    ready_h264.parameters = avc.ParameterSets(sps=bytes([0x67, 0x64, 0x00, 0x1F]), pps=bytes([0x68, 0xEE, 0x3C]))
+    service.backend.video_stream = lambda _name: ready_h264
+
+    client = Client(server)
+    state = client.json("GET", "/api/v1/cameras/default/state")[1]
+    assert state["media"]["live_ws"] is True
+
+    # Privacy zone blocks raw WebCodecs /live.
+    from osprey import privacy
+    server.web._zones[camera.mac] = [privacy.Zone(name="z1", preset=1, x=0.0, y=0.0, w=0.5, h=0.5)]
+    state = client.json("GET", "/api/v1/cameras/default/state")[1]
+    assert state["media"]["live_ws"] is False
+    server.web._zones.clear()
+
+    # H.265-only stream blocks raw WebCodecs /live.
+    h265_stream = media.Stream(name="video1", codec_id=videofmt.H265.codec_id)
+    service.backend.video_stream = lambda _name: h265_stream
+    state = client.json("GET", "/api/v1/cameras/default/state")[1]
+    assert state["media"]["live_ws"] is False
+
+    # SSE emits assist_signals immediately on push notification when scene/signals change.
+    reader = EventReader(server)
+    try:
+        event, initial, _ = reader.event()
+        assert event == "state" and "live_ws" in initial["media"]
+        camera.scene = "NIGHT"
+        started_at = time.monotonic()
+        server.web.notify()
+        signals, _ = reader.until("assist_signals")
+        assert time.monotonic() - started_at < 0.5
+        assert signals["scene"] == "NIGHT"
     finally:
         reader.close()
 
@@ -1024,3 +1071,67 @@ def test_static_cache_keys_on_mtime_ns_and_size(tmp_path: Path) -> None:
     target.write_bytes(b"v2-longer")
     os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     assert app._load("app.js") == (b"v2-longer", "text/javascript; charset=utf-8")
+
+
+def test_request_is_tls_requires_proto_boundary() -> None:
+    assert websecurity.request_is_tls({"Forwarded": "for=192.0.2.1;proto=https"}) is True
+    assert websecurity.request_is_tls({"Forwarded": 'for=192.0.2.1; proto="https"; host=example.test'}) is True
+    assert websecurity.request_is_tls({"Forwarded": "for=192.0.2.1;proto=httpsfoo"}) is False
+
+
+def test_login_throttle_handles_large_failure_counts_quickly() -> None:
+    throttle = websecurity.LoginThrottle(free_failures=2, base_lockout=2.0, max_lockout=300.0)
+    for _ in range(1000):
+        lockout = throttle.failure("192.0.2.9", now=10.0)
+    assert lockout == 300.0
+
+
+def test_api_rejects_nan_and_infinity_json_constants(served: Any) -> None:
+    server, _, _ = served
+    client = Client(server)
+    client.session()
+    status, _, body = client.request(
+        "POST", "/api/v1/cameras/default/isp", raw=b'{"gain": NaN}',
+        headers={"Content-Type": "application/json"},
+    )
+    assert status == HTTPStatus.BAD_REQUEST
+    assert json.loads(body)["error"]["code"] == "invalid_json"
+    with pytest.raises(webapi.ApiError) as exc:
+        server.web._isp_settings({"gain": float("nan")})
+    assert exc.value.code == "invalid"
+
+
+def test_assist_fetch_does_not_follow_redirects_with_bearer_token(served: Any) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+    from osprey import assist_scope
+
+    seen_auth: list[str | None] = []
+
+    class Redirector(BaseHTTPRequestHandler):
+        def log_message(self, *_a: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path == "/start":
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/leaked")  # type: ignore[attr-defined]
+                self.end_headers()
+            else:
+                seen_auth.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+
+    stub = ThreadingHTTPServer(("127.0.0.1", 0), Redirector)
+    threading.Thread(target=stub.serve_forever, daemon=True).start()
+    server, _, _ = served
+    server.web.assist = assist_scope.AssistLink(
+        "s" * 24, frozenset(assist_scope.SCOPES), f"http://127.0.0.1:{stub.server_port}",
+    )
+    try:
+        status, _, _ = server.web._assist_fetch("GET", "/start", None)
+        assert status == 302
+        assert seen_auth == []
+    finally:
+        stub.shutdown()
+        stub.server_close()

@@ -415,7 +415,7 @@ def parse_transport(header: str, track: int = VIDEO_TRACK) -> Transport | None:
                 high = int(hi) if hi else low + 1
             except ValueError:
                 return None
-            if not (0 <= low <= 255 and 0 <= high <= 255):
+            if not (0 <= low <= 255 and 0 <= high <= 255) or low == high:
                 return None
             transport.interleaved = (low, high)
         elif part.startswith("client_port="):
@@ -469,7 +469,7 @@ class Request:
         if at < 0:
             return None
         try:
-            return int(self.path[at + len(marker) :].split("/")[0])
+            return int(self.path[at + len(marker) :].split("/", 1)[0].split("?", 1)[0])
         except ValueError:
             return None
 
@@ -685,16 +685,32 @@ class ClientSession:
         self.rtp_socket = self.rtcp_socket = None
 
 
+def _udp_family(bind_host: str) -> socket.AddressFamily:
+    try:
+        return (
+            socket.AF_INET6
+            if ipaddress.ip_address(bind_host).version == 6
+            else socket.AF_INET
+        )
+    except ValueError:
+        return socket.AF_INET6 if ":" in bind_host else socket.AF_INET
+
+
 def udp_pair(bind_host: str, attempts: int = 64) -> tuple[socket.socket, socket.socket]:
     """An even RTP port and the RTCP port above it (RFC 3550 §11)."""
+    family = _udp_family(bind_host)
     for _ in range(attempts):
-        rtp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        rtp.bind((bind_host, 0))
-        port = rtp.getsockname()[1]
+        rtp = socket.socket(family, socket.SOCK_DGRAM)
+        try:
+            rtp.bind((bind_host, 0))
+        except OSError:
+            rtp.close()
+            raise
+        port = int(rtp.getsockname()[1])
         if port % 2 or port >= 65535:
             rtp.close()
             continue
-        rtcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        rtcp = socket.socket(family, socket.SOCK_DGRAM)
         try:
             rtcp.bind((bind_host, port + 1))
         except OSError:
@@ -1020,7 +1036,13 @@ class _Handler(socketserver.BaseRequestHandler):
 
     def rtp_info(self, session: ClientSession) -> str:
         """Where each track's RTP starts: the next sequence and current RTP time."""
-        position = session.stream.position
+        position = (
+            session.subscriber.peek_timestamp()
+            if session.subscriber is not None
+            else None
+        )
+        if position is None:
+            position = session.stream.position
         return ",".join(
             f"url={state.url};seq={state.packetiser.next_sequence};"
             f"rtptime={state.packetiser.rtp_time(position)}"
@@ -1042,9 +1064,13 @@ class _Handler(socketserver.BaseRequestHandler):
         if not session.stream.live:
             self._send(sock, response("503 Service Unavailable", request.cseq))
             return
+        server = self.server
+        assert isinstance(server, RtspServer)
         # Subscribe first so nothing between this reply and the sender starting
-        # is lost; the subscriber holds frames back until the next keyframe.
-        session.subscriber = session.stream.subscribe(wait_for_keyframe=True)
+        # is lost; replay the cached GOP so new clients decode immediately.
+        session.subscriber = session.stream.subscribe(
+            wait_for_keyframe=True, replay_gop=server.replay_gop
+        )
         headers["RTP-Info"] = self.rtp_info(session)
         self._send(sock, response("200 OK", request.cseq, headers))
         session.playing = True
@@ -1175,7 +1201,8 @@ class _Handler(socketserver.BaseRequestHandler):
             return
         for _ in range(16):
             try:
-                data, (host, _port) = udp.recvfrom(2048)
+                data, addr = udp.recvfrom(2048)
+                host = addr[0]
             except (BlockingIOError, InterruptedError):
                 return
             except OSError:
@@ -1196,12 +1223,14 @@ class RtspServer(socketserver.ThreadingTCPServer):
 
     def __init__(self, hub: media.Hub, advertise_host: str, port: int = RTSP_PORT,
                  auth: RtspAuth | None = None, bind_host: str = "0.0.0.0",
-                 known_tracks: Collection[str] = DEFAULT_TRACKS) -> None:
+                 known_tracks: Collection[str] = DEFAULT_TRACKS,
+                 replay_gop: bool = True) -> None:
         self.hub = hub
         self.known_tracks = frozenset(known_tracks)
         self.advertise_host = advertise_host
         self.auth = auth
         self.bind_host = bind_host
+        self.replay_gop = replay_gop
         self.closing = threading.Event()
         self._handlers: set[_Handler] = set()
         self._handlers_lock = threading.Lock()

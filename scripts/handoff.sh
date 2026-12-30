@@ -85,9 +85,9 @@ custody() {
   fi
   user="$(sed -n 1p <<<"$creds")"
   password="$(sed -n 2p <<<"$creds")"
-  local args=(--host "$(detect_host)" --user "$user" --password "$password")
+  local args=(--host "$(detect_host)" --user "$user")
   [[ -n "$CAMERA_MAC" ]] && args+=(--mac "$CAMERA_MAC")
-  ./osprey custody "$1" "${args[@]}"
+  OSPREY_PROTECT_PASSWORD="$password" ./osprey custody "$1" "${args[@]}"
 }
 
 resident_state() {
@@ -150,9 +150,9 @@ case "${1:-status}" in
     # Fill in the camera details from its secret file unless already set.
     if [[ -z "$CAMERA_HOST" || -z "$CAMERA_USER" || -z "$CAMERA_PASSWORD" ]] \
        && sudo -n test -r "$CAMERA_SECRET" 2>/dev/null; then
-      CAMERA_HOST="${CAMERA_HOST:-$(sudo -n python3 -c "import json,sys;print(json.load(open('$CAMERA_SECRET'))['host'])")}"
-      CAMERA_USER="${CAMERA_USER:-$(sudo -n python3 -c "import json,sys;print(json.load(open('$CAMERA_SECRET'))['user'])")}"
-      CAMERA_PASSWORD="${CAMERA_PASSWORD:-$(sudo -n python3 -c "import json,sys;print(json.load(open('$CAMERA_SECRET'))['password'])")}"
+      CAMERA_HOST="${CAMERA_HOST:-$(sudo -n python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["host"])' "$CAMERA_SECRET")}"
+      CAMERA_USER="${CAMERA_USER:-$(sudo -n python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["user"])' "$CAMERA_SECRET")}"
+      CAMERA_PASSWORD="${CAMERA_PASSWORD:-$(sudo -n python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["password"])' "$CAMERA_SECRET")}"
     fi
     # Fail here rather than half way through, and never sit waiting for a
     # password on a terminal that may not exist.

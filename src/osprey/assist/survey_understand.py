@@ -81,10 +81,17 @@ def label_frame(decider: Decider | None, frame: Frame, context: str, tiles: tupl
             if r.label in ENTRY_LABELS:
                 r.extra.setdefault("entry", r.confidence)
     if frame.kind == "night":
-        for _c, _r, data, (x0, y0, x1, y1) in split_tiles(frame.jpeg, *tiles):
-            if hot_fraction(data) >= 0.3:
-                box: Poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-                regions.append(Region("glare_source", box, 0.8, "metrics"))
+        cols, rows = tiles
+        with Image.open(io.BytesIO(frame.jpeg)) as src:
+            gray = src.convert("L")
+        w, h = gray.size
+        for r in range(rows):
+            for c in range(cols):
+                x0, y0, x1, y1 = c / cols, r / rows, (c + 1) / cols, (r + 1) / rows
+                tile = gray.crop((round(x0 * w), round(y0 * h), round(x1 * w), round(y1 * h))).resize((64, 64))
+                if sum(1 for v in tile.tobytes() if v >= 250) / 4096 >= 0.3:
+                    box: Poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                    regions.append(Region("glare_source", box, 0.8, "metrics"))
     return regions, calls[0]
 
 

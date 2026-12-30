@@ -888,3 +888,119 @@ def test_config_defaults_to_hdr_baseline_and_rejects_junk() -> None:
     assert config.validate_ptz({"isp_baseline": {}})["isp_baseline"] == {}
     with pytest.raises(ValueError):
         config.validate_ptz({"isp_baseline": {"bad key": 1}})
+
+
+def test_ptz_parsers_ignore_bool_and_non_finite_numbers() -> None:
+    parsed = ptz.parse_motor_state(
+        {"state": {"position": {"pan": True, "tilt": float("nan"), "zoom": float("inf"), "focus": 12}, "activity": float("nan")}}
+    )
+    assert parsed == (Position(0, 0, 0, 12), 0)
+    pan, tilt, zoom = ptz.ranges_from_hello(
+        {"pan": {"steps": {"min": True, "max": 100}}, "tilt": {"steps": {"min": 0, "max": float("inf")}}, "zoom": {"steps": {"min": 0, "max": 10}}}
+    )
+    assert (pan.minimum, pan.maximum) == (0, 0)
+    assert (tilt.minimum, tilt.maximum) == (0, 0)
+    assert (zoom.minimum, zoom.maximum) == (0, 10)
+
+
+def test_handshake_closes_wrapped_ssl_socket_on_error() -> None:
+    ctl, _, _ = _harness()
+    closed = {"raw": False, "ssl": False}
+
+    class FakeRaw:
+        def close(self) -> None:
+            closed["raw"] = True
+
+    class FakeSsl:
+        def settimeout(self, _t: float) -> None:
+            pass
+
+        def recv(self, _n: int) -> bytes:
+            return b"NOT WEBSOCKET\r\n\r\n"
+
+        def close(self) -> None:
+            closed["ssl"] = True
+
+    class FakeCtx:
+        def wrap_socket(self, _raw: object, server_side: bool = True) -> FakeSsl:
+            return FakeSsl()
+
+    ctl._handshake(FakeRaw(), ("127.0.0.1", 12345), FakeCtx())  # type: ignore[arg-type]
+    assert closed["ssl"] is True and closed["raw"] is False
+
+
+def test_readable_drops_session_instead_of_crashing_on_write_error() -> None:
+    from unifiwire import envelope
+
+    ctl, control, _ = _harness()
+    msg = json.dumps({
+        "from": envelope.CAMERA, "to": envelope.CONTROLLER,
+        "functionName": envelope.TIME_SYNC, "messageId": 1, "payload": {},
+    }).encode()
+    wire = ReadableWire(ws.encode_frame(msg, ws.Opcode.BINARY, mask=True))
+
+    def fail_send(_data: bytes) -> None:
+        raise OSError("broken pipe")
+
+    wire.sendall = fail_send  # type: ignore[assignment]
+    session = controller.Session(sock=wire, upgrade=_upgrade("secure_transfer"), camera=control.camera)  # type: ignore[arg-type]
+    ctl._sessions[wire] = session  # type: ignore[index]
+    ctl._readable(wire, selectors.DefaultSelector())  # type: ignore[arg-type]
+    assert not _live(ctl, wire)
+    assert wire.closed
+
+
+def test_set_codec_returns_false_on_write_error() -> None:
+    from osprey.model import Codec
+
+    ctl, control, _ = _harness()
+
+    def fail_send(_data: bytes) -> None:
+        raise OSError("pipe dead")
+
+    control.sock.sendall = fail_send  # type: ignore[method-assign]
+    assert ctl.set_codec(control.camera.mac, control.camera.tracks[0].name, Codec.H264) is False
+
+
+def test_ptz_health_tracks_position_rtt_percentiles_and_transitions() -> None:
+    ctl, control, _, ptz_session, _ = _ptz_pair(auto_home=False)
+    mac = control.camera.mac
+    base = 100.0
+    for idx, rtt_s in enumerate((0.010, 0.020, 0.030, 0.100)):
+        msg = ptz_session.request_position(now=base + idx)
+        assert msg is not None
+        # Simulate exact RTT by shifting the recorded send time backwards.
+        ptz_session._pending_positions[msg.message_id] = time.monotonic() - rtt_s
+        ctl._dispatch(ptz_session, _position_reply(ptz_session, reply_to=msg.message_id))
+
+    health = ctl.ptz_health(mac)
+    rtt = health["position_rtt_ms"]
+    assert isinstance(rtt, dict)
+    assert rtt["count"] == 4
+    assert isinstance(rtt["p50"], float) and 20.0 <= rtt["p50"] <= 40.0
+    assert isinstance(rtt["p95"], float) and rtt["p95"] >= 80.0
+
+    # Force a disconnect transition and check history is recorded and bounded.
+    ctl._drop(ptz_session.sock, reason="PTZ not responding; recovering channel")
+    transitions = ctl.ptz_health(mac)["state_transitions"]
+    assert isinstance(transitions, list) and len(transitions) >= 1
+    assert transitions[-1]["to"] == "UNKNOWN"
+    assert transitions[-1]["reason"] == "PTZ not responding; recovering channel"
+
+    for i in range(controller.PTZ_TRANSITION_HISTORY + 10):
+        ctl._record_ptz_transition(mac, "IDLE" if i % 2 == 0 else "MOVING", "test")
+    assert len(ctl.ptz_health(mac)["state_transitions"]) == controller.PTZ_TRANSITION_HISTORY  # type: ignore[arg-type]
+
+
+def test_preset_store_refuses_to_overwrite_corrupt_json(tmp_path: Path) -> None:
+    path = tmp_path / "presets.json"
+    path.write_text("{corrupt", encoding="utf-8")
+    store = PresetStore(path)
+    assert store.save("AABBCCDDEEFF", {1: Preset(1, "gate", Position(1, 2, 3, 4))}) is False
+    assert path.read_text(encoding="utf-8") == "{corrupt"
+
+    # Empty file can still be initialized cleanly.
+    empty = tmp_path / "empty.json"
+    empty.write_text("", encoding="utf-8")
+    assert PresetStore(empty).save("AABBCCDDEEFF", {1: Preset(1, "gate", Position(1, 2, 3, 4))}) is True
+    assert PresetStore(empty).load("AABBCCDDEEFF")[1].name == "gate"

@@ -16,7 +16,7 @@ for how that repository is kept in step.
 ## Build and check
 
 The Dockerfile's build context is the repository root, because it copies
-`osprey/` and `pyunifiwire/`:
+`src/osprey/` and `pyunifiwire/`:
 
 ```sh
 docker build -f homeassistant/addon/osprey/Dockerfile -t osprey-addon:local .

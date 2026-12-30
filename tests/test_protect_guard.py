@@ -246,3 +246,42 @@ def test_api_key_must_be_supplied_and_non_empty(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setenv("OSPREY_UNIFI_API_KEY_FILE", str(empty))
     with pytest.raises(SystemExit, match="empty"):
         protect_guard._api_key(None)
+
+
+def test_invalid_camera_ip_uses_parser_error_and_null_page_raises() -> None:
+    with pytest.raises(SystemExit) as exc:
+        protect_guard.main(["--console", "https://192.0.2.1", "--camera-ip", "not-an-ip"])
+    assert exc.value.code == 2
+    with pytest.raises(ValueError, match="unexpected response"):
+        protect_guard._all(lambda *_a: None, "/sites")
+
+
+def test_find_guard_requires_protocol_scope_covering_tcp() -> None:
+    def with_scope(scope: object) -> dict[str, Any]:
+        policy = protect_guard.guard_policy(CAMERA, "z-in", "z-gw")
+        policy["ipProtocolScope"] = scope
+        return policy
+
+    for valid in (
+        None,
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "ALL"}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PRESET", "preset": {"name": "ALL"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PRESET", "preset": {"name": "TCP"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PRESET", "preset": {"name": "TCP_UDP"}}},
+        {"ipVersion": "IPV4_AND_IPV6", "protocolFilter": {"type": "NAMED_PROTOCOL", "protocol": {"name": "TCP"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PROTOCOL_NUMBER", "protocol": {"number": 6}}},
+        {"ipVersion": "IPV4"},
+    ):
+        policy = with_scope(valid)
+        assert protect_guard.find_guard([policy], CAMERA, "z-gw") is policy, valid
+
+    for invalid in (
+        "bad",
+        {"ipVersion": "IPV6", "protocolFilter": {"type": "PRESET", "preset": {"name": "TCP"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PRESET", "preset": {"name": "UDP"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PRESET", "preset": {"name": "ICMP"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PRESET", "preset": {"name": "TCP"}, "matchOpposite": True}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "NAMED_PROTOCOL", "protocol": {"name": "UDP"}}},
+        {"ipVersion": "IPV4", "protocolFilter": {"type": "PROTOCOL_NUMBER", "protocol": {"number": 17}}},
+    ):
+        assert protect_guard.find_guard([with_scope(invalid)], CAMERA, "z-gw") is None, invalid

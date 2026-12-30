@@ -193,8 +193,17 @@ def _message(data: bytes) -> str:
 def backup(state_dir: Path, raw: str) -> Path:
     """Keep Frigate's config as it was, mode 0600: it can hold Frigate's own secrets."""
     state_dir.mkdir(parents=True, exist_ok=True)
-    path = state_dir / time.strftime("frigate-config-backup-%Y%m%d-%H%M%S.yaml")
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    stem = time.strftime("frigate-config-backup-%Y%m%d-%H%M%S")
+    for counter in range(1000):
+        suffix = "" if counter == 0 else f"-{counter}"
+        path = state_dir / f"{stem}{suffix}.yaml"
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise OSError("could not allocate unique backup filename")
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(raw)
     return path

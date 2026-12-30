@@ -250,3 +250,83 @@ def test_onvif_read_only_uses_parsed_json(
     doctor.run(["--host", "192.0.2.10", "--config", str(config)], env={})
     out = capsys.readouterr().out
     assert "read-only ONVIF persona is on" in out
+
+
+def test_doctor_validates_cameras_mqtt_and_port_bounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    from osprey import doctor
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: "ss" if name == "ss" else None)
+    monkeypatch.setattr(doctor, "_listening", lambda _port: False)
+    config = tmp_path / "osprey.json"
+    config.write_text(json.dumps({"host": "192.0.2.10", "cameras": [{"mac": "bad"}]}))
+    code = doctor.run(["--host", "192.0.2.10", "--config", str(config), "--ports", "7442, 70000"], env={})
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "ERROR   configuration is invalid" in out
+    assert "OK      TCP port 7442 is available" in out
+    assert "ERROR   invalid port in --ports: 70000" in out
+
+
+def test_doctor_json_loopback_state_dir_and_cert_expiry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import datetime
+    from osprey import doctor
+
+    config = tmp_path / "osprey.json"
+    _config(config)
+    state = tmp_path / "state"
+    state.mkdir()
+
+    valid_cert = state / "valid.pem"
+    soon_cert = state / "soon.pem"
+    expired_cert = state / "expired.pem"
+    for p in (valid_cert, soon_cert, expired_cert):
+        p.write_text("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n", encoding="utf-8")
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    expiries = {
+        valid_cert: now + datetime.timedelta(days=90),
+        soon_cert: now + datetime.timedelta(days=10),
+        expired_cert: now - datetime.timedelta(days=1),
+    }
+    monkeypatch.setattr(doctor, "_cert_not_after", lambda p: expiries[Path(p)])
+
+    code = doctor.run(
+        ["--host", "127.0.0.1", "--config", str(config), "--state-dir", str(state),
+         "--cert", str(valid_cert), "--json"],
+        env={},
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0 and payload["ok"] is True and payload["errors"] == 0
+    messages = [c["message"] for c in payload["checks"]]
+    assert any("loopback" in m for m in messages)
+    assert any("state directory is writable" in m for m in messages)
+    assert any("TLS certificate is valid until" in m for m in messages)
+
+    code = doctor.run(
+        ["--host", "::1", "--config", str(config), "--cert", str(soon_cert), "--json"],
+        env={},
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0 and payload["warnings"] >= 2
+    assert any("expires in" in c["message"] for c in payload["checks"] if c["status"] == "warning")
+
+    code = doctor.run(
+        ["--host", "localhost", "--config", str(config), "--cert", str(expired_cert), "--json"],
+        env={},
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1 and payload["ok"] is False and payload["errors"] >= 1
+    assert any("has expired" in c["message"] for c in payload["checks"] if c["status"] == "error")
+
+    not_a_dir = tmp_path / "file-not-dir"
+    not_a_dir.write_text("x", encoding="utf-8")
+    code = doctor.run(
+        ["--host", "192.0.2.10", "--config", str(config), "--state-dir", str(not_a_dir), "--json"],
+        env={},
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1 and any("not a directory" in c["message"] for c in payload["checks"])

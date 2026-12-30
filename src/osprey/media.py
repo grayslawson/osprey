@@ -32,6 +32,12 @@ MJPEG_PORT: Final = 7551
 READ_SIZE: Final = 65536
 QUEUE_DEPTH: Final = 120  # a slow subscriber loses frames rather than stalling ingest
 QUEUE_BYTES: Final = 8 * 1024 * 1024  # and never buffers more than this per subscriber
+GOP_CACHE_MAX_FRAMES: Final = 120  # bounded current-GOP replay cache for late joiners
+GOP_CACHE_MAX_BYTES: Final = 8 * 1024 * 1024
+INGEST_IDLE_TIMEOUT: Final = 30.0  # tear down half-open camera sockets promptly
+INGEST_KEEPIDLE: Final = 10
+INGEST_KEEPINTVL: Final = 5
+INGEST_KEEPCNT: Final = 3
 STALE_AFTER: Final = 5.0  # seconds without a frame before a track stops counting as live
 # A timestamp step this far from what the wall clock says is a new timeline (the
 # camera reconnected or its clock wrapped), not media time passing.
@@ -131,6 +137,11 @@ class Subscriber:
             self._bytes += size
             self._cond.notify()
 
+    def peek_timestamp(self) -> int | None:
+        """Timestamp (ms) of the next queued frame without consuming it."""
+        with self._cond:
+            return self._frames[0].timestamp if self._frames else None
+
     def take(self, timeout: float = 1.0) -> Frame | None:
         with self._cond:
             if not self._frames:
@@ -162,6 +173,9 @@ class Stream:
     _last_out: int = 0
     _last_wall: float = 0.0
     _reconnected: bool = False
+    _gop: list[Frame] = field(default_factory=list)
+    _gop_bytes: int = 0
+    _gop_overflowed: bool = False
     _subscribers: list[Subscriber] = field(default_factory=list)
     _samples: deque[tuple[float, int]] = field(default_factory=deque)
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -201,7 +215,44 @@ class Stream:
 
     def mark_reconnect(self) -> None:
         """A new ingest connection started feeding this track."""
-        self._reconnected = True
+        with self._lock:
+            self._reconnected = True
+            self._gop.clear()
+            self._gop_bytes = 0
+            self._gop_overflowed = False
+
+    def gop_snapshot(self) -> list[Frame]:
+        """Return a copy of the cached current GOP (starting with a keyframe)."""
+        with self._lock:
+            return list(self._gop)
+
+    def _record_gop_locked(self, frame: Frame) -> None:
+        """Maintain the bounded current-GOP cache. Caller must hold ``_lock``.
+
+        A GOP that exceeds the frame or byte budget is cleared until the next
+        keyframe rather than evicting from the head, so late joiners never see a
+        truncated GOP with missing reference frames.
+        """
+        size = frame_size(frame)
+        if isinstance(frame, VideoFrame) and frame.keyframe:
+            if size > GOP_CACHE_MAX_BYTES:
+                self._gop.clear()
+                self._gop_bytes = 0
+                self._gop_overflowed = True
+                return
+            self._gop = [frame]
+            self._gop_bytes = size
+            self._gop_overflowed = False
+            return
+        if not self._gop or self._gop_overflowed:
+            return
+        if len(self._gop) >= GOP_CACHE_MAX_FRAMES or self._gop_bytes + size > GOP_CACHE_MAX_BYTES:
+            self._gop.clear()
+            self._gop_bytes = 0
+            self._gop_overflowed = True
+            return
+        self._gop.append(frame)
+        self._gop_bytes += size
 
     def _timeline(self, raw: int, now: float) -> int:
         """Map the camera's tag timestamp onto one continuous timeline.
@@ -211,23 +262,24 @@ class Stream:
         where it was, advanced by the wall-clock time the gap took. Video and audio
         share the FLV clock, so one offset keeps them in sync.
         """
-        reconnected, self._reconnected = self._reconnected, False
-        if self._last_raw is not None:
-            delta = raw - self._last_raw
-            elapsed = int((now - self._last_wall) * 1000)
-            jumped = delta < -BACKWARD_TOLERANCE_MS or delta > elapsed + FORWARD_TOLERANCE_MS
-            if reconnected and abs(delta - elapsed) > RECONNECT_TOLERANCE_MS:
-                jumped = True
-            if jumped:
-                self._ts_offset = self._last_out + max(1, elapsed) - raw
-                self.rebases += 1
-                log.info("%s: timeline rebased (camera clock stepped %+d ms in %d ms)",
-                         self.name, delta, elapsed)
-        out = raw + self._ts_offset
-        self._last_raw = raw
-        self._last_out = out
-        self._last_wall = now
-        return out
+        with self._lock:
+            reconnected, self._reconnected = self._reconnected, False
+            if self._last_raw is not None:
+                delta = raw - self._last_raw
+                elapsed = int((now - self._last_wall) * 1000)
+                jumped = delta < -BACKWARD_TOLERANCE_MS or delta > elapsed + FORWARD_TOLERANCE_MS
+                if reconnected and abs(delta - elapsed) > RECONNECT_TOLERANCE_MS:
+                    jumped = True
+                if jumped:
+                    self._ts_offset = self._last_out + max(1, elapsed) - raw
+                    self.rebases += 1
+                    log.info("%s: timeline rebased (camera clock stepped %+d ms in %d ms)",
+                             self.name, delta, elapsed)
+            out = raw + self._ts_offset
+            self._last_raw = raw
+            self._last_out = out
+            self._last_wall = now
+            return out
 
     @property
     def audio(self) -> tuple[int, int, int] | None:
@@ -235,9 +287,14 @@ class Stream:
             return None
         return hevc.audio_config(self.audio_specific_config)
 
-    def subscribe(self, wait_for_keyframe: bool = True) -> Subscriber:
+    def subscribe(
+        self, wait_for_keyframe: bool = True, replay_gop: bool = False
+    ) -> Subscriber:
         subscriber = Subscriber(wait_for_keyframe=wait_for_keyframe)
         with self._lock:
+            if replay_gop and self._gop and self.parameters.complete:
+                for frame in self._gop:
+                    subscriber.offer(frame)
             self._subscribers.append(subscriber)
         return subscriber
 
@@ -288,11 +345,11 @@ class Stream:
 
     def accept(self, tag: flv.Tag) -> Frame | None:
         """Turn one tag into a frame and republish it. Config tags return None."""
-        self.bytes_in += len(tag.body)
-        self.last_timestamp = tag.timestamp
-        if tag.body:
-            now = time.monotonic()
-            with self._lock:
+        now = time.monotonic()
+        with self._lock:
+            self.bytes_in += len(tag.body)
+            self.last_timestamp = tag.timestamp
+            if tag.body:
                 self._samples.append((now, len(tag.body)))
                 cutoff = now - BANDWIDTH_WINDOW
                 while self._samples and self._samples[0][0] < cutoff:
@@ -318,6 +375,10 @@ class Stream:
             parameters = new_fmt.parse(tag.body)
             if parameters.complete:
                 with self._lock:
+                    if new_fmt is not self.fmt:
+                        self._gop.clear()
+                        self._gop_bytes = 0
+                        self._gop_overflowed = False
                     self.codec_id = tag.codec_id
                     self.fmt = new_fmt
                     self.parameters = parameters
@@ -337,6 +398,10 @@ class Stream:
             recovered = new_fmt.collect(units, length_size)
             if recovered.complete:
                 with self._lock:
+                    if new_fmt is not self.fmt:
+                        self._gop.clear()
+                        self._gop_bytes = 0
+                        self._gop_overflowed = False
                     self.codec_id = tag.codec_id
                     self.fmt = new_fmt
                     self.parameters = recovered
@@ -353,10 +418,12 @@ class Stream:
             keyframe=tag.is_keyframe or any(current_fmt.is_keyframe(u) for u in units),
             arrival=now,
         )
-        self.last_frame_at = now
-        self.frames += 1
-        if frame.keyframe:
-            self.keyframes += 1
+        with self._lock:
+            self.last_frame_at = now
+            self.frames += 1
+            if frame.keyframe:
+                self.keyframes += 1
+            self._record_gop_locked(frame)
         self._fan_out(frame)
         return frame
 
@@ -374,7 +441,9 @@ class Stream:
         frame = AudioFrame(
             timestamp=self._timeline(tag.timestamp, now), payload=packet.payload, arrival=now
         )
-        self.last_frame_at = now
+        with self._lock:
+            self.last_frame_at = now
+            self._record_gop_locked(frame)
         self._fan_out(frame)
         return frame
 
@@ -397,6 +466,12 @@ class Hub:
     def names(self) -> list[str]:
         with self._lock:
             return sorted(self.streams)
+
+    def any_live(self) -> bool:
+        """True if at least one stream is currently live."""
+        with self._lock:
+            streams = list(self.streams.values())
+        return any(stream.live for stream in streams)
 
     def stats(self, window: float = BANDWIDTH_WINDOW) -> dict[str, dict[str, object]]:
         """Per-track runtime telemetry, keyed by track name: byte-rate and its
@@ -456,6 +531,29 @@ class Connection:
                 yield frame
 
 
+def _enable_keepalive(sock: socket.socket) -> None:
+    """Enable TCP keepalive (plus Linux probe tuning when available)."""
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except OSError:
+        return
+    if hasattr(socket, "TCP_KEEPIDLE"):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, INGEST_KEEPIDLE)
+        except OSError:
+            pass
+    if hasattr(socket, "TCP_KEEPINTVL"):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, INGEST_KEEPINTVL)
+        except OSError:
+            pass
+    if hasattr(socket, "TCP_KEEPCNT"):
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, INGEST_KEEPCNT)
+        except OSError:
+            pass
+
+
 class _Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         server = self.server
@@ -468,11 +566,25 @@ class _Handler(socketserver.BaseRequestHandler):
         log.info("ingest connection from %s", peer)
         sock = self.request
         assert isinstance(sock, socket.socket)
+        _enable_keepalive(sock)
+        poll_timeout = min(5.0, server.idle_timeout)
+        sock.settimeout(poll_timeout)
+        last_data = time.monotonic()
         try:
             while not server.closing.is_set():
-                chunk = sock.recv(READ_SIZE)
+                try:
+                    chunk = sock.recv(READ_SIZE)
+                except TimeoutError:
+                    if time.monotonic() - last_data >= server.idle_timeout:
+                        log.info(
+                            "ingest connection from %s idle for %.1fs; closing (%s)",
+                            peer, server.idle_timeout, connection.name,
+                        )
+                        break
+                    continue
                 if not chunk:
                     break
+                last_data = time.monotonic()
                 for _ in connection.feed(chunk):
                     pass
         except OSError as exc:
@@ -498,11 +610,15 @@ class IngestServer(socketserver.ThreadingTCPServer):
         fallback_name: str = "video1",
         allowed_peers: set[str] | None = None,
         bind_host: str = "0.0.0.0",
+        idle_timeout: float = INGEST_IDLE_TIMEOUT,
     ) -> None:
+        if idle_timeout <= 0:
+            raise ValueError("idle_timeout must be positive")
         self.hub = hub
         self.fallback_name = fallback_name
         # None = open; a set (even empty) is enforced and may grow as cameras are adopted.
         self.allowed_peers = allowed_peers
+        self.idle_timeout = idle_timeout
         self.closing = threading.Event()
         super().__init__((bind_host, port), _Handler)
         self._thread: threading.Thread | None = None

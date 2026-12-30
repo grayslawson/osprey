@@ -514,6 +514,38 @@ def test_frigate_events_become_heat_on_the_right_part_of_the_map(tmp_path: Path,
             rig.close()
 
 
+def test_stationary_camera_position_heartbeat_keeps_heat_events_fresh(tmp_path: Path, models: StubModels) -> None:
+    from osprey.assist.survey_frigate import heat_client, refresh_heat
+    from osprey.assist.survey_store import POS_HEARTBEAT_SEC
+    from survey_world import StubFrigate
+
+    with StubFrigate() as frigate:
+        rig = SRig(tmp_path, models=models, survey={"frigate": {"url": frigate.url, "camera": "front"}})
+        try:
+            pan, tilt = GEO.pan_of(85), GEO.tilt_of(-38)
+            rig.svc.db.log_position("default", pan, tilt, 0.0)
+            # Same pose inside heartbeat window is deduplicated.
+            rig.clock.now += POS_HEARTBEAT_SEC - 60
+            rig.svc.db.log_position("default", pan, tilt, 0.0)
+            assert rig.store._fetchone("SELECT COUNT(*) AS c FROM survey_pos")["c"] == 1  # type: ignore[index]
+
+            # Periodically log the same pose past 6 hours so events are still placed.
+            for _ in range(14):  # 14 * 30m = 7h
+                rig.clock.now += POS_HEARTBEAT_SEC
+                rig.svc.db.log_position("default", pan, tilt, 0.0)
+            row = rig.store._fetchone("SELECT COUNT(*) AS c FROM survey_pos")
+            assert row is not None and row["c"] > 1
+
+            event_ts = rig.clock() + 10
+            frigate.events = [{"start_time": event_ts, "label": "car", "data": {"box": [0.4, 0.4, 0.2, 0.2]}}]
+            fr = rig.cfg.survey.frigate
+            assert fr is not None
+            out = refresh_heat(rig.svc.db, heat_client(fr), "default", GEO, fr, event_ts + 5)
+            assert out["placed"] == 1 and out["skipped"] == 0
+        finally:
+            rig.close()
+
+
 def test_an_unreachable_frigate_is_survivable(tmp_path: Path, models: StubModels) -> None:
     from osprey.assist.survey_frigate import heat_client
     from osprey.third_party.raptor_vision.frigate import FrigateError

@@ -71,3 +71,59 @@ def test_status_changes_nothing(client: FakeClient, capsys: pytest.CaptureFixtur
     assert client.calls == []
     out = capsys.readouterr().out
     assert "AABBCCDDEEFF" in out and "adopted=False" in out
+
+
+def test_mac_match_normalises_colons_and_hyphens_and_update_error_closes_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert custody._matches_raw({"mac": "aa:bb:cc:dd:ee:ff"}, "AA-BB-CC-DD-EE-FF") is True
+
+    class FailingClient(FakeClient):
+        async def update(self) -> None:
+            raise RuntimeError("boom")
+
+    failing = FailingClient()
+    monkeypatch.setattr(custody, "_client", lambda *a: failing)
+    monkeypatch.setattr(custody, "_camera_model", lambda: "camera")
+    with pytest.raises(RuntimeError, match="boom"):
+        _run("status")
+    assert failing.closed is True
+
+
+def test_password_sources_file_env_prompt_and_legacy(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    seen: list[str] = []
+    fake = FakeClient()
+
+    def capture_client(host: str, user: str, password: str, port: int) -> FakeClient:
+        seen.append(password)
+        return fake
+
+    monkeypatch.setattr(custody, "_client", capture_client)
+    monkeypatch.setattr(custody, "_camera_model", lambda: "camera")
+    monkeypatch.setattr(custody, "SETTLE_SEC", 0.0)
+
+    pw_file = tmp_path / "protect.pw"
+    pw_file.write_text("from-file\n", encoding="utf-8")
+    assert custody.main(["status", "--host", "h", "--user", "u", "--password-file", str(pw_file)]) == 0
+    assert seen[-1] == "from-file"
+
+    empty_file = tmp_path / "empty.pw"
+    empty_file.write_text("  \n", encoding="utf-8")
+    assert custody.main(["status", "--host", "h", "--user", "u", "--password-file", str(empty_file)]) == 2
+    assert custody.main(["status", "--host", "h", "--user", "u", "--password-file", str(tmp_path / "missing")]) == 2
+
+    monkeypatch.setenv("OSPREY_PROTECT_PASSWORD", "from-env")
+    assert custody.main(["status", "--host", "h", "--user", "u"]) == 0
+    assert seen[-1] == "from-env"
+
+    monkeypatch.delenv("OSPREY_PROTECT_PASSWORD", raising=False)
+    monkeypatch.setattr(custody.getpass, "getpass", lambda _prompt: "from-prompt")
+    assert custody.main(["status", "--host", "h", "--user", "u"]) == 0
+    assert seen[-1] == "from-prompt"
+
+    with caplog.at_level("WARNING", logger="osprey.custody"):
+        assert custody.main(["status", "--host", "h", "--user", "u", "--password", "legacy"]) == 0
+    assert seen[-1] == "legacy"
+    assert "visible in `ps`" in caplog.text

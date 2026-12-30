@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -55,17 +56,20 @@ def parse_event(payload: bytes, now: float) -> FrigateEvent | None:
     eid, cam, label = after.get("id"), after.get("camera"), after.get("label")
     if not (isinstance(eid, str) and isinstance(cam, str) and isinstance(label, str) and eid and cam):
         return None
+    def _finite(v: object) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
     box = after.get("box")
     parsed: tuple[float, float, float, float] | None = None
-    if isinstance(box, list) and len(box) == 4 and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in box):
+    if isinstance(box, list) and len(box) == 4 and all(_finite(v) for v in box):
         parsed = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
     score = after.get("top_score", after.get("score"))
     start, end = after.get("start_time"), after.get("end_time")
     return FrigateEvent(eid, cam, str(raw["type"]), label[:64],
-                        float(score) if isinstance(score, (int, float)) and not isinstance(score, bool) else 0.0,
+                        float(score) if _finite(score) else 0.0,
                         parsed, bool(after.get("stationary")),
-                        float(start) if isinstance(start, (int, float)) and not isinstance(start, bool) else now,
-                        float(end) if isinstance(end, (int, float)) and not isinstance(end, bool) else None, now)
+                        float(start) if _finite(start) else now,
+                        float(end) if _finite(end) else None, now)
 
 
 class FrigateEvents:
@@ -129,7 +133,7 @@ class FrigateEvents:
             else:
                 if len(self._open) >= MAX_OPEN and event.id not in self._open:
                     self._prune(now)
-                if len(self._open) < MAX_OPEN:
+                if event.id in self._open or len(self._open) < MAX_OPEN:
                     self._open[event.id] = event
         for cb in list(self._listeners):
             try:

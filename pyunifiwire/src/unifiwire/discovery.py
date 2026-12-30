@@ -83,7 +83,10 @@ def mac_bytes(mac: str) -> bytes:
     cleaned = mac.replace(":", "").replace("-", "").replace(".", "")
     if len(cleaned) != 12:
         raise DiscoveryError(f"not a MAC: {mac!r}")
-    return bytes.fromhex(cleaned)
+    try:
+        return bytes.fromhex(cleaned)
+    except ValueError as exc:
+        raise DiscoveryError(f"not a MAC: {mac!r}") from exc
 
 
 def address_field(mac: str, ip: str) -> bytes:

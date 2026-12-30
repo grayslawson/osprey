@@ -67,6 +67,12 @@ def test_load_dict_rejects_a_non_object() -> None:
         config.load_dict(b"[1, 2, 3]")
 
 
+@pytest.mark.parametrize("raw", [b'{"ptz": {"reply_timeout_sec": NaN}}', b'{"x": Infinity}'])
+def test_load_dict_rejects_non_standard_json_constants(raw: bytes) -> None:
+    with pytest.raises(ValueError, match="non-standard JSON"):
+        config.load_dict(raw)
+
+
 def test_a_missing_file_is_an_empty_config() -> None:
     assert config.load("/no/such/path/osprey.json") == {}
 

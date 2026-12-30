@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import ssl
 import time
 from dataclasses import dataclass
@@ -65,10 +66,11 @@ class MqttConfig:
         password = value.get("password")
         if not isinstance(enabled, bool):
             raise ValueError("mqtt.enabled must be boolean")
-        if not isinstance(device, str) or not device.strip() or "/" in device:
-            raise ValueError("mqtt.device must be a non-empty topic segment")
-        if not isinstance(base, str) or not base.strip() or base.strip("/") != base or "//" in base:
-            raise ValueError("mqtt.base_topic must be a non-empty topic prefix")
+        if not isinstance(device, str) or not device.strip() or any(ch in device for ch in "/+#\x00"):
+            raise ValueError("mqtt.device must be a non-empty topic segment without wildcards")
+        if (not isinstance(base, str) or not base.strip() or base.strip() != base
+                or base.strip("/") != base or "//" in base or any(ch in base for ch in "+#\x00")):
+            raise ValueError("mqtt.base_topic must be a non-empty topic prefix without wildcards")
         if enabled and (not isinstance(host, str) or not host.strip()):
             raise ValueError("mqtt.host is required when MQTT is enabled")
         if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
@@ -213,7 +215,9 @@ class MqttBridge:
         def receive(raw: bytes) -> None:
             result: dict[str, object] = {"action": action, "accepted": False, "at": time.time()}
             try:
-                data = json.loads(raw)
+                def _reject_constant(token: str) -> object:
+                    raise ValueError(f"non-standard JSON number: {token}")
+                data = json.loads(raw, parse_constant=_reject_constant)
                 if not isinstance(data, dict):
                     raise ValueError("payload must be a JSON object")
                 self._validate(action, data)
@@ -275,8 +279,10 @@ class MqttBridge:
                 raise ValueError("enabled must be a boolean")
             for key in ("interval_sec", "tracking_hold_sec"):
                 value = data.get(key)
-                if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
-                    raise ValueError(f"{key} must be a number")
+                if value is not None and (
+                    isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+                ):
+                    raise ValueError(f"{key} must be a finite number")
             speed = data.get("speed")
             if speed is not None and (isinstance(speed, bool) or not isinstance(speed, int)):
                 raise ValueError("speed must be an integer")
@@ -289,6 +295,11 @@ class MqttBridge:
                         raise ValueError("each point needs a name")
                     if set(item) - {"name", "dwell_sec", "night_preset"}:
                         raise ValueError("each point takes only name, dwell_sec and night_preset")
+                    dwell = item.get("dwell_sec")
+                    if dwell is not None and (
+                        isinstance(dwell, bool) or not isinstance(dwell, (int, float)) or not math.isfinite(dwell)
+                    ):
+                        raise ValueError("dwell_sec must be a finite number")
 
     def publish_state(self, state: dict[str, object]) -> None:
         """Publish the current PTZ state; a no-op unless MQTT is enabled."""

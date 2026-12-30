@@ -102,3 +102,61 @@ def test_main_dispatches_flags_to_the_controller(monkeypatch: pytest.MonkeyPatch
     assert cli.main(["--verbose"], env={}) == 0
     assert cli.main(["setup"], env={}) == 0
     assert seen == [["--verbose"], ["--setup"]]
+
+
+def test_backup_export_and_restore_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from osprey import backup
+    from osprey.model import Position, Preset
+    from osprey.presets import PresetStore
+    from osprey.sentry_manager import SentryStore
+
+    state = tmp_path / "state"
+    PresetStore(state / "osprey-presets.json").save(
+        "AABBCCDDEEFF", {1: Preset(1, "gate", Position(10, 20, 3, 200))}
+    )
+    SentryStore(state / "sentry.json").save(
+        {"AABBCCDDEEFF": {"enabled": False, "interval_sec": 30, "points": [{"name": "gate"}]}}
+    )
+
+    out_file = tmp_path / "bundle.json"
+    assert cli.main(["backup", "export", "--state-dir", str(state), "--out", str(out_file)], env={}) == 0
+    exported = json.loads(out_file.read_text(encoding="utf-8"))
+    assert exported["format"] == backup.FORMAT
+    assert exported["cameras"]["AABBCCDDEEFF"]["presets"][0]["name"] == "gate"
+    assert exported["cameras"]["AABBCCDDEEFF"]["sentry"]["interval_sec"] == 30
+
+    # Dry run modifies nothing and writes no snapshot.
+    exported["cameras"]["AABBCCDDEEFF"]["presets"].append(
+        {"index": 2, "name": "drive", "pan": 100, "tilt": 200, "zoom": 5, "focus": 300}
+    )
+    out_file.write_text(json.dumps(exported), encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(["backup", "restore", str(out_file), "--state-dir", str(state), "--dry-run"], env={}) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["ok"] is True and plan["dry_run"] is True
+    assert set(PresetStore(state / "osprey-presets.json").load("AABBCCDDEEFF")) == {1}
+    assert not (state / "backups").exists()
+
+    # Real restore creates snapshot and merges preset slots.
+    assert cli.main(["backup", "restore", str(out_file), "--state-dir", str(state)], env={}) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["ok"] is True and result["snapshot"].startswith("pre-restore-")
+    loaded = PresetStore(state / "osprey-presets.json").load("AABBCCDDEEFF")
+    assert set(loaded) == {1, 2} and loaded[2].position.focus == 300
+
+    # Bad bundle is rejected.
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"format": "wrong"}), encoding="utf-8")
+    assert cli.main(["backup", "restore", str(bad), "--state-dir", str(state)], env={}) == 2
+
+
+def test_backup_write_snapshot_avoids_same_second_collisions(tmp_path: Path) -> None:
+    from osprey import backup
+
+    p1 = backup.write_snapshot(tmp_path, {"n": 1})
+    p2 = backup.write_snapshot(tmp_path, {"n": 2})
+    p3 = backup.write_snapshot(tmp_path, {"n": 3})
+    assert len({p1, p2, p3}) == 3
+    assert json.loads(p1.read_text(encoding="utf-8")) == {"n": 1}
+    assert json.loads(p2.read_text(encoding="utf-8")) == {"n": 2}
+    assert json.loads(p3.read_text(encoding="utf-8")) == {"n": 3}

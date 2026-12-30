@@ -12,6 +12,8 @@ const RETRY_STREAM_EVERY = 6; // polls between attempts to re-open the event str
 
 let source = null;
 let pollTimer = 0;
+let pendingTimer = 0;
+let booted = false;
 let failures = 0;
 let polls = 0;
 
@@ -61,10 +63,10 @@ export async function refreshState() {
 
 // How many Assist suggestions wait for the operator, for the tab badge and the Overview. Quiet on failure.
 export async function refreshPending() {
-  if (!snapshot.value || !snapshot.value.assist || !snapshot.value.assist.enabled) return;
+  if (!signedIn() || !snapshot.value || !snapshot.value.assist || !snapshot.value.assist.enabled) return;
   try {
     const data = await get("api/v1/assist/decisions?status=pending&limit=50");
-    pending.value = data.decisions.length;
+    if (signedIn()) pending.value = data.decisions.length;
   } catch (error) {
     // Assist may be down; the Assist tab says so.
   }
@@ -74,14 +76,27 @@ setInterval(() => { if (document.visibilityState !== "hidden") refreshPending();
 export async function loadLogs() {
   try {
     const data = await get("api/v1/logs?limit=200&level=INFO");
-    logEntries.value = data.entries.map((entry) => ({ ...entry }));
+    if (!signedIn()) return;
+    pushLogs(data.entries.map((entry) => ({ ...entry })));
   } catch (error) {
     // Logs are advisory; the rest of the page still works without them.
   }
 }
 
+export function clearSessionState() {
+  stopStreams();
+  clearTimeout(pendingTimer);
+  pendingTimer = 0;
+  cameras.value = [];
+  snapshot.value = null;
+  sentry.value = null;
+  logEntries.value = [];
+  pending.value = 0;
+}
+
 function on(target, name, handler) {
   target.addEventListener(name, (event) => {
+    if (source !== target) return;
     try {
       handler(JSON.parse(event.data));
     } catch (error) {
@@ -104,28 +119,34 @@ export function startStreams(id) {
   connection.value = "connecting";
   const events = new EventSource(pageUrl(`api/v1/events?camera=${encodeURIComponent(id)}`));
   source = events;
-  on(events, "state", (data) => {
-    if (cam.value !== id) return;
+  const forCurrent = (fn) => (data) => {
+    if (source !== events || cam.value !== id) return;
+    fn(data);
+  };
+  on(events, "state", forCurrent((data) => {
     snapshot.value = data;
     failures = 0;
     connection.value = "live";
-  });
-  on(events, "ptz", (data) => patchSnapshot("ptz", data));
-  on(events, "streams", (data) => patchSnapshot("streams", data));
-  on(events, "health", (data) => patchSnapshot("health", data));
-  on(events, "preset", (data) => patchSnapshot("presets", data.presets));
-  on(events, "adoption", (data) => {
+  }));
+  on(events, "ptz", forCurrent((data) => patchSnapshot("ptz", data)));
+  on(events, "assist_signals", forCurrent((data) => patchSnapshot("assist_signals", data)));
+  on(events, "streams", forCurrent((data) => patchSnapshot("streams", data)));
+  on(events, "health", forCurrent((data) => patchSnapshot("health", data)));
+  on(events, "preset", forCurrent((data) => patchSnapshot("presets", data.presets)));
+  on(events, "adoption", forCurrent((data) => {
     const current = snapshot.value ? snapshot.value.camera || {} : {};
     patchSnapshot("camera", { ...current, ...data.camera, adopted: data.adopted });
-  });
+  }));
   on(events, "log", (entry) => pushLogs([entry]));
   on(events, "session", (data) => {
     if (!data.authenticated) {
-      stopStreams();
+      clearSessionState();
+      setCsrf("");
       refreshSession().catch(() => {});
     }
   });
   events.onerror = () => {
+    if (source !== events) return;
     failures += 1;
     if (events.readyState === EventSource.CLOSED || failures >= 3) {
       events.close();
@@ -146,11 +167,14 @@ async function pollOnce(id) {
   if (cam.value !== id) return;
   try {
     await refreshState();
+    if (cam.value !== id || !pollTimer) return;
     polls += 1;
     if (polls % RETRY_STREAM_EVERY === 0) startStreams(id);
   } catch (error) {
+    if (cam.value !== id || !pollTimer) return;
     if (error instanceof ApiError && (error.status === 401 || error.status === 503)) {
-      stopStreams();
+      clearSessionState();
+      setCsrf("");
       await refreshSession().catch(() => {});
     } else {
       connection.value = "offline";
@@ -169,13 +193,16 @@ export function selectCamera(id) {
 
 export async function boot() {
   route.value = parseHash();
-  window.addEventListener("hashchange", () => {
-    const next = parseHash();
-    route.value = next;
-    if (next.cam && next.cam !== cam.value && cameras.value.some((c) => c.id === next.cam)) {
-      selectCamera(next.cam);
-    }
-  });
+  if (!booted) {
+    booted = true;
+    window.addEventListener("hashchange", () => {
+      const next = parseHash();
+      route.value = next;
+      if (next.cam && next.cam !== cam.value && cameras.value.some((c) => c.id === next.cam)) {
+        selectCamera(next.cam);
+      }
+    });
+  }
   try {
     await refreshSession();
     bootError.value = "";
@@ -196,7 +223,8 @@ export async function enter() {
     cam.value = id;
     selectCamera(id);
     loadLogs();
-    setTimeout(refreshPending, 1500);
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(refreshPending, 1500);
   } catch (error) {
     bootError.value = errorText(error);
   }
@@ -210,7 +238,7 @@ export async function signIn(password) {
 }
 
 export async function signOut() {
-  stopStreams();
+  clearSessionState();
   await act(del("api/v1/session"), "Signed out");
   setCsrf("");
   await refreshSession().catch(() => {});

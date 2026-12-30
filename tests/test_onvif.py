@@ -1505,3 +1505,56 @@ def test_speed_mapping_helpers_bound_the_scale() -> None:
     assert ptz.validate_max_speed(10000) == 10000
     with pytest.raises(ValueError):
         ptz.validate_max_speed(0)
+
+
+def test_non_finite_ptz_inputs_are_rejected() -> None:
+    from osprey import ptz
+    from osprey.model import AxisRange
+
+    axis = AxisRange(0, 1000)
+    with pytest.raises(ValueError):
+        axis.from_normalised(float("nan"))
+    with pytest.raises(ValueError):
+        ptz.speed_from_normalised(float("nan"), 1000)
+    call = onvif.parse_call(
+        b'<?xml version="1.0"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+        b'xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">'
+        b'<s:Body><tptz:AbsoluteMove><tptz:Position><tt:PanTilt x="NaN" y="0"/></tptz:Position>'
+        b'<tptz:Speed><tt:PanTilt x="NaN" y="0"/></tptz:Speed></tptz:AbsoluteMove></s:Body></s:Envelope>'
+    )
+    assert call is not None
+    assert call.vector_in("Position", "PanTilt") is None
+    svc = onvif.Services(onvif.Backend(camera=lambda: None, stream_uri=str, snapshot_uri=str), host="127.0.0.1")
+    with pytest.raises(ValueError):
+        svc._requested_speed(call)
+
+
+def test_snapshot_token_allows_dot_in_username() -> None:
+    from osprey.principals import ROLE_MEDIA, Principal, UserDirectory
+
+    directory = UserDirectory((Principal("cam.viewer", "pw", frozenset({ROLE_MEDIA})),))
+    auth = onvif.OnvifAuth(users=directory)
+    svc = onvif.Services(onvif.Backend(camera=lambda: None, stream_uri=str, snapshot_uri=str), host="127.0.0.1", onvif_auth=auth)
+    tok = svc.snapshot_token("cam.viewer", "video1")
+    principal = svc._snapshot_token_principal(tok, "video1")
+    assert principal is not None and principal.username == "cam.viewer"
+    assert svc._snapshot_token_principal("nodot", "video1") is None
+
+
+def test_onvif_auth_handles_out_of_range_created_timestamp() -> None:
+    import base64
+
+    auth = onvif.OnvifAuth("admin", "secret")
+    nonce = base64.b64encode(b"0123456789abcdef").decode()
+    digest = base64.b64encode(b"\x00" * 20).decode()
+    xml = (
+        f'<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+        f'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" '
+        f'xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">'
+        f'<s:Header><wsse:Security><wsse:UsernameToken><wsse:Username>admin</wsse:Username>'
+        f'<wsse:Password>{digest}</wsse:Password><wsse:Nonce>{nonce}</wsse:Nonce>'
+        f'<wsu:Created>0001-01-01T00:00:00Z</wsu:Created></wsse:UsernameToken></wsse:Security></s:Header>'
+        f'<s:Body/></s:Envelope>'
+    ).encode()
+    res = auth.authenticate(xml)
+    assert not res.ok

@@ -11,6 +11,7 @@ import logging
 import re
 import subprocess
 import threading
+from contextlib import suppress
 from typing import Final
 
 MAX_VIEWERS: Final = 8
@@ -73,7 +74,10 @@ class _Feed:
         if err is None:
             return
         while True:
-            chunk = err.read1(4096) if hasattr(err, "read1") else err.read(4096)
+            try:
+                chunk = err.read1(4096) if hasattr(err, "read1") else err.read(4096)
+            except (OSError, ValueError):
+                break
             if not chunk:
                 break
             with self._stderr_lock:
@@ -101,22 +105,26 @@ class _Feed:
                     self.key, code, f": {tail}" if tail else "")
 
     def _read(self) -> None:
-        buffer = b""
+        buffer = bytearray()
         out = self.process.stdout
         assert out is not None
         while True:
-            chunk = out.read1(READ_SIZE) if hasattr(out, "read1") else out.read(READ_SIZE)
+            try:
+                chunk = out.read1(READ_SIZE) if hasattr(out, "read1") else out.read(READ_SIZE)
+            except (OSError, ValueError):
+                break
             if not chunk:
                 break
-            buffer += chunk
+            buffer.extend(chunk)
             # ffmpeg's mjpeg never contains FFD9 inside a picture (FF is escaped in the data).
             while (end := buffer.find(_EOI)) >= 0:
-                frame, buffer = buffer[: end + 2], buffer[end + 2:]
+                frame = bytes(buffer[: end + 2])
+                del buffer[: end + 2]
                 start = frame.rfind(_SOI)
                 if start >= 0:
                     self.publish(frame[start:])
             if len(buffer) > MAX_FRAME:
-                buffer = b""
+                buffer.clear()
         self._log_failure()
         self.hub.finish(self)
 
@@ -170,10 +178,17 @@ class PreviewHub:
         self.stop(feed.process)
 
     def stop(self, process: "subprocess.Popen[bytes]") -> None:
-        self.processes.discard(process)
+        with self.lock:
+            self.processes.discard(process)
         if process.poll() is None:
             process.terminate()
             try:
                 process.wait(timeout=1)
             except subprocess.TimeoutExpired:
                 process.kill()
+                with suppress(subprocess.TimeoutExpired, OSError):
+                    process.wait(timeout=1)
+        for pipe in (getattr(process, "stdout", None), getattr(process, "stderr", None)):
+            if pipe is not None:
+                with suppress(OSError, ValueError):
+                    pipe.close()

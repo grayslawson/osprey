@@ -39,7 +39,7 @@ def target() -> tuple[str, int]:
         try:
             with open(path, encoding="utf-8") as handle:
                 configured = json.load(handle).get("ports", {}).get("onvif")
-            if isinstance(configured, int):
+            if isinstance(configured, int) and not isinstance(configured, bool):
                 port = configured
         except (OSError, ValueError, AttributeError):
             pass

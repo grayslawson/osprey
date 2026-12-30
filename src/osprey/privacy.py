@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import subprocess
 import tempfile
 import threading
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -100,21 +102,50 @@ class PrivacyStore:
         cameras = raw.get("cameras") if isinstance(raw, dict) else None
         return cameras if isinstance(cameras, dict) else {}
 
+    def _read_for_save(self) -> dict[str, Any]:
+        """Read existing cameras for a write; refuse to clobber a non-empty corrupt file."""
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        if not text.strip():
+            return {}
+        try:
+            raw = json.loads(text)
+        except ValueError as exc:
+            log.error("refusing to overwrite corrupt privacy zones file %s: %s", self.path, exc)
+            raise OSError(f"refusing to overwrite corrupt privacy zones file {self.path}: {exc}") from exc
+        if not isinstance(raw, dict):
+            log.error("refusing to overwrite corrupt privacy zones file %s: expected JSON object", self.path)
+            raise OSError(f"refusing to overwrite corrupt privacy zones file {self.path}: expected JSON object")
+        cameras = raw.get("cameras")
+        if cameras is None and "cameras" not in raw:
+            return {}
+        if not isinstance(cameras, dict):
+            log.error("refusing to overwrite corrupt privacy zones file %s: 'cameras' must be an object", self.path)
+            raise OSError(f"refusing to overwrite corrupt privacy zones file {self.path}: 'cameras' must be an object")
+        return cameras
+
     def load(self, mac: str) -> list[Zone]:
-        entries = self._read().get(mac)
+        with self._lock:
+            entries = self._read().get(mac)
         out: list[Zone] = []
         for item in entries if isinstance(entries, list) else []:
             try:
-                out.append(Zone(str(item["name"]), int(item["preset"]), float(item["x"]), float(item["y"]),
-                                float(item["w"]), float(item["h"])))
+                x, y, w, h = (float(item[k]) for k in "xywh")
+                if not all(math.isfinite(v) for v in (x, y, w, h)):
+                    raise ValueError("non-finite zone coordinate")
+                if w < MIN_SIDE or h < MIN_SIDE or x < 0 or y < 0 or x + w > 1.0001 or y + h > 1.0001:
+                    raise ValueError("zone out of bounds")
+                out.append(Zone(str(item["name"]), int(item["preset"]), x, y, w, h))
             except (KeyError, TypeError, ValueError):
                 log.error("ignoring a malformed privacy zone in %s", self.path)
         return out
 
     def save(self, mac: str, zones: list[Zone]) -> None:
-        """Raises OSError when the file cannot be written; the caller refuses the change."""
+        """Raises OSError when the file cannot be written or existing JSON is corrupt."""
         with self._lock:
-            cameras = self._read()
+            cameras = self._read_for_save()
             cameras[mac] = [z.as_dict() for z in zones]
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, temporary = tempfile.mkstemp(prefix=".privacy-", dir=self.path.parent)
@@ -123,8 +154,9 @@ class PrivacyStore:
                     json.dump({"version": FILE_VERSION, "cameras": cameras}, handle, indent=1, sort_keys=True)
                 os.replace(temporary, self.path)
             finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+                with suppress(OSError):
+                    if os.path.exists(temporary):
+                        os.unlink(temporary)
 
 
 def at_preset(camera: Camera, token: int) -> bool:

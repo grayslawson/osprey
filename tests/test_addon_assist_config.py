@@ -70,3 +70,12 @@ def test_a_broken_user_file_stops_assist_but_says_why(tmp_path: Path, monkeypatc
     assert "must hold a JSON object" in capsys.readouterr().err
     user.write_text("{nope")
     assert script.main([str(opts), str(tmp_path / "a"), str(tmp_path / "o")]) == 1
+
+
+def test_invalid_onvif_port_and_bad_argv_fail_cleanly(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    opts = tmp_path / "options.json"
+    opts.write_text(json.dumps({"onvif_port": 70000}))
+    assert script.main([str(opts), str(tmp_path / "a"), str(tmp_path / "o")]) == 1
+    assert "onvif_port must be between 1 and 65535" in capsys.readouterr().err
+    assert script.main([str(opts)]) == 2
+    assert "usage:" in capsys.readouterr().err

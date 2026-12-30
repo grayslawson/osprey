@@ -534,3 +534,355 @@ def test_privacy_offer_does_not_reannounce_unchanged_pending(tmp_path: Path) -> 
         assert len(announced) == 1
     finally:
         rig.close()
+
+
+# ------------------------------------------------------------------ 8. audit fixes (2026-12)
+
+def test_survey_plan_estimate_sec_default_timing() -> None:
+    from osprey.assist import survey_plan as sp
+    geo = sp.Geometry(pan_deg=90.0, tilt_deg=45.0, wide=(90.0, 60.0), tele=(30.0, 20.0))
+    cells = sp.plan(geo, 0.25, 0.0)
+    assert sp.estimate_sec(geo, cells, 2) == sp.estimate_sec(geo, cells, 2, sp.Timing())
+
+
+def test_frigate_events_rejects_nonfinite_and_updates_at_cap() -> None:
+    from osprey.assist.config import FrigateIngest
+    from osprey.assist.frigate_events import MAX_OPEN, FrigateEvents, parse_event
+    from test_assist_notify import FakeAdapter
+
+    payload = json.dumps({
+        "type": "new",
+        "after": {"id": "e1", "camera": "ptz", "label": "person", "top_score": float("nan"),
+                  "box": [1, 2, float("inf"), 4], "start_time": float("nan"), "end_time": None},
+    }).encode()
+    ev = parse_event(payload, 100.0)
+    assert ev is not None
+    assert ev.box is None and ev.score == 0.0 and ev.start == 100.0
+
+    clock_t = [1000.0]
+    f = FrigateEvents(FrigateIngest(camera_map={"default": "ptz"}), FakeAdapter(), clock=lambda: clock_t[0])
+    f.start()
+    assert f.adapter is not None
+    send = f.adapter.subs["frigate/events"]  # type: ignore[attr-defined]
+    for i in range(MAX_OPEN):
+        msg = json.dumps({"type": "new", "after": {"id": f"e{i}", "camera": "ptz", "label": "person", "top_score": 0.5}}).encode()
+        send("frigate/events", msg, False)
+    assert f.status()["open_events"] == MAX_OPEN
+    upd = json.dumps({"type": "update", "after": {"id": "e0", "camera": "ptz", "label": "person", "top_score": 0.99}}).encode()
+    send("frigate/events", upd, False)
+    assert f._open["e0"].score == 0.99
+
+
+def test_signals_active_respects_frames_and_rejects_bad_noul_and_model_mismatch() -> None:
+    from osprey.assist.providers import ModelReply
+    from osprey.assist.signals import Signals
+
+    def make_sig(allow_frames: bool, send_frames: bool, replies: list[ModelReply]) -> Signals:
+        cfg = parse_assist({
+            "providers": {"gw": {"kind": "decisions", "base_url": "http://127.0.0.1:1", "allow_frames": allow_frames}},
+            "tasks": {
+                "quality.glare": {"mode": "model", "provider": "gw", "model": "m1", "send_frames": send_frames,
+                                  "threshold": 0.5, "fallback": [{"model": "m2", "threshold": 0.5}]},
+            },
+        })
+        prov = build_provider("gw", cfg.providers["gw"])
+        idx = [0]
+
+        def fake_decide(_model: str, _state: Any, _q: Any) -> ModelReply:
+            out = replies[idx[0]]
+            idx[0] += 1
+            return out
+
+        prov.decide = fake_decide  # type: ignore[method-assign]
+        return Signals(cfg.tasks, {"gw": prov})
+
+    assert not make_sig(False, True, []).active("quality.glare")
+    assert not make_sig(True, False, []).active("quality.glare")
+    assert make_sig(True, True, []).active("quality.glare")
+
+    # Wrong answer type triggers fallback to m2.
+    s_fb = make_sig(True, True, [
+        ModelReply({"glare": {"type": "choice", "choice": "yes"}}, 1.0, 1, 1, 0.0, "m1"),
+        ModelReply({"glare": {"type": "noul", "noul": 0.8}}, 1.0, 1, 1, 0.0, "m2"),
+    ])
+    got = s_fb.glare(b"jpg")
+    assert got is not None and got.model == "m2" and got.positive
+
+    # Bool, NaN, and out-of-range noul values are rejected.
+    for bad in (True, float("nan"), 1.5, -0.1):
+        s_bad = make_sig(True, True, [ModelReply({"glare": {"type": "noul", "noul": bad}}, 1.0, 1, 1, 0.0, "m1")])
+        assert s_bad.glare(b"jpg") is None
+
+    # Judge refuses to compare probabilities when one frame fell back to a different model.
+    cfg_mix = parse_assist({
+        "providers": {"gw": {"kind": "decisions", "base_url": "http://127.0.0.1:1", "allow_frames": True}},
+        "tasks": {
+            "quality.glare": {"mode": "model", "provider": "gw", "model": "m1", "send_frames": True,
+                              "threshold": 0.5, "fallback": [{"model": "m2", "threshold": 0.5}]},
+        },
+    })
+    prov_mix = build_provider("gw", cfg_mix.providers["gw"])
+    calls_mix = [0]
+
+    def fake_mix(model: str, _state: Any, _q: Any) -> ModelReply:
+        from osprey.assist.providers import ProviderError
+        calls_mix[0] += 1
+        if calls_mix[0] == 1:
+            return ModelReply({"glare": {"type": "noul", "noul": 0.9}}, 1.0, 1, 1, 0.0, model)
+        if model == "m1":
+            raise ProviderError("http 500")
+        return ModelReply({"glare": {"type": "noul", "noul": 0.2}}, 1.0, 1, 1, 0.0, model)
+
+    prov_mix.decide = fake_mix  # type: ignore[method-assign]
+    assert Signals(cfg_mix.tasks, {"gw": prov_mix}).judge("glare", b"b", b"a") is None
+
+
+def test_decide_chat_actions_rejects_bool_and_nonfinite_coords() -> None:
+    from osprey.assist.decide import DiagnoseContext
+    from osprey.assist.types import Action
+
+    m = Metrics(50.0, 0.0, 0.0, 120.0, 40.0, 1.0, 0.0, None, None)
+    ctx = DiagnoseContext("c", "p", "DAY", "12:00", m, {}, (),
+                          {"blur": (Action("touch_focus", 0.1, 0.5, 0.5),)},
+                          {"touch_focus": (0.2, 0.8, 0.1)})
+    dec = Decider({}, {})
+    for bad in (
+        [{"lever": "touch_focus", "change": float("nan"), "x": 0.5, "y": 0.5}],
+        [{"lever": "touch_focus", "change": 0.1, "x": True, "y": 0.5}],
+        [{"lever": "touch_focus", "change": 0.1, "x": 0.5, "y": float("inf")}],
+    ):
+        with pytest.raises(ValueError):
+            dec._chat_actions(ctx, "blur", bad)
+
+
+def test_config_rejects_bool_and_nonfinite_quality_values() -> None:
+    for q in (
+        {"verify_after_sec": [True]},
+        {"verify_after_sec": [float("nan")]},
+        {"fire_thresholds": {"glare": True}},
+        {"fire_thresholds": {"glare": -1}},
+        {"fire_thresholds": {"glare": float("inf")}},
+        {"limits": {"gain": {"lo": True}}},
+        {"limits": {"gain": {"hi": float("nan")}}},
+    ):
+        with pytest.raises(ValueError):
+            parse_assist({"capabilities": {"quality": q}})
+
+
+def test_store_exemplars_near_no_overlap_and_insights_validation(tmp_path: Path) -> None:
+    store = Store(tmp_path, clock=lambda: 10000.0)
+    try:
+        row = {"camera": "c", "preset": "Gate", "scene": "DAY", "problem": "glare", "change": "", "metrics": {"a": 1.0}, "before_frame": None}
+        store.add_exemplar(1, {**row, "metrics": {}}, "approve", "", 10)
+        store.add_exemplar(2, {**row, "metrics": {"luma": 100.0}}, "approve", "", 10)
+        near = store.exemplars_near("c", "Gate", {"luma": 100.0}, k=2)
+        assert near[0]["decision_id"] == 2
+        with pytest.raises(ValueError):
+            store.insights("c", days=0)
+        assert store.insights("c", days=0.5)["days"] == 0.5
+    finally:
+        store.close()
+
+
+def test_survey_store_heat_clamps_clock_skew_and_purge_missing_root(tmp_path: Path) -> None:
+    now = [10_000.0]
+    store = Store(tmp_path, clock=lambda: now[0])
+    sdb = SurveyStore(store)
+    try:
+        sdb.add_heat("c", 1, 1, 5.0, 14.0)
+        now[0] -= 86400  # clock jumped backward
+        assert sdb.heat("c", 14.0, scaled=False)[(1, 1)] == pytest.approx(5.0)
+        # Non-positive half-life does not divide by zero.
+        assert sdb.heat("c", 0.0, scaled=False)[(1, 1)] == pytest.approx(5.0)
+        # Purge handles non-directory files and a missing root cleanly.
+        (sdb.maps_store.root / "stray.tmp").write_bytes(b"x")
+        sdb.purge()
+        assert list(sdb.maps_store.root.iterdir()) == []
+        sdb.maps_store.root.rmdir()
+        sdb.purge()
+    finally:
+        store.close()
+
+
+def test_survey_map_paint_regions_and_diff_maps() -> None:
+    import io
+
+    from PIL import Image
+
+    from osprey.assist import survey_understand as und
+    from osprey.assist.survey_map import diff_maps
+    from osprey.third_party.raptor_vision.types import Frame
+
+    grid = LabelGrid.blank(0.0, -20.0, 20.0, 0.0)
+    grid.paint_regions([], az=10.0, el=-10.0, fov=(10.0, 10.0), projection="rectilinear", detail=False)
+    assert all(v == 255 for v in grid.label)
+
+    a = Image.new("RGB", (80, 40), (100, 100, 100))
+    b = Image.new("RGB", (80, 40), (100, 100, 100))
+    for y in range(40):
+        for x in range(40):
+            val = 230 if (x // 4 + y // 4) % 2 == 0 else 20
+            b.putpixel((x, y), (val, val, val))
+    diffs = diff_maps(a, b, 0.0, 10.0, ppd=4.0)
+    assert diffs and diffs[0]["az"] == pytest.approx(5.0)
+
+    # Night glare tile override works without calling split_tiles.
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 120), (255, 255, 255)).save(buf, "JPEG")
+    regions, calls = und.label_frame(None, Frame(buf.getvalue(), 160, 120, "night", 0.0), "", (2, 2))
+    assert calls == 0 and any(r.label == "glare_source" and r.source == "metrics" for r in regions)
+
+
+def test_survey_apply_failed_preserves_previous_revert_record(tmp_path: Path, models: StubModels) -> None:  # noqa: F811
+    rig = SRig(tmp_path, models=models)
+    try:
+        smap_id = rig.svc.db.add_map(1, "default", "day", {
+            "geometry": {"pan_deg": 350.0, "tilt_deg": 100.0, "wide": [99.7, 51.9], "tele": [45.5, 25.4]},
+            "ppd": 4, "coverage": 1.0, "regions": [], "extent": [-224.85, -75.95, 224.85, 75.95], "projection": "rectilinear",
+        })
+        prev = {"created": [{"name": "OldPreset", "token": 1}], "route": False, "previous_tour": None}
+        rig.store.put("survey_last_apply:default", prev)
+        pid = rig.svc.db.add_proposal(smap_id, "default", "preset", {
+            "action": "create", "name": "Gate", "pan": 0.0, "tilt": 0.0, "zoom": 0.0,
+        }, "pending")
+        rig.engine.cams["default"].camera.presets = lambda: [{"name": "Gate", "token": 2, "position": {"pan": 0, "tilt": 0, "zoom": 0}}]  # type: ignore[method-assign]
+        rig.engine.cams["default"].camera.state = lambda: {"ptz": {"status": "IDLE", "position": {"pan": 0, "tilt": 0, "zoom": 0}}, "assist_signals": {}}  # type: ignore[method-assign]
+        rig.engine.cams["default"].camera.hold = lambda *_a, **_kw: True  # type: ignore[method-assign]
+        rig.engine.cams["default"].camera.release = lambda: None  # type: ignore[method-assign]
+        res = rig.svc.apply("default", [pid], "console")
+        assert res["applied"] == [] and str(pid) in res["failed"]
+        assert rig.store.get("survey_last_apply:default") == prev
+    finally:
+        rig.close()
+
+
+def test_survey_diff_skips_when_extent_differs_and_writer_skips_schema(tmp_path: Path, models: StubModels, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    import io
+
+    from PIL import Image
+
+    from osprey.assist import survey_plan as sp
+    from osprey.assist.config import Frigate
+    from osprey.assist.survey_map import Mosaic
+
+    rig = SRig(tmp_path, models=models)
+    try:
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 20), (100, 100, 100)).save(buf, "JPEG")
+        rig.svc.db.maps_store.put("default", "day", {"run": 1, "ppd": 4, "extent": [-100, -50, 100, 50]}, {"panorama.jpg": buf.getvalue()})
+        rig.svc.db._gid("default", "day", 1)
+        rig.store._execute("INSERT INTO survey_map_ids(camera,kind,ms_id) VALUES('default','day',1)")
+        geo = sp.Geometry(pan_deg=350.0, tilt_deg=100.0, wide=(99.7, 51.9), tele=(45.5, 25.4))
+        mosaic = Mosaic(geo, 4, 0.0, "rectilinear")
+        assert rig.svc._diff({"camera": "default", "kind": "day"}, mosaic) == {}
+
+        called = []
+        monkeypatch.setattr("osprey.assist.survey_run.make_writer", lambda *_a, **_kw: called.append(True))
+        fr = Frigate(url="http://127.0.0.1:1", camera="ptz", writer="osprey")
+        writer = rig.svc._frigate_writer(fr, True, validate=False)
+        assert not called and writer.validate_schema is False
+    finally:
+        rig.close()
+
+
+def test_engine_check_fetches_sentry_once(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, mode="suggest", world={"night": False, "glare": None})
+    try:
+        orig = rig.engine.cams["default"].camera.sentry
+        calls = [0]
+
+        def counting_sentry() -> dict[str, Any]:
+            calls[0] += 1
+            return orig()
+
+        rig.engine.cams["default"].camera.sentry = counting_sentry  # type: ignore[method-assign]
+        rig.engine.check("default", "manual")
+        assert calls[0] == 1
+    finally:
+        rig.close()
+
+
+def test_server_rejects_nonfinite_insights_days_and_preview_coords(tmp_path: Path, models: StubModels) -> None:  # noqa: F811
+    rig = SRig(tmp_path, models=models)
+    tok = tmp_path / "tok"
+    tok.write_text(TOKEN)
+    srv = AssistServer(("127.0.0.1", 0), rig.engine, str(tok))
+    srv.start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def get(path: str) -> int:
+        r = urllib.request.Request(base + path, headers={"Authorization": f"Bearer {TOKEN}"})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return int(resp.status)
+        except urllib.error.HTTPError as exc:
+            return int(exc.code)
+
+    try:
+        assert get("/insights?days=nan") == 409
+        assert get("/insights?days=inf") == 409
+        rig.svc.db.add_map(1, "default", "day", {"geometry": {}, "coverage": 1.0, "regions": [], "extent": [-180, -90, 180, 90]})
+        assert get("/survey/preview.jpg?pan=nan") == 409
+        assert get("/survey/preview.jpg?zoom=inf") == 409
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        rig.close()
+
+
+def test_on_person_xy_seen_is_thread_safe(tmp_path: Path) -> None:
+    from osprey.assist.patrol import _Track
+
+    rig = Rig(tmp_path, mode="off", world={"night": False, "glare": None},
+              capabilities={"presets": {"mode": "suggest"}, "patrol": {"mode": "off"}, "quality": {"mode": "off"}},
+              frigate={"camera_map": {"default": "ptz"}, "detect_size": {"ptz": [1000, 500]}})
+    try:
+        rig.engine.patrol.tracks["default"] = _Track(at=("Gate", "DAY"), at_ts=rig.clock())
+        n_threads = 4
+        per_thread = 25
+        barrier = threading.Barrier(n_threads)
+        errors: list[Exception] = []
+
+        def worker(tid: int) -> None:
+            try:
+                barrier.wait(5.0)
+                for i in range(per_thread):
+                    ev = FrigateEvent(f"t{tid}-e{i}", "ptz", "new", "person", 0.9,
+                                      (100, 100, 140, 180), False, rig.clock(), None, rig.clock())
+                    rig.engine.on_person(ev)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker, args=(t,)) for t in range(n_threads)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert not errors
+        seen = rig.store.get("xy_seen:default", [])
+        expected = {f"t{t}-e{i}" for t in range(n_threads) for i in range(per_thread)}
+        assert set(seen) == expected
+        assert len(rig.store.people_xy("default", "Gate", 0)) == n_threads * per_thread
+    finally:
+        rig.close()
+
+
+def test_store_cleanup_deletes_orphaned_feedback_rows(tmp_path: Path) -> None:
+    store = Store(tmp_path, clock=lambda: 100_000.0)
+    try:
+        did = store.add_decision(
+            {"camera": "default", "capability": "quality", "preset": "Gate", "scene": "DAY",
+             "trigger": "manual", "problem": "glare", "confidence": 0.9, "source": "rules",
+             "status": "kept", "structural": False},
+            {"summary": "s", "change": "c", "expect": "", "warning": None, "plan": {"steps": []}, "reason": "",
+             "metrics": Metrics(50.0, 0.0, 0.0, 100.0, 40.0, 1.0, 0.1, None, None).as_dict()},
+        )
+        store.add_feedback(did, "console", "approve")
+        store.add_feedback(999999, "console", "reject", "orphan")
+        store._execute("INSERT INTO feedback(decision_id,ts,principal,verdict,reason,note) VALUES(NULL,100000,'c','reject','','')")
+        out = store.cleanup(frames_days=14, followup_days=3, samples_days=90, decisions_days=365, max_frames_mb=100)
+        assert out["feedback"] == 2
+        rows = store._fetchall("SELECT decision_id FROM feedback")
+        assert [r["decision_id"] for r in rows] == [did]
+    finally:
+        store.close()

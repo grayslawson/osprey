@@ -49,17 +49,17 @@ function Banner({ items, online }) {
   </section>`;
 }
 
-function Needs({ items, recover }) {
+function Needs({ items, recover, suffix }) {
   if (!items.length) return null;
   return html`<${Card} id="ov-needs" title="Needs you">
     <ul class="needs">${items.map((i, n) => html`<li key=${n} class=${`need tone-${i.tone}-edge`}>
       <span>${i.text}</span>
-      <span class="row">${i.fix ? html`<button type="button" onClick=${recover}>Recover PTZ</button>` : null}<a class="button" href=${`#/${i.to}`}>${i.label}</a></span>
+      <span class="row">${i.fix ? html`<button type="button" onClick=${recover}>Recover PTZ</button>` : null}<a class="button" href=${`#/${i.to}${suffix}`}>${i.label}</a></span>
     </li>`)}</ul>
   </${Card}>`;
 }
 
-function GetStarted({ state, patrolOn }) {
+function GetStarted({ state, patrolOn, suffix }) {
   const steps = [
     [(state.presets || []).length > 0, "Save a preset", "Go to a view on Live and save it, so the camera can return to it.", "live"],
     [patrolOn, "Set up a patrol", "Choose presets for the camera to visit on its own.", "patrol"],
@@ -69,7 +69,7 @@ function GetStarted({ state, patrolOn }) {
   return html`<${Card} id="ov-start" title="Get started">
     <ol class="steps">${steps.map(([done, title, hint, to]) => html`<li key=${title} class=${done ? "done" : ""}>
       <span class="step-mark">${done ? html`<${Icon} name="check" size=${14} />` : null}</span>
-      <div><strong>${title}</strong>${done ? html` <span class="muted">Done</span>` : html`<p class="muted">${hint} <a href=${`#/${to}`}>Go</a></p>`}</div></li>`)}</ol>
+      <div><strong>${title}</strong>${done ? html` <span class="muted">Done</span>` : html`<p class="muted">${hint} <a href=${`#/${to}${suffix}`}>Go</a></p>`}</div></li>`)}</ol>
   </${Card}>`;
 }
 
@@ -85,21 +85,26 @@ export function OverviewPage() {
 
   useEffect(() => {
     let live = true;
+    setAssist(null);
+    setSharp([]);
     const load = async () => {
       if (!assistOn) return;
       refreshPending();
       get("api/v1/assist/status").then((v) => live && setAssist(v)).catch(() => live && setAssist(false));
       get(`api/v1/assist/insights?days=7&camera=${encodeURIComponent(camId)}`)
-        .then((v) => live && setSharp(v.presets.map((p) => ({ preset: p.preset, sharp: p.sharp, t: trend(p.sharp) })).filter((p) => p.t)))
+        .then((v) => live && setSharp((v.presets || []).map((p) => ({ preset: p.preset, sharp: p.sharp, t: trend(p.sharp) })).filter((p) => p.t)))
         .catch(() => {});
     };
     load();
-    const timer = setInterval(load, 30000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") load();
+    }, 30000);
     return () => { live = false; clearInterval(timer); };
   }, [camId, assistOn, tick]);
 
   if (!state) return html`<div class="stack"><p class="boot" role="status">Waiting for the first state from ${camId}…</p></div>`;
 
+  const suffix = camId ? `?cam=${encodeURIComponent(camId)}` : "";
   const lease = leaseState(state.assist_signals);
   const soft = sharp.filter((p) => p.t.tone !== "ok");
   const items = attention(state, assistOn, pending.value, soft);
@@ -112,11 +117,11 @@ export function OverviewPage() {
 
   return html`<div class="stack overview">
     <${Banner} items=${items} online=${connection.value === "live" || connection.value === "polling"} />
-    <${Needs} items=${items} recover=${recover} />
-    <${GetStarted} state=${state} patrolOn=${patrolOn} />
+    <${Needs} items=${items} recover=${recover} suffix=${suffix} />
+    <${GetStarted} state=${state} patrolOn=${patrolOn} suffix=${suffix} />
     <div class="ov-grid">
       <${Card} id="ov-camera" title=${camera.name || "Camera"} actions=${html`<${Badge} tone=${toneForPtz(ptz.status)}>${PTZ_LABEL[ptz.status] || ptz.status || "Unknown"}</${Badge}>`}>
-        <a class="ov-shot" href="#/live" aria-label="Open the live view">
+        <a class="ov-shot" href=${`#/live${suffix}`} aria-label="Open the live view">
           <img src=${pageUrl(cameraPath(camId, `/snapshot.jpg?t=${Math.floor((state.server && state.server.time) || 0)}`))} alt=${`Latest picture from ${camera.name || "the camera"}`} />
         </a>
         <dl class="kv">
@@ -124,18 +129,18 @@ export function OverviewPage() {
           <dt>Control</dt><dd>${lease ? lease.text : "unknown"} <${Help} term="the movement lease">Only one thing moves the camera at a time: you, the patrol, Assist or Frigate autotracking. This says who has it now.</${Help}></dd>
           <dt>Osprey up</dt><dd>${state.server ? clock(state.server.uptime) : "unknown"}</dd>
         </dl>
-        <div class="row"><a class="button primary" href="#/live">Open live view</a></div>
+        <div class="row"><a class="button primary" href=${`#/live${suffix}`}>Open live view</a></div>
       </${Card}>
 
       <div class="stack">
         <${Card} id="ov-patrol" title="Patrol" actions=${html`<${Help} term="patrol" doc="sentry.md">The patrol sends the camera to your chosen presets in turn and waits at each for its dwell time. It gives way when you move the camera or Frigate tracks something.</${Help}>`}>
           ${patrol === null ? html`<p class="muted">Loading…</p>`
-            : !patrolOn ? html`<${Empty} title="No patrol yet" action=${html`<a class="button" href="#/patrol">Set up a patrol</a>`}>Choose presets for the camera to visit on its own.</${Empty}>`
+            : !patrolOn ? html`<${Empty} title="No patrol yet" action=${html`<a class="button" href=${`#/patrol${suffix}`}>Set up a patrol</a>`}>Choose presets for the camera to visit on its own.</${Empty}>`
             : html`<p><${Badge} tone=${ps && ps.state === "assist" ? "warn" : "ok"}>${PATROL_STATE[ps && ps.state] || "On"}</${Badge}></p>
               <${PatrolNow} status=${patrolStatus} />
               <dl class="kv"><dt>Now at</dt><dd>${ps && ps.point ? ps.point : "n/a"}</dd><dt>Points</dt><dd>${(patrol.config.points || []).map((p) => p.name).join(", ")}</dd><dt>Moves so far</dt><dd>${ps ? ps.moves : 0}</dd></dl>
               ${ps && ps.last_error ? html`<p class="alert tone-bad" role="alert">Last error: ${ps.last_error}</p>` : null}
-              <a href="#/patrol">Edit patrol</a>`}
+              <a href=${`#/patrol${suffix}`}>Edit patrol</a>`}
         </${Card}>
 
         ${assistOn ? html`<${Card} id="ov-assist" title="Assist" actions=${html`<${Help} term="Assist" doc="assist.md">Assist watches the picture for glare, blur and similar problems and suggests fixes. At the Suggest level nothing changes until you approve it.</${Help}>`}>
@@ -144,12 +149,12 @@ export function OverviewPage() {
               ${assist ? html` Picture quality: <strong>${quality}</strong>` : null}</p>
               <dl class="kv"><dt>Waiting</dt><dd>${pending.value} suggestion${pending.value === 1 ? "" : "s"}</dd>
                 <dt>Model calls</dt><dd>${assist && assist.models ? `${assist.models.calls_today} today` : "n/a"}</dd></dl>
-              <a href="#/assist">${pending.value ? "Review suggestions" : "Open Assist"}</a>`}
+              <a href=${`#/assist${suffix}`}>${pending.value ? "Review suggestions" : "Open Assist"}</a>`}
         </${Card}>` : null}
       </div>
     </div>
 
-    ${assistOn && sharp.length ? html`<${Card} id="ov-sharp" title="Sharpness, last 7 days" actions=${html`<a href="#/insights">All insights</a>`}>
+    ${assistOn && sharp.length ? html`<${Card} id="ov-sharp" title="Sharpness, last 7 days" actions=${html`<a href=${`#/insights${suffix}`}>All insights</a>`}>
       <${SharpnessTable} presets=${sharp.map((p) => ({ preset: p.preset, sharp: p.sharp }))} big=${false} />
     </${Card}>` : null}
   </div>`;

@@ -176,14 +176,59 @@ def test_a_graded_frame_teaches_the_zoom_and_the_size_limit(tmp_path: Path) -> N
         grade = {"p": 0.2}
         rig.engine.signals = SimpleNamespace(usable=lambda frame: Signal(grade["p"] >= 0.5, grade["p"], "m", 0.5, 0.5))  # type: ignore[assignment]
         run(rig, ev(rig, "a"))
+        rig.engine.followup.drain()
         store = rig.engine.store
         assert store.get("fu_zoom:default:Gate:car") > rig.cfg.followup.zoom and store.get("fu_frac:car") < 1.0
         grade["p"] = 0.9
         rig.clock.now += 7200
         run(rig, ev(rig, "b"))
+        rig.engine.followup.drain()
         assert store.get("fu_frac:car") > 0.9 * 1.0 - 1e-9
         assert rig.engine.store.get("followup_log:default")[-1]["usable"] == 0.9
     finally:
+        rig.engine.followup.close()
+        rig.close()
+
+
+def test_grading_runs_async_without_holding_camera_lock_and_decodes_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    from PIL import Image
+
+    rig = followup_rig(tmp_path)
+    try:
+        entered = threading.Event()
+        release = threading.Event()
+        open_calls = [0]
+        real_open = Image.open
+
+        def counting_open(*args: Any, **kwargs: Any) -> Any:
+            open_calls[0] += 1
+            return real_open(*args, **kwargs)
+
+        def slow_usable(_frame: bytes) -> Signal:
+            entered.set()
+            assert release.wait(5.0)
+            return Signal(True, 0.85, "m", 0.5, 0.8)
+
+        monkeypatch.setattr(Image, "open", counting_open)
+        rig.engine.signals = SimpleNamespace(usable=slow_usable)  # type: ignore[assignment]
+        log = run(rig, ev(rig, "async1"))
+        # tick() returned immediately with the frame saved, before slow_usable finished.
+        assert log and log[-1]["outcome"] == "done" and "frame" in log[-1] and "usable" not in log[-1]
+        assert entered.wait(2.0)
+        # Camera lock is NOT held while grading runs in the background.
+        cs = rig.engine.cams["default"]
+        assert cs.lock.acquire(blocking=False)
+        cs.lock.release()
+        assert open_calls[0] == 1
+        release.set()
+        rig.engine.followup.drain()
+        assert rig.engine.store.get("followup_log:default")[-1]["usable"] == 0.85
+        # After close(), subsequent submissions are ignored cleanly.
+        rig.engine.followup.close()
+        rig.engine.followup._submit_grade("default", "ignored", "car", "Gate", b"jpg")
+    finally:
+        rig.engine.followup.close()
         rig.close()
 
 

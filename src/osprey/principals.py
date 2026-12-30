@@ -154,7 +154,7 @@ def parse_principal(
         password = item["password"]
     if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD_LEN:
         raise ValueError(f"{where} password must be 1-{MAX_PASSWORD_LEN} characters")
-    if any(ord(character) < 0x20 for character in password):
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in password):
         raise ValueError(f"{where} password must not contain control characters")
     roles_value = item.get("roles", [ROLE_ADMIN])
     if not isinstance(roles_value, list) or not roles_value or not all(isinstance(r, str) for r in roles_value):
@@ -243,7 +243,10 @@ def _digest_fields(header: str) -> dict[str, str]:
     values: dict[str, str] = {}
     for match in re.finditer(r'([A-Za-z0-9_-]+)\s*=\s*("((?:[^"\\]|\\.)*)"|[^,\s]*)', header):
         key = match.group(1).lower()
-        value = match.group(3) if match.group(3) is not None else match.group(2)
+        if match.group(3) is not None:
+            value = re.sub(r"\\(.)", r"\1", match.group(3))
+        else:
+            value = match.group(2)
         values.setdefault(key, value)
     return values
 
@@ -260,28 +263,44 @@ def same_target(digest_uri: str, request_uri: str) -> bool:
     return digest_uri == request_uri or _uri_target(digest_uri) == _uri_target(request_uri)
 
 
+_NC_RE: Final = re.compile(r"^[0-9A-Fa-f]{1,8}$")
+
+
+@dataclass(slots=True)
+class _NonceState:
+    expiry: float
+    last_nc: int = 0
+    authenticated: bool = False
+
+
 class DigestVerifier:
     """RFC 7616 MD5 Digest (qop=auth or legacy RFC 2069) with expiring nonces."""
 
     MAX_NONCES: Final[int] = 1024
+    MAX_PENDING_NONCES: Final[int] = 512
 
     def __init__(self, realm: str, lookup: Callable[[str], Principal | None], nonce_ttl: int = 300) -> None:
         self.realm = realm
         self.lookup = lookup
         self.nonce_ttl = nonce_ttl
-        self._nonces: dict[str, float] = {}
+        self._nonces: dict[str, _NonceState] = {}
         self._lock = threading.Lock()
 
     def challenge(self) -> str:
         nonce = secrets.token_urlsafe(24)
         now = time.monotonic()
         with self._lock:
-            for old in [key for key, expiry in self._nonces.items() if expiry <= now]:
+            for old in [key for key, state in self._nonces.items() if state.expiry <= now]:
                 self._nonces.pop(old, None)
-            if len(self._nonces) >= self.MAX_NONCES:
-                oldest = min(self._nonces, key=lambda key: self._nonces[key])
+            pending = [key for key, state in self._nonces.items() if not state.authenticated]
+            if len(pending) >= self.MAX_PENDING_NONCES:
+                oldest = min(pending, key=lambda key: self._nonces[key].expiry)
                 self._nonces.pop(oldest, None)
-            self._nonces[nonce] = now + self.nonce_ttl
+            elif len(self._nonces) >= self.MAX_NONCES:
+                pool = pending if pending else list(self._nonces)
+                oldest = min(pool, key=lambda key: self._nonces[key].expiry)
+                self._nonces.pop(oldest, None)
+            self._nonces[nonce] = _NonceState(expiry=now + self.nonce_ttl)
         return f'Digest realm="{self.realm}", nonce="{nonce}", algorithm=MD5, qop="auth"'
 
     def authenticate(self, header: str, method: str, uri: str) -> Principal | None:
@@ -289,9 +308,10 @@ class DigestVerifier:
             return None
         values = _digest_fields(header[7:])
         nonce = values.get("nonce", "")
+        now = time.monotonic()
         with self._lock:
-            expiry = self._nonces.get(nonce, 0.0)
-            if expiry < time.monotonic():
+            state = self._nonces.get(nonce)
+            if state is None or state.expiry < now:
                 self._nonces.pop(nonce, None)
                 return None
         digest_uri = values.get("uri", "")
@@ -309,14 +329,30 @@ class DigestVerifier:
         qop = values.get("qop", "")
         if qop and qop != "auth":
             return None
+        nc_value: int | None = None
         if qop:
-            if not values.get("nc") or not values.get("cnonce"):
+            nc_raw = values.get("nc", "")
+            cnonce = values.get("cnonce", "")
+            if not nc_raw or not cnonce or _NC_RE.fullmatch(nc_raw) is None:
+                return None
+            nc_value = int(nc_raw, 16)
+            if nc_value < 1:
                 return None
             expected = hashlib.md5(
-                f"{ha1}:{nonce}:{values['nc']}:{values['cnonce']}:{qop}:{ha2}".encode()
+                f"{ha1}:{nonce}:{nc_raw}:{cnonce}:{qop}:{ha2}".encode()
             ).hexdigest()
         else:
             expected = hashlib.md5(f"{ha1}:{nonce}:{ha2}".encode()).hexdigest()
         if not secrets.compare_digest(expected.encode(), values.get("response", "").encode()):
             return None
+        with self._lock:
+            state = self._nonces.get(nonce)
+            if state is None or state.expiry < time.monotonic():
+                self._nonces.pop(nonce, None)
+                return None
+            if nc_value is not None:
+                if nc_value <= state.last_nc:
+                    return None
+                state.last_nc = nc_value
+            state.authenticated = True
         return principal

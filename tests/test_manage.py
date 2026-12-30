@@ -158,3 +158,16 @@ def test_password_comes_from_file_or_env_not_argv(tmp_path: Path, monkeypatch: p
     monkeypatch.setenv("OSPREY_CAMERA_PASSWORD", "from-env")
     assert manage.main(base) == 0
     assert seen == ["from-file", "from-env"]
+
+
+def test_camera_base_brackets_ipv6_and_handles_null_ports(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert manage.Camera("2001:db8::20", "u", "p", port=443)._base() == "https://[2001:db8::20]:443"
+    assert manage.Camera("[2001:db8::20]", "u", "p", port=443)._base() == "https://[2001:db8::20]:443"
+    cfg = tmp_path / "osprey.json"
+    cfg.write_text(json.dumps({"host": "192.0.2.10", "ports": None}))
+    monkeypatch.setenv("OSPREY_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("OSPREY_CAMERA_PASSWORD", "pw")
+    seen: list[tuple[object, ...]] = []
+    monkeypatch.setattr(manage, "take_custody", lambda *a: seen.append(a) or {})
+    assert manage.main(["--camera", "192.0.2.20"]) == 0
+    assert seen[0][5] == manage.CONTROL_PORT

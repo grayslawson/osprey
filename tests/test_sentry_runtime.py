@@ -149,3 +149,19 @@ def test_night_preset_parses_and_round_trips() -> None:
 def test_tracking_hold_defaults_past_frigates_return_to_preset() -> None:
     # Frigate keeps a still target tracked long after its last move; a short hold lets the patrol leave first.
     assert sentry_runtime.DEFAULT_TRACKING_HOLD_SEC >= 120
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"interval_sec": "nan"},
+        {"interval_sec": "inf"},
+        {"tracking_hold_sec": "nan"},
+        {"tracking_hold_sec": "inf"},
+        {"points": [{"name": "a", "dwell_sec": "nan"}]},
+        {"points": [{"name": "a", "dwell_sec": "inf"}]},
+    ],
+)
+def test_sentry_config_rejects_non_finite_values(payload: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        SentryConfig.from_mapping(payload)

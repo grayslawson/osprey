@@ -291,3 +291,26 @@ def test_metrics_endpoint_serves_prometheus_text() -> None:
         assert expected in lines, expected
     assert any(line.startswith("osprey_uptime_seconds ") for line in lines)
     assert 'track="video2"' not in text
+
+
+def test_metrics_exposes_ptz_rtt_and_transitions() -> None:
+    def rich_health() -> dict[str, object]:
+        return {
+            "healthy": True,
+            "channel": "up",
+            "state": "IDLE",
+            "watchdog_recycles": 1,
+            "position_rtt_ms": {"count": 12, "p50": 14.5, "p95": 42.25},
+            "state_transitions": [{"at": 1.0, "from": "UNKNOWN", "to": "IDLE", "reason": "motor_reply"}],
+        }
+
+    service = _service_with({"video1": {"last_frame_age": 0.5}}, ptz_health=rich_health)
+    text = service.metrics()
+    lines = set(text.splitlines())
+    for expected in (
+        "osprey_ptz_position_rtt_samples 12",
+        "osprey_ptz_position_rtt_p50_ms 14.5",
+        "osprey_ptz_position_rtt_p95_ms 42.25",
+        "osprey_ptz_state_transitions_retained 1",
+    ):
+        assert expected in lines, expected

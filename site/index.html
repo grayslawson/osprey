@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en" data-base="">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Osprey: run a UniFi G5 PTZ camera with Frigate autotracking</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey plays the UniFi controller for your G5 PTZ camera and exposes standard ONVIF PTZ and zero-transcode RTSP streams for Frigate.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="#demos">Demos</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#install">Install</a>
+        <a href="demo.html">Sandbox</a>
+        <a href="docs/index.html">Docs</a>
+        <a href="wiki/index.html">Wiki</a>
+        <a href="changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="#demos">Demos</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#install">Install</a>
+    <a href="demo.html">Interactive Sandbox</a>
+    <a href="docs/index.html">Documentation</a>
+    <a href="wiki/index.html">Wiki</a>
+    <a href="changelog.html">Changelog</a>
+  </div>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="eyebrow"><span class="dot"></span>Self-hosted · Beta · MIT</span>
+          <h1>Use a UniFi G5 PTZ with <span class="text-accent">Frigate autotracking.</span></h1>
+          <p class="lead">
+            UniFi PTZ cameras speak a private protocol to UniFi Protect, so Frigate cannot move them directly. Osprey acts as the camera's controller, restreams H.264 or H.265 over RTSP without transcoding, and serves standard ONVIF PTZ on port 8000.
+          </p>
+          <div class="pill-row" aria-label="Core capabilities">
+            <span class="status-pill"><span class="s-dot s-sky"></span>ONVIF Profile S/T</span>
+            <span class="status-pill"><span class="s-dot s-emerald"></span>RTSP H.264 / H.265</span>
+            <span class="status-pill"><span class="s-dot s-amber"></span>Frigate Autotracking</span>
+            <span class="status-pill"><span class="s-dot s-violet"></span>WebCodecs Live View</span>
+            <span class="status-pill"><span class="s-dot s-emerald"></span>Stdlib Core</span>
+          </div>
+          <div class="cta-row">
+            <a class="btn-primary" href="demo.html">
+              <span>Launch Interactive Demo</span>
+              <span class="btn-circle" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg>
+              </span>
+            </a>
+            <a class="btn-secondary" href="#install">
+              <span>Quick Start</span>
+              <span class="btn-circle" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+              </span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="bezel">
+            <div class="bezel-core hero-frame">
+              <div class="optics-fallback" aria-hidden="true">
+                <div class="optics-ring r1"></div>
+                <div class="optics-ring r2"></div>
+                <div class="optics-core"></div>
+              </div>
+              <img src="assets/hero-optics.png" alt="Precision optical illustration of a UniFi G5 PTZ dome and tracking telemetry arcs" data-hide-fallback>
+              <div class="hero-reticle"><span class="pulse"></span>G5 PTZ · 0xa59b · 30 fps</div>
+              <div class="hero-hud" aria-label="Sample live telemetry readout">
+                <div class="hud-group">
+                  <span class="hud-stat live">RTSP <strong id="hudBitrate">4.12 Mbps</strong></span>
+                  <span class="hud-stat">PTZ RTT <strong id="hudRtt">14 ms</strong></span>
+                  <span class="hud-stat">PAN <strong id="hudPan">+04.2°</strong></span>
+                </div>
+                <span class="hud-stat"><strong>0% transcode</strong></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Recorded Demo Showcase -->
+    <section class="section" id="demos">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Recorded Demos</span>
+          <h2>See how the head arbitrates, sweeps, and masks.</h2>
+          <p>Both recordings run at 1280×720 and 30 fps from Osprey's real state transitions, generated by <code>scripts/generate-demos.py</code>.</p>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="Demo recordings" data-tabs="demos">
+          <button class="tab-btn active" role="tab" aria-selected="true" data-tab="console">Live PTZ &amp; Arbitration</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="survey">Survey Panorama &amp; Privacy Zones</button>
+        </div>
+
+        <div class="demo-panel active reveal" data-tab-panel="demos" data-tab-value="console">
+          <div class="bezel">
+            <div class="bezel-core video-shell">
+              <video autoplay loop muted playsinline controls poster="assets/demo-console-poster.png">
+                <source src="assets/demo-console.webm" type="video/webm">
+                <source src="assets/demo-console.mp4" type="video/mp4">
+              </video>
+              <div class="demo-meta">
+                <div class="demo-chapter">
+                  <strong>00:00 · SENTRY PATROL</strong>
+                  <span>Idles through saved presets on a per-camera movement lease until Frigate or a person needs the head.</span>
+                </div>
+                <div class="demo-chapter">
+                  <strong>00:02 · FRIGATE AUTOTRACK</strong>
+                  <span>User <code>frigate</code> preempts an in-flight patrol move, tracks the moving subject, and pauses patrol for 120 seconds.</span>
+                </div>
+                <div class="demo-chapter">
+                  <strong>00:06 · OPERATOR HOLD</strong>
+                  <span>Click-to-center starts a 30-second manual hold so Frigate stops fighting you while you frame a shot.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo-panel" data-tab-panel="demos" data-tab-value="survey">
+          <div class="bezel">
+            <div class="bezel-core video-shell">
+              <video loop muted playsinline controls poster="assets/demo-survey-privacy-poster.png">
+                <source src="assets/demo-survey-privacy.webm" type="video/webm">
+                <source src="assets/demo-survey-privacy.mp4" type="video/mp4">
+              </video>
+              <div class="demo-meta">
+                <div class="demo-chapter">
+                  <strong>00:00 · 6×4 SNAKE SWEEP</strong>
+                  <span>Captures 24 wide cells across 350° × 100° of G5 travel and stitches a 450° × 152° mosaic with seam correlation scores.</span>
+                </div>
+                <div class="demo-chapter">
+                  <strong>00:03 · LABELLING &amp; ROUTE</strong>
+                  <span>Labels 16 outdoor classes via raptor-vision, scores interest with Frigate heat, and proposes presets plus a patrol route.</span>
+                </div>
+                <div class="demo-chapter">
+                  <strong>00:07 · PRIVACY MASKING</strong>
+                  <span>Draws local rectangles blacked out of the console, snapshots, and Assist frames, with optional approval-only Frigate mask offers.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture & Ecosystem -->
+    <section class="section" id="architecture">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Architecture &amp; Ecosystem</span>
+          <h2>One typed device model between UniFi and ONVIF.</h2>
+          <p>Hover or click any component in the diagram to inspect the port, protocol, and trust boundary.</p>
+        </div>
+
+        <div class="arch-grid reveal">
+          <div class="bezel">
+            <div class="bezel-core arch-svg-wrap">
+              <svg class="arch-svg" viewBox="0 0 760 330" role="img" aria-label="Osprey north and south architecture diagram">
+                <defs>
+                  <marker id="arrSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+                  </marker>
+                  <marker id="arrEm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+                  </marker>
+                  <marker id="arrVi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1 L 10 5 L 0 9 z" fill="#a78bfa"/>
+                  </marker>
+                </defs>
+
+                <!-- Connectors -->
+                <path d="M 178 140 L 254 140" stroke="#34d399" stroke-width="2" marker-end="url(#arrEm)"/>
+                <text x="216" y="128" text-anchor="middle" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="9">:7442 / :7550</text>
+
+                <path d="M 454 92 L 558 62" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrSky)"/>
+                <text x="504" y="64" text-anchor="middle" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="9">RTSP · :8000</text>
+
+                <path d="M 454 142 L 558 142" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrSky)"/>
+                <text x="506" y="132" text-anchor="middle" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="9">No PTZ :8001</text>
+
+                <path d="M 454 190 L 558 222" stroke="#a78bfa" stroke-width="1.8" marker-end="url(#arrVi)"/>
+                <text x="502" y="220" text-anchor="middle" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="9">MQTT</text>
+
+                <path d="M 355 204 L 355 248" stroke="#a78bfa" stroke-width="2" marker-end="url(#arrVi)"/>
+                <text x="366" y="232" fill="#64748b" font-family="JetBrains Mono, monospace" font-size="9">127.0.0.1:8090</text>
+
+                <!-- Camera node -->
+                <g class="arch-node" tabindex="0" role="button"
+                   data-title="UniFi G5 PTZ (0xa59b)"
+                   data-desc="Dials Osprey over TLS WebSocket :7442 (secure_transfer + ptz1), pushes extendedFlv media on TCP :7550, and POSTs JPEGs to :7444.">
+                  <rect x="16" y="96" width="160" height="88" rx="14" fill="#121c33" stroke="#34d399" stroke-opacity="0.55" stroke-width="1.5"/>
+                  <text x="32" y="124" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="9.5">SOUTH · HARDWARE</text>
+                  <text x="32" y="148" fill="#eef2f7" font-family="Space Grotesk, sans-serif" font-size="16" font-weight="700">UniFi G5 PTZ</text>
+                  <text x="32" y="168" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9.5">extendedFlv · H.264/265</text>
+                </g>
+
+                <!-- Osprey core -->
+                <g class="arch-node" tabindex="0" role="button"
+                   data-title="Osprey Controller (src/osprey/)"
+                   data-desc="Device model seam separating pyunifiwire from ONVIF/RTSP. Runs arbitration, Sentry patrol, privacy masking, setup wizard, and WebCodecs console.">
+                  <rect x="256" y="76" width="196" height="128" rx="16" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="2"/>
+                  <text x="274" y="104" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9.5">CORE · STDLIB</text>
+                  <text x="274" y="130" fill="#eef2f7" font-family="Space Grotesk, sans-serif" font-size="19" font-weight="700">Osprey</text>
+                  <text x="274" y="152" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9.5">Device Model · Lease</text>
+                  <text x="274" y="170" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9.5">Sentry · Privacy · Console</text>
+                  <text x="274" y="188" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="9.5">WS-Discovery UDP :3702</text>
+                </g>
+
+                <!-- Frigate -->
+                <g class="arch-node" tabindex="0" role="button"
+                   data-title="Frigate NVR (External)"
+                   data-desc="Connects to RTSP :8554 for detect/record and ONVIF :8000 as user 'frigate' for autotracking. Osprey never installs or runs Frigate.">
+                  <rect x="560" y="28" width="184" height="68" rx="14" fill="#121c33" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5"/>
+                  <text x="576" y="52" fill="#f59e0b" font-family="JetBrains Mono, monospace" font-size="9.5">PRIMARY · PTZ</text>
+                  <text x="576" y="75" fill="#eef2f7" font-family="Space Grotesk, sans-serif" font-size="15.5" font-weight="700">Frigate NVR</text>
+                </g>
+
+                <!-- Protect -->
+                <g class="arch-node" tabindex="0" role="button"
+                   data-title="UniFi Protect (Media-only ONVIF)"
+                   data-desc="Adopts the secondary persona on port :8001 with its own MAC, serial, and UUID. PTZ calls return SOAP faults so Protect only records.">
+                  <rect x="560" y="108" width="184" height="68" rx="14" fill="#121c33" stroke="#64748b" stroke-opacity="0.65" stroke-width="1.5"/>
+                  <text x="576" y="132" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="9.5">OPTIONAL · NO PTZ</text>
+                  <text x="576" y="155" fill="#eef2f7" font-family="Space Grotesk, sans-serif" font-size="15.5" font-weight="700">UniFi Protect</text>
+                </g>
+
+                <!-- Home Assistant -->
+                <g class="arch-node" tabindex="0" role="button"
+                   data-title="Home Assistant &amp; MQTT"
+                   data-desc="Runs the Osprey add-on with ingress, optional Assist MQTT entities, mode selects, and the phone approval automation blueprint.">
+                  <rect x="560" y="188" width="184" height="68" rx="14" fill="#121c33" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+                  <text x="576" y="212" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9.5">HOME AUTOMATION</text>
+                  <text x="576" y="235" fill="#eef2f7" font-family="Space Grotesk, sans-serif" font-size="15.5" font-weight="700">Home Assistant</text>
+                </g>
+
+                <!-- Assist & Survey -->
+                <g class="arch-node" tabindex="0" role="button"
+                   data-title="Osprey Assist &amp; Survey (Optional)"
+                   data-desc="Separate companion process with local rules by default. Checks glare/blur, runs 24-cell panorama surveys, and offers Frigate zones via raptor-vision or Kestrel.">
+                  <rect x="228" y="250" width="256" height="64" rx="14" fill="#121c33" stroke="#a78bfa" stroke-opacity="0.65" stroke-width="1.5"/>
+                  <text x="246" y="274" fill="#a78bfa" font-family="JetBrains Mono, monospace" font-size="9.5">OPTIONAL COMPANION PROCESS</text>
+                  <text x="246" y="297" fill="#eef2f7" font-family="Space Grotesk, sans-serif" font-size="15" font-weight="700">Assist · Survey · Kestrel</text>
+                </g>
+              </svg>
+              <div class="arch-detail" aria-live="polite">
+                <div>
+                  <strong id="archDetailTitle">Osprey Controller (src/osprey/)</strong>
+                  <div id="archDetailBody">Device model seam separating pyunifiwire from ONVIF/RTSP. Runs arbitration, Sentry patrol, privacy masking, setup wizard, and WebCodecs console.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel">
+            <div class="bezel-core eco-visual">
+              <div class="optics-fallback" aria-hidden="true">
+                <div class="optics-ring r1"></div>
+                <div class="optics-ring r2"></div>
+              </div>
+              <img src="assets/ecosystem-visual.png" alt="Visual map of the Osprey, pyunifiwire, raptor-vision, and Kestrel ecosystem" data-hide-fallback>
+            </div>
+          </div>
+        </div>
+
+        <div class="eco-cards reveal">
+          <div class="bezel">
+            <div class="bezel-core eco-card">
+              <span class="eco-tag">Wire Library</span>
+              <h3>pyunifiwire</h3>
+              <p>Parses UDP 10001 TLV discovery, TLS WebSocket envelopes, extendedFLV (20-byte trailer), HEVC codec id 8, and H.264 id 7.</p>
+              <a class="eco-link" href="wiki/Architecture-and-Protocol.html">Read protocol notes →</a>
+            </div>
+          </div>
+          <div class="bezel">
+            <div class="bezel-core eco-card">
+              <span class="eco-tag">Optional Process</span>
+              <h3>Assist &amp; Survey</h3>
+              <p>Detects IR glare, blur, and exposure drift with local rules first. Maps 350° × 100° panoramas and proposes presets and patrols.</p>
+              <a class="eco-link" href="wiki/Assist-and-Survey.html">Read Assist guide →</a>
+            </div>
+          </div>
+          <div class="bezel">
+            <div class="bezel-core eco-card">
+              <span class="eco-tag">Scene Library</span>
+              <h3>raptor-vision</h3>
+              <p>Vendored MIT library (stdlib + Pillow) providing the 16-class vocabulary, polygon labeller, interest math, and Frigate writer.</p>
+              <a class="eco-link" href="wiki/Ecosystem.html">Read ecosystem notes →</a>
+            </div>
+          </div>
+          <div class="bezel">
+            <div class="bezel-core eco-card">
+              <span class="eco-tag">Zone Sidecar</span>
+              <h3>kestrel</h3>
+              <p>Optional sidecar that consumes per-preset zones over a read-only link token, handles privacy mask offers, and supplies event heat.</p>
+              <a class="eco-link" href="docs/survey.html">See Frigate zone sync →</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Install Switcher -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Install</span>
+          <h2>Up in two commands on a Linux host.</h2>
+          <p>Osprey needs a static LAN address and host networking so the camera can dial TCP 7442, 7444, and 7550. Docker Desktop on macOS and Windows cannot serve a LAN camera.</p>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="Install methods" data-tabs="install">
+          <button class="tab-btn active" role="tab" aria-selected="true" data-tab="docker">Docker Compose</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="ha">Home Assistant</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="nixos">NixOS Flake</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="proxmox">Proxmox LXC</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="pypi">Python Wheel</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="brew">Homebrew</button>
+        </div>
+
+        <div class="bezel reveal">
+          <div class="bezel-core padded">
+            <div class="install-panel active" data-tab-panel="install" data-tab-value="docker">
+              <div class="code-box"><pre><code>mkdir osprey &amp;&amp; cd osprey
+curl -fsSLo compose.yaml https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/compose.release.yaml
+docker compose up -d --wait &amp;&amp; docker compose logs osprey</code></pre></div>
+              <p class="install-note">Open the one-hour setup URL printed in the log (<code>http://192.0.2.10:8000/setup?token=...</code>). Add <code>--profile assist</code> to enable Osprey Assist and Survey. See <a href="docs/installation.html">docs/installation.md</a> for bridge networking.</p>
+            </div>
+
+            <div class="install-panel" data-tab-panel="install" data-tab-value="ha">
+              <div class="code-box"><pre><code># In Home Assistant: Settings → Apps → Repositories, add:
+https://github.com/grayslawson/osprey-ha-apps
+
+# Default tracks in the app: video1:h264,video2:h265
+# Toggle the `assist` option to run Assist alongside Osprey.</code></pre></div>
+              <p class="install-note">Runs on <code>amd64</code> and <code>aarch64</code> with Supervisor ingress, host networking, and optional MQTT discovery plus a phone approval blueprint.</p>
+            </div>
+
+            <div class="install-panel" data-tab-panel="install" data-tab-value="nixos">
+              <div class="code-box"><pre><code>inputs.osprey.url = "github:grayslawson/osprey/v0.9.0b8";
+
+services.osprey = {
+  enable = true;
+  host = "192.0.2.10";
+  openFirewall = true;
+  adminPasswordFile = config.sops.secrets.osprey-admin.path;
+  rtspPasswordFile = config.sops.secrets.osprey-rtsp.path;
+};
+systemd.services.osprey.environment.OSPREY_RTSP_USERNAME = "osprey";</code></pre></div>
+              <p class="install-note">Runs hardened <code>DynamicUser</code> units with <code>LoadCredential</code> (score <code>1.2</code> in <code>systemd-analyze security</code>). See <a href="docs/nixos.html">docs/nixos.md</a> for Assist options.</p>
+            </div>
+
+            <div class="install-panel" data-tab-panel="install" data-tab-value="proxmox">
+              <div class="code-box"><pre><code># Container guest installer (dry run until --apply is passed):
+./scripts/proxmox-install.sh
+
+# Native unprivileged Debian 13 LXC scripts (pending hardware test):
+packaging/proxmox/ct/osprey.sh</code></pre></div>
+              <p class="install-note">Deploys the release archive into an isolated guest with systemd hardening. See <a href="docs/installation.html#proxmox">Proxmox install notes</a>.</p>
+            </div>
+
+            <div class="install-panel" data-tab-panel="install" data-tab-value="pypi">
+              <div class="code-box"><pre><code># Requires Python 3.13; download wheel from the GitHub release:
+pip install "osprey_ptz-0.9.0b8-py3-none-any.whl"
+# With Assist &amp; Survey extras:
+uv tool install "osprey-ptz[assist]"
+osprey doctor</code></pre></div>
+              <p class="install-note">Includes <code>osprey</code> CLI, <code>doctor</code>, <code>probe</code>, <code>protect-guard</code>, and <code>assist survey</code>. FFmpeg is only needed for console preview fallback.</p>
+            </div>
+
+            <div class="install-panel" data-tab-panel="install" data-tab-value="brew">
+              <div class="code-box"><pre><code>brew install grayslawson/tap/osprey
+osprey --help
+osprey doctor</code></pre></div>
+              <p class="install-note">Homebrew, Chocolatey, and npm packages install the read-only diagnostic launcher (<code>osprey doctor</code>). They do not run the controller.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout warn reveal">
+          <strong>Protect handoff warning:</strong>
+          <span>A UniFi camera has one native controller at a time. Remove it from UniFi Protect and factory-reset it before adoption. Run <code>osprey protect-guard</code> afterwards so Protect cannot reclaim it with a stray click. You can <a href="docs/uninstall.html" style="text-decoration:underline;color:var(--fg);">return it to Protect</a> anytime or keep Protect recording via port <code>8001</code>.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Feature Bento Grid -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Capabilities</span>
+          <h2>Built for unattended cameras on local networks.</h2>
+        </div>
+
+        <div class="bento reveal">
+          <div class="bezel span-7">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon em">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="14" height="14" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>
+              </div>
+              <h3>Zero-transcode RTSP restreaming</h3>
+              <p>Serves all three native camera encoder tracks (<code>video1</code> 2688×1512, <code>video2</code> 1280×720, <code>video3</code> 640×360) as H.264 or H.265 with AAC-LC audio. Bounded per-client send queues skip slow viewers forward to the next keyframe so camera ingest never stalls.</p>
+              <div class="bento-chips">
+                <span class="chip">RFC 6184 H.264</span>
+                <span class="chip">RFC 7798 H.265</span>
+                <span class="chip">RTCP BYE / SR</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel span-5">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon am">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
+              </div>
+              <h3>ONVIF PTZ &amp; lease arbitration</h3>
+              <p>Separates <code>frigate</code> autotracking from manual console or MQTT moves. Human input triggers a 30-second manual hold; Frigate preempts in-flight patrol and Assist moves cleanly.</p>
+              <div class="bento-chips">
+                <span class="chip">WS-Security Digest</span>
+                <span class="chip">zeep verified</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel span-4">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon vi">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              </div>
+              <h3>Sentry patrol</h3>
+              <p>Cycles through saved presets with per-stop dwell times and countdown telemetry on Live and Overview. Steps aside for Frigate tracking, people, and Assist trials.</p>
+              <div class="bento-chips">
+                <span class="chip">Per-camera lease</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel span-4">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon ro">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 9 18 0M9 21V9"/></svg>
+              </div>
+              <h3>Privacy zones</h3>
+              <p>Draw rectangles per preset to black out neighbours' windows in the console, snapshots, thumbnails, and Assist frames. Raw RTSP/ONVIF stays untouched, with optional approval-only Frigate mask offers.</p>
+              <div class="bento-chips">
+                <span class="chip">Local mask</span>
+                <span class="chip">Frigate offer</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel span-4">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h3>Dual-adoption Protect guard</h3>
+              <p>Serve a second, PTZ-free ONVIF device on port <code>8001</code> so UniFi Protect records alongside Frigate. <code>osprey protect-guard</code> blocks Protect from reclaiming the physical camera.</p>
+              <div class="bento-chips">
+                <span class="chip">Port 8001</span>
+                <span class="chip">Firewall audit</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel span-6">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon vi">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </div>
+              <h3>Assist picture quality &amp; self-tuning</h3>
+              <p>Spots night IR wall bounce, glare, blur, exposure drift, and noise using local rules by default. Checks before/after sharpness before keeping any change, never trusting raw G5 focus values.</p>
+              <div class="bento-chips">
+                <span class="chip">5 autonomy levels</span>
+                <span class="chip">Sharpness guard</span>
+                <span class="chip">Undo + rest windows</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="bezel span-6">
+            <div class="bezel-core bento-card">
+              <div class="bento-icon em">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18M3 12h18M3 17h12"/><circle cx="19" cy="17" r="2"/></svg>
+              </div>
+              <h3>Multi-camera &amp; backup safety</h3>
+              <p>Manage multiple cameras via allow-list with a live Cameras grid. Export presets, patrol routes, and Assist settings as one secret-free backup file; restores validate in full and roll back on error.</p>
+              <div class="bento-chips">
+                <span class="chip">Secret-free export</span>
+                <span class="chip">CSRF + CSP</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hardware & Protocol Matrix -->
+    <section class="section" id="matrix">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="eyebrow">Hardware &amp; Network</span>
+          <h2>Tested hardware, firmware, and port boundaries.</h2>
+        </div>
+
+        <div class="bezel reveal">
+          <div class="bezel-core table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Camera / Port</th>
+                  <th>Protocol / Firmware</th>
+                  <th>Status</th>
+                  <th>Trust Boundary &amp; Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>UniFi G5 PTZ</strong> (<code>0xa59b</code>)</td>
+                  <td><code>5.5.13.67</code> (daily), <code>5.3.95</code> (SPEC baseline)</td>
+                  <td><span class="badge badge-ok">Supported</span></td>
+                  <td>Full 350° × 100° travel, FOV-relative moves, click-to-center, Frigate autotracking. Other firmware triggers a Health warning.</td>
+                </tr>
+                <tr>
+                  <td><strong>Other UniFi PTZ models</strong></td>
+                  <td>Same <code>pyunifiwire</code> protocol</td>
+                  <td><span class="badge badge-warn">Experimental</span></td>
+                  <td>Adopts and streams using reported motor ranges. Click-to-center stays off until lens FOV is measured via <code>osprey probe</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>TCP 7442 / 7444 / 7550</strong></td>
+                  <td>TLS WS (<code>secure_transfer</code>, <code>ptz1</code>), JPEG POST, <code>extendedFlv</code></td>
+                  <td><span class="badge badge-info">Camera only</span></td>
+                  <td>Restrict to the camera's reserved IP via VLAN or <code>cameras[].ip</code>.</td>
+                </tr>
+                <tr>
+                  <td><strong>TCP 8000 / 8001</strong></td>
+                  <td>ONVIF SOAP, console, <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code></td>
+                  <td><span class="badge badge-info">LAN clients</span></td>
+                  <td>Secure mode enforces WS-Security Digest on ONVIF; console requires password + CSRF. Port <code>8001</code> omits PTZ completely.</td>
+                </tr>
+                <tr>
+                  <td><strong>TCP 8554</strong></td>
+                  <td>RTSP (H.264 / H.265 + AAC-LC 16 kHz)</td>
+                  <td><span class="badge badge-info">NVR clients</span></td>
+                  <td>Digest auth required in secure mode. Payload itself is unencrypted, so keep on a trusted network.</td>
+                </tr>
+                <tr>
+                  <td><strong>UDP 3702 / 10001</strong></td>
+                  <td>WS-Discovery &amp; UniFi camera scan</td>
+                  <td><span class="badge badge-warn">Link-local</span></td>
+                  <td>Multicast/broadcast stays inside one L2 segment; use host networking or enter the camera IP directly.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="brand" href="index.html">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>Osprey</span>
+            <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+          </a>
+          <p style="margin:12px 0 0;font-size:13.5px;color:var(--fg-muted);max-width:340px;">
+            Independent open-source controller for UniFi PTZ cameras. MIT licensed. Not affiliated with or endorsed by Ubiquiti Inc.
+          </p>
+        </div>
+        <div>
+          <h4>Explore</h4>
+          <ul>
+            <li><a href="demo.html">Interactive Sandbox</a></li>
+            <li><a href="#demos">Recorded Demos</a></li>
+            <li><a href="#architecture">Architecture</a></li>
+            <li><a href="#install">Install Options</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Reference</h4>
+          <ul>
+            <li><a href="docs/index.html">Documentation Hub</a></li>
+            <li><a href="wiki/index.html">Osprey Wiki</a></li>
+            <li><a href="changelog.html">Changelog</a></li>
+            <li><a href="docs/security.html">Security Model</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Community</h4>
+          <ul>
+            <li><a href="https://github.com/grayslawson/osprey">GitHub Repository</a></li>
+            <li><a href="https://github.com/grayslawson/osprey/releases">Releases</a></li>
+            <li><a href="https://github.com/rjmotion/pyunifiwire">pyunifiwire</a></li>
+            <li><a href="https://github.com/grayslawson/raptor-vision">raptor-vision</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>UniFi and UniFi Protect are trademarks of Ubiquiti Inc.</span>
+        <span>Built with stdlib Python · zero telemetry</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="site.js"></script>
+</body>
+</html>

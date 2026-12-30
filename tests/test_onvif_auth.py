@@ -7,6 +7,7 @@ import hashlib
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 from osprey import onvif
 import pytest
@@ -93,3 +94,75 @@ def test_partial_configuration_does_not_enable_anonymous_mode(monkeypatch: pytes
     with pytest.raises(RuntimeError):
         onvif.OnvifAuth.from_environment()
     assert not onvif.OnvifAuth("frigate", None).valid(_request())
+
+
+def _digest_header(
+    verifier: Any, username: str, password: str, method: str, uri: str,
+    nonce: str, nc: str = "00000001", cnonce: str = "abc123", qop: str = "auth",
+) -> str:
+    ha1 = hashlib.md5(f"{username}:{verifier.realm}:{password}".encode()).hexdigest()
+    ha2 = hashlib.md5(f"{method}:{uri}".encode()).hexdigest()
+    if qop:
+        response = hashlib.md5(f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}".encode()).hexdigest()
+        return (
+            f'Digest username="{username}", realm="{verifier.realm}", nonce="{nonce}", '
+            f'uri="{uri}", qop={qop}, nc={nc}, cnonce="{cnonce}", response="{response}"'
+        )
+    response = hashlib.md5(f"{ha1}:{nonce}:{ha2}".encode()).hexdigest()
+    return (
+        f'Digest username="{username}", realm="{verifier.realm}", nonce="{nonce}", '
+        f'uri="{uri}", response="{response}"'
+    )
+
+
+def test_digest_verifier_enforces_monotonic_nc_and_unescapes_quoted_fields() -> None:
+    import re
+    from osprey.principals import DigestVerifier, Principal, _digest_fields
+
+    fields = _digest_fields(r'username="a\"b\\c", realm="test"')
+    assert fields == {"username": 'a"b\\c', "realm": "test"}
+
+    user = Principal('a"b\\c', "pw-123")
+    verifier = DigestVerifier("Osprey", lambda name: user if name == user.username else None)
+    nonce = re.search(r'nonce="([^"]+)"', verifier.challenge()).group(1)  # type: ignore[union-attr]
+
+    def hdr(nc: str, password: str = "pw-123") -> str:
+        ha1 = hashlib.md5(f"{user.username}:{verifier.realm}:{password}".encode()).hexdigest()
+        ha2 = hashlib.md5(b"GET:/x").hexdigest()
+        resp = hashlib.md5(f"{ha1}:{nonce}:{nc}:c1:auth:{ha2}".encode()).hexdigest()
+        return (
+            f'Digest username="a\\"b\\\\c", realm="Osprey", nonce="{nonce}", '
+            f'uri="/x", qop=auth, nc={nc}, cnonce="c1", response="{resp}"'
+        )
+
+    assert verifier.authenticate(hdr("00000001"), "GET", "/x") == user
+    assert verifier.authenticate(hdr("00000001"), "GET", "/x") is None  # replay rejected
+    assert verifier.authenticate(hdr("00000005", password="wrong"), "GET", "/x") is None
+    assert verifier.authenticate(hdr("00000002"), "GET", "/x") == user  # bad attempt did not advance nc
+    assert verifier.authenticate(hdr("00000001"), "GET", "/x") is None  # decrease rejected
+    assert verifier.authenticate(hdr("00000000"), "GET", "/x") is None  # zero nc rejected
+    assert verifier.authenticate(hdr("nothex"), "GET", "/x") is None
+
+
+def test_digest_verifier_pending_flood_cannot_evict_active_nonce() -> None:
+    import re
+    from osprey.principals import DigestVerifier, Principal
+
+    user = Principal("cam", "secret")
+    verifier = DigestVerifier("Osprey", lambda name: user if name == "cam" else None)
+    active = re.search(r'nonce="([^"]+)"', verifier.challenge()).group(1)  # type: ignore[union-attr]
+    assert verifier.authenticate(_digest_header(verifier, "cam", "secret", "GET", "/x", active, "00000001"), "GET", "/x") == user
+
+    for _ in range(verifier.MAX_NONCES * 2):
+        verifier.challenge()
+
+    assert active in verifier._nonces
+    assert len(verifier._nonces) <= verifier.MAX_NONCES
+    assert verifier.authenticate(_digest_header(verifier, "cam", "secret", "GET", "/x", active, "00000002"), "GET", "/x") == user
+
+
+def test_parse_principal_rejects_del_control_character() -> None:
+    from osprey.principals import parse_principal
+
+    with pytest.raises(ValueError, match="control characters"):
+        parse_principal({"username": "u", "password": "bad\x7fpassword"}, 0)

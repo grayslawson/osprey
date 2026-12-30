@@ -82,6 +82,7 @@ from dataclasses import dataclass
 from typing import Callable, Final, Iterable, Sequence
 from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape as xml_escape
 
 WS_DISCOVERY_PORT: Final = 3702
 MULTICAST_GROUP: Final = "239.255.255.250"
@@ -187,9 +188,10 @@ def identity_for(
     extra_scopes: Iterable[str] = (),
 ) -> Identity:
     # Derived from the address so a restart keeps the same identity.
+    url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
     return Identity(
         endpoint=endpoint_for(host, port),
-        xaddr=f"http://{host}:{port}{path}",
+        xaddr=f"http://{url_host}:{port}{path}",
         scopes=scopes_for(name, ptz, hardware, extra_scopes),
     )
 
@@ -280,11 +282,13 @@ def probe_match(identities: Sequence[Identity], relates_to: str) -> str:
     """
     message_id = f"urn:uuid:{uuid.uuid4()}"
 
+    safe_relates_to = xml_escape(relates_to)
+
     def build(omit: frozenset[str]) -> str:
         types = _types(omit)
         header = (
             f"<a:MessageID>{message_id}</a:MessageID>"
-            f"<a:RelatesTo>{relates_to}</a:RelatesTo>"
+            f"<a:RelatesTo>{safe_relates_to}</a:RelatesTo>"
             + ("" if "to" in omit else f"<a:To>{ANONYMOUS_URI}</a:To>")
             + f"<a:Action>{DISCOVERY_NS}/ProbeMatches</a:Action>"
         )
@@ -343,8 +347,8 @@ def announcement(identities: Sequence[Identity], leaving: bool = False) -> str:
     return message
 
 
-def _probe_element(payload: bytes) -> ElementTree.Element | None:
-    """The Probe element of a payload, or None when it is not a Probe."""
+def _parse_probe(payload: bytes) -> tuple[ElementTree.Element, ElementTree.Element] | None:
+    """Parse a WS-Discovery Probe once, returning ``(root, probe)`` if it matches our types."""
     try:
         root = ElementTree.fromstring(payload)
     except ElementTree.ParseError:
@@ -364,18 +368,10 @@ def _probe_element(payload: bytes) -> ElementTree.Element | None:
             return None
         if "NetworkVideoDisplay" in locals_wanted and len(locals_wanted) == 1:
             return None
-    return probe
+    return root, probe
 
 
-def probe_message_id(payload: bytes) -> str | None:
-    """The MessageID of a Probe we should answer, or None if it is not for us.
-
-    Which of our personas answer is decided by :func:`matching_identities`.
-    """
-    probe = _probe_element(payload)
-    if probe is None:
-        return None
-    root = ElementTree.fromstring(payload)
+def _probe_message_id_from(root: ElementTree.Element) -> str | None:
     header = root.find(f"{{{SOAP_NS}}}Header")
     if header is None:
         return None
@@ -389,17 +385,7 @@ def probe_message_id(payload: bytes) -> str | None:
     return message_id.text.strip()
 
 
-def matching_identities(payload: bytes, identities: Sequence[Identity]) -> tuple[Identity, ...]:
-    """The personas that answer this Probe.
-
-    A Probe that names scopes is answered by the personas that satisfy every
-    requested scope, so a client that wants a PTZ device is offered the PTZ
-    persona alone and never the media-only one.  A Probe that names no scopes
-    is answered by all of them.
-    """
-    probe = _probe_element(payload)
-    if probe is None:
-        return ()
+def _matching_from(probe: ElementTree.Element, identities: Sequence[Identity]) -> tuple[Identity, ...]:
     wanted = probe.find(f"{{{DISCOVERY_NS}}}Scopes")
     if wanted is None or not wanted.text or not wanted.text.strip():
         return tuple(identities)
@@ -413,6 +399,31 @@ def matching_identities(payload: bytes, identities: Sequence[Identity]) -> tuple
         ):
             matched.append(identity)
     return tuple(matched)
+
+
+def probe_message_id(payload: bytes) -> str | None:
+    """The MessageID of a Probe we should answer, or None if it is not for us.
+
+    Which of our personas answer is decided by :func:`matching_identities`.
+    """
+    parsed = _parse_probe(payload)
+    if parsed is None:
+        return None
+    return _probe_message_id_from(parsed[0])
+
+
+def matching_identities(payload: bytes, identities: Sequence[Identity]) -> tuple[Identity, ...]:
+    """The personas that answer this Probe.
+
+    A Probe that names scopes is answered by the personas that satisfy every
+    requested scope, so a client that wants a PTZ device is offered the PTZ
+    persona alone and never the media-only one.  A Probe that names no scopes
+    is answered by all of them.
+    """
+    parsed = _parse_probe(payload)
+    if parsed is None:
+        return ()
+    return _matching_from(parsed[1], identities)
 
 
 def interface_ipv4(name: str) -> str | None:
@@ -501,18 +512,22 @@ class DiscoveryServer:
         self._next_hello = 0.0
         self.hellos = 0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        if interface_name:
-            self._bind_device(interface_name)
-        self.sock.bind(("", port))
-        if interface_address:
-            self._pin_interface(interface_address)
-        if multicast:
-            local = socket.inet_aton(self.interface_address) if self.interface_address else struct.pack("=I", socket.INADDR_ANY)
-            membership = struct.pack("4s4s", socket.inet_aton(MULTICAST_GROUP), local)
-            self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
-        self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, MULTICAST_TTL)
-        self.sock.settimeout(0.5)
+        try:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if interface_name:
+                self._bind_device(interface_name)
+            self.sock.bind(("", port))
+            if interface_address:
+                self._pin_interface(interface_address)
+            if multicast:
+                local = socket.inet_aton(self.interface_address) if self.interface_address else struct.pack("=I", socket.INADDR_ANY)
+                membership = struct.pack("4s4s", socket.inet_aton(MULTICAST_GROUP), local)
+                self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
+            self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, MULTICAST_TTL)
+            self.sock.settimeout(0.5)
+        except Exception:
+            self.sock.close()
+            raise
         self.answered = 0
         self._thread: threading.Thread | None = None
 
@@ -589,10 +604,13 @@ class DiscoveryServer:
                 payload, peer = self.sock.recvfrom(65536)
             except (TimeoutError, OSError):
                 continue
-            matched = matching_identities(payload, self.identities)
+            parsed = _parse_probe(payload)
+            if parsed is None:
+                continue
+            matched = _matching_from(parsed[1], self.identities)
             if not matched:
                 continue
-            message_id = probe_message_id(payload)
+            message_id = _probe_message_id_from(parsed[0])
             if message_id is None:
                 continue
             try:

@@ -135,14 +135,76 @@ def test_the_judge_compares_the_same_models_probability_before_and_after(tmp_pat
     with StubModels(decisions_reply=replies) as stub:
         rig = rig_with(tmp_path, stub)
         try:
-            frame = rig.world.render()
             sig = rig.signals  # type: ignore[attr-defined]
-            assert sig.judge("glare", frame, frame)[0] == "after"    # 0.9 -> 0.2
-            assert sig.judge("glare", frame, frame)[0] == "before"   # 0.2 -> 0.9
-            assert sig.judge("glare", frame, frame)[0] == "same"
-            assert sig.judge("noise", frame, frame) is None           # no model signal for this problem
+            assert sig.judge("glare", b"b1", b"a1")[0] == "after"    # 0.9 -> 0.2
+            assert sig.judge("glare", b"b2", b"a2")[0] == "before"   # 0.2 -> 0.9
+            assert sig.judge("glare", b"b3", b"a3")[0] == "same"
+            assert sig.judge("noise", b"b4", b"a4") is None           # no model signal for this problem
         finally:
             rig.close()
+
+
+def test_signal_cache_deduplicates_respects_ttl_lru_errors_and_allow_frames(tmp_path: Path) -> None:
+    from osprey.assist.providers import ModelReply, ProviderError
+
+    now = [100.0]
+    cfg = acfg.parse({
+        "providers": {"gw": {"kind": "decisions", "base_url": "http://127.0.0.1:1", "allow_frames": True}},
+        "tasks": {
+            "quality.glare": {"mode": "model", "provider": "gw", "model": "jev", "send_frames": True, "threshold": 0.57},
+            "quality.blur": {"mode": "model", "provider": "gw", "model": "jev", "send_frames": True, "threshold": 0.6},
+        },
+    })
+    prov = build_provider("gw", cfg.providers["gw"])
+    calls: list[tuple[str, bytes]] = []
+    fail_first = [True]
+
+    def fake_decide(model: str, state: list[Any], _questions: dict[str, Any]) -> ModelReply:
+        calls.append((model, state[1]))
+        if fail_first[0]:
+            fail_first[0] = False
+            raise ProviderError("boom")
+        return ModelReply(
+            {"glare": {"type": "noul", "noul": 0.9}, "blur": {"type": "noul", "noul": 0.1}},
+            1.0, 1, 1, 0.0, model,
+        )
+
+    prov.decide = fake_decide  # type: ignore[method-assign]
+    sig = Signals(cfg.tasks, {"gw": prov}, cache_ttl_sec=10.0, cache_max=2, clock=lambda: now[0])
+
+    # Error is NOT cached: first fails, second retries and succeeds.
+    assert sig.glare(b"f1") is None
+    hit1 = sig.glare(b"f1")
+    assert hit1 is not None and hit1.positive is True
+    assert len(calls) == 2
+
+    # Cache hit avoids another API call.
+    hit2 = sig.glare(b"f1")
+    assert hit2 == hit1
+    assert len(calls) == 2
+
+    # Different question_key on same (provider, model, frame) misses cache.
+    blur1 = sig.blur(b"f1")
+    assert blur1 is not None and blur1.positive is False
+    assert len(calls) == 3
+
+    # Revoking allow_frames blocks cache hits.
+    object.__setattr__(prov.cfg, "allow_frames", False)
+    assert sig.glare(b"f1") is None
+    object.__setattr__(prov.cfg, "allow_frames", True)
+
+    # LRU eviction with cache_max=2: insert (glare, f2) evicting (glare, f1) while keeping (blur, f1).
+    sig.glare(b"f2")
+    assert len(calls) == 4
+    sig.blur(b"f1")
+    assert len(calls) == 4
+    sig.glare(b"f1")
+    assert len(calls) == 5
+
+    # TTL expiry forces refresh.
+    now[0] += 11.0
+    sig.glare(b"f1")
+    assert len(calls) == 6
 
 
 def test_task_config_checks_thresholds_and_fallbacks() -> None:

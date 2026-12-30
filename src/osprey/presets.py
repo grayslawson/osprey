@@ -17,6 +17,7 @@ import logging
 import os
 import tempfile
 import threading
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final
 
@@ -74,6 +75,24 @@ class PresetStore:
         cameras = raw.get("cameras") if isinstance(raw, dict) else None
         return cameras if isinstance(cameras, dict) else {}
 
+    def _read_for_save(self) -> dict[str, Any]:
+        """Read existing cameras for a write; refuse to clobber a non-empty corrupt file."""
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        if not text.strip():
+            return {}
+        raw = json.loads(text)
+        if not isinstance(raw, dict):
+            raise ValueError("top-level JSON value must be an object")
+        cameras = raw.get("cameras")
+        if cameras is None and "cameras" not in raw:
+            return {}
+        if not isinstance(cameras, dict):
+            raise ValueError("'cameras' field must be an object")
+        return cameras
+
     def load(self, mac: str) -> dict[int, Preset]:
         with self._lock:
             entries = self._read().get(mac)
@@ -91,7 +110,11 @@ class PresetStore:
         return out
 
     def save(self, mac: str, presets: dict[int, Preset]) -> bool:
-        """Replace one camera's table. Returns False (and logs) on I/O failure."""
+        """Replace one camera's table. Returns False (and logs) on failure.
+
+        Refuses to overwrite a non-empty file that fails to parse as JSON so
+        corrupt state is preserved for inspection rather than replaced with ``{}``.
+        """
         entries = {
             str(index): {
                 "name": preset.name,
@@ -103,7 +126,11 @@ class PresetStore:
             for index, preset in sorted(presets.items())
         }
         with self._lock:
-            cameras = self._read()
+            try:
+                cameras = self._read_for_save()
+            except (OSError, ValueError) as exc:
+                log.error("refusing to overwrite corrupt preset file %s: %s", self.path, exc)
+                return False
             cameras[mac] = entries
             document = {"version": FILE_VERSION, "cameras": cameras}
             temporary: str | None = None
@@ -119,6 +146,7 @@ class PresetStore:
                 log.error("cannot persist presets to %s: %s", self.path, exc)
                 return False
             finally:
-                if temporary is not None and os.path.exists(temporary):
-                    os.unlink(temporary)
+                with suppress(OSError):
+                    if temporary is not None and os.path.exists(temporary):
+                        os.unlink(temporary)
         return True

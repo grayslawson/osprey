@@ -23,6 +23,7 @@ import os
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable, Mapping
@@ -86,8 +87,9 @@ class SentryStore:
             log.error("cannot persist sentry settings to %s: %s", self.path, exc)
             return False
         finally:
-            if temporary is not None and os.path.exists(temporary):
-                os.unlink(temporary)
+            with suppress(OSError):
+                if temporary is not None and os.path.exists(temporary):
+                    os.unlink(temporary)
         return True
 
 

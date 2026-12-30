@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telemetry and bug reporting · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey does not send telemetry or crash reports unless you explicitly opt in. When disabled (the default), no background network requests are made and no crash hooks are installed. Enable telemetry with an https:// colle…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html" class="active">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/telemetry.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/telemetry.md">Edit on GitHub</a></div><h1 id="telemetry-and-bug-reporting">Telemetry and bug reporting</h1>
+<p>Osprey does not send telemetry or crash reports unless you explicitly opt in. When disabled (the default), no background network requests are made and no crash hooks are installed.</p>
+<h2 id="opting-in-and-out">Opting in and out<a class="anchor-link" href="#opting-in-and-out" aria-label="Link to section">#</a></h2>
+<p>Enable telemetry with an <code>https://</code> collector endpoint (loopback <code>http://</code> is allowed only for local testing):</p>
+<pre><code class="language-sh">osprey telemetry enable --endpoint https://telemetry.example.org/ingest</code></pre>
+<p>Or set environment variables:</p>
+<pre><code class="language-sh">OSPREY_TELEMETRY=1
+OSPREY_TELEMETRY_ENDPOINT=https://telemetry.example.org/ingest</code></pre>
+<p>You can also add a <code>telemetry</code> object to <code>osprey.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;telemetry&quot;: {
+    &quot;enabled&quot;: true,
+    &quot;endpoint&quot;: &quot;https://telemetry.example.org/ingest&quot;
+  }
+}</code></pre>
+<p>Precedence is environment variables, then <code>telemetry.json</code> in the state directory, then <code>osprey.json</code>, then off.</p>
+<p>Check status, disable reporting, or rotate your anonymous identifier at any time:</p>
+<pre><code class="language-sh">osprey telemetry status
+osprey telemetry status --json
+osprey telemetry disable
+osprey telemetry reset-id</code></pre>
+<p><code>telemetry.json</code> is written with mode <code>0600</code> on POSIX systems and stores a random UUIDv4 <code>install_id</code> (never derived from a MAC address, IP address, or hostname), your opt-in preference, and rate-limit timestamps.</p>
+<h2 id="inspecting-what-is-sent">Inspecting what is sent<a class="anchor-link" href="#inspecting-what-is-sent" aria-label="Link to section">#</a></h2>
+<p>Print the exact heartbeat payload that would be sent:</p>
+<pre><code class="language-sh">osprey telemetry preview</code></pre>
+<p>Heartbeats (<code>install_heartbeat</code>) are sent at most once every 24 hours and contain only:</p>
+<ul><li><code>schema_version</code>, <code>event</code>, <code>app</code>, <code>version</code>, and anonymous <code>install_id</code></li><li><code>os</code>, <code>arch</code>, <code>python</code>, and coarse <code>install_method</code> (<code>docker</code>, <code>ha_addon</code>, <code>nixos</code>, <code>wheel</code>, or <code>source</code>)</li><li>Boolean feature flags (<code>assist</code>, <code>mqtt</code>, <code>sentry</code>, <code>privacy_zones</code>, <code>multi_camera</code>, <code>onvif_read_only</code>) and a bucketed <code>camera_count_bucket</code> (<code>0</code>, <code>1</code>, <code>2-4</code>, or <code>5+</code>)</li></ul>
+<p>No camera names, IP addresses, MAC addresses, presets, credentials, or snapshots are included.</p>
+<h2 id="automatic-crash-reports">Automatic crash reports<a class="anchor-link" href="#automatic-crash-reports" aria-label="Link to section">#</a></h2>
+<p>When telemetry is enabled, Osprey wraps <code>sys.excepthook</code> and <code>threading.excepthook</code> (chaining cleanly to any previous hook) to send sanitized <code>crash_report</code> payloads:</p>
+<ul><li>Messages are stripped of credentials in URLs, Bearer/Basic/Digest tokens, quoted secrets, IPv4/IPv6 addresses, MAC addresses, and absolute user paths.</li><li>Tracebacks include only relative package paths, line numbers, and function names—never source lines or local variable values.</li><li>Reports are deduplicated by a SHA-256 fingerprint of the exception type and relative frames: at most 1 report per fingerprint per hour, and at most 20 reports per day.</li><li><code>KeyboardInterrupt</code>, <code>SystemExit</code>, and <code>GeneratorExit</code> are ignored.</li></ul>
+<p>Transport guarantees:</p>
+<ul><li>Only <code>https://</code> endpoints (or loopback <code>http://</code>) are accepted; embedded credentials and URL fragments are rejected.</li><li>HTTP redirects are refused.</li><li>Sends use a 3-second timeout on a non-blocking daemon thread (for async events) and fail silently on network errors.</li></ul>
+<h2 id="offline-bug-reports">Offline bug reports<a class="anchor-link" href="#offline-bug-reports" aria-label="Link to section">#</a></h2>
+<p>Even with telemetry disabled, you can generate a pre-redacted JSON bundle to attach to a GitHub Issue:</p>
+<pre><code class="language-sh">osprey telemetry report
+osprey telemetry report --out bug-report.json</code></pre>
+<p>The manual bundle omits your <code>install_id</code> and collector endpoint so it is safe to review and paste publicly.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

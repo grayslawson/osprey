@@ -108,3 +108,31 @@ def test_unexpected_continuation_and_oversized_frame_raise() -> None:
         reader.feed(_raw_frame(ws.Opcode.CONTINUATION, b"bad", fin=True))
     with pytest.raises(ws.ProtocolError):
         reader.feed(ws.encode_frame(b"x" * 65))
+
+
+@pytest.mark.parametrize("size", [0, 1, 2, 3, 4, 5, 17, 1000])
+def test_masked_round_trip_preserves_leading_zero_bytes(size: int) -> None:
+    payload = b"\x00" * size
+    reader = ws.FrameReader()
+    frames = reader.feed(ws.encode_frame(payload, mask=True))
+    assert [f.payload for f in frames] == [payload]
+
+
+def test_wsclient_closes_raw_socket_when_tls_wrap_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unifiwire import wsclient
+
+    closed: list[bool] = []
+
+    class DummyRaw:
+        def close(self) -> None:
+            closed.append(True)
+
+    class DummyCtx:
+        def wrap_socket(self, _raw: object) -> None:
+            raise OSError("tls boom")
+
+    monkeypatch.setattr(wsclient.socket, "create_connection", lambda *_a, **_k: DummyRaw())
+    monkeypatch.setattr(wsclient, "tls_context", lambda _cert: DummyCtx())
+    with pytest.raises(OSError, match="tls boom"):
+        wsclient.connect("127.0.0.1", 7442, "AABBCCDDEEFF", None)
+    assert closed == [True]

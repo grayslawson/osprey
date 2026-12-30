@@ -6,6 +6,7 @@ move verb on this channel. Presets carry four axes including focus.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Final
 
 from .model import AxisRange, Camera, Position, Preset
@@ -45,7 +46,10 @@ def speed_from_normalised(fraction: float, max_speed: int = DEFAULT_MAX_SPEED) -
     0 maps to the slowest step rather than to a stop, because a move always has
     to make progress.
     """
-    clamped = max(0.0, min(1.0, float(fraction)))
+    fraction_f = float(fraction)
+    if math.isnan(fraction_f):
+        raise ValueError("speed must be a finite number")
+    clamped = max(0.0, min(1.0, fraction_f))
     return MIN_SPEED + round(clamped * (max_speed - MIN_SPEED))
 
 
@@ -132,13 +136,22 @@ def parse_motor_state(payload: dict[str, Any]) -> tuple[Position, int] | None:
 
     def axis(name: str) -> int:
         value = raw.get(name)
-        return int(value) if isinstance(value, (int, float)) else 0
+        return (
+            int(value)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            else 0
+        )
 
     position = Position(
         pan=axis("pan"), tilt=axis("tilt"), zoom=axis("zoom"), focus=axis("focus")
     )
     activity = state.get("activity")
-    return position, int(activity) if isinstance(activity, (int, float)) else 0
+    return (
+        position,
+        int(activity)
+        if isinstance(activity, (int, float)) and not isinstance(activity, bool) and math.isfinite(activity)
+        else 0,
+    )
 
 
 def normalised_to_position(camera: Camera, pan: float, tilt: float, zoom: float) -> Position:
@@ -172,7 +185,14 @@ def ranges_from_hello(features: dict[str, Any]) -> tuple[AxisRange, AxisRange, A
             return AxisRange(0, 0)
         low = steps.get("min")
         high = steps.get("max")
-        if not isinstance(low, (int, float)) or not isinstance(high, (int, float)):
+        if (
+            not isinstance(low, (int, float))
+            or isinstance(low, bool)
+            or not math.isfinite(low)
+            or not isinstance(high, (int, float))
+            or isinstance(high, bool)
+            or not math.isfinite(high)
+        ):
             return AxisRange(0, 0)
         return AxisRange(int(low), int(high))
 

@@ -535,9 +535,13 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any] | None) -> dict[st
     return out
 
 
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"non-standard JSON value: {token}")
+
+
 def load_dict(raw: bytes) -> dict[str, Any]:
     """Parse config bytes into a dict. Raises on non-object JSON."""
-    data = json.loads(raw)
+    data = json.loads(raw, parse_constant=_reject_json_constant)
     if not isinstance(data, dict):
         raise ValueError("config must be a JSON object")
     return data

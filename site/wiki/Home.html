@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Osprey Wiki · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Welcome to the Osprey operator and engineering wiki. Osprey lets you run a UniFi G5 PTZ camera with Frigate autotracking and standard ONVIF/RTSP tooling, without UniFi Protect controlling the camera.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html" class="active">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Home.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Home.md">Edit on GitHub</a></div><h1 id="osprey-wiki">Osprey Wiki</h1>
+<p>Welcome to the Osprey operator and engineering wiki. Osprey lets you run a UniFi G5 PTZ camera with <a href="https://frigate.video">Frigate</a> autotracking and standard ONVIF/RTSP tooling, without UniFi Protect controlling the camera.</p>
+<div class="callout warn"><strong>Warning:</strong> <span>Osprey replaces UniFi Protect as the camera's native controller. Adopting a camera removes it from Protect and requires a factory reset. You can return the camera to Protect at any time, or keep Protect recording through the optional media-only ONVIF persona on port <code>8001</code>.</span></div>
+<h2 id="start-here">Start here<a class="anchor-link" href="#start-here" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Page</th><th>What it covers</th></tr></thead><tbody><tr><td><a href="Architecture-and-Protocol.html">Architecture and Protocol</a></td><td>The north/south seam, <code>pyunifiwire</code>, TLS WebSocket JSON envelopes, <code>extendedFlv</code>, HEVC codec id 8, and RTSP/ONVIF translation</td></tr><tr><td><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a></td><td>Camera entry, track codecs, <code>home</code> preset, calibration, arbitration, manual hold, and sentry patrol caveats</td></tr><tr><td><a href="Assist-and-Survey.html">Assist and Survey</a></td><td>Local rules vs AI providers, picture-quality levers, self-tuning presets, 360-degree panorama survey, Frigate zone sync, and approvals</td></tr><tr><td><a href="Security-and-Networking.html">Security and Networking</a></td><td>Secure vs legacy mode, VLAN/firewall ports, Protect Guard, trust boundaries, auth, CSRF, and privacy zones</td></tr><tr><td><a href="Hardware-and-Firmware.html">Hardware and Firmware</a></td><td>Supported G5 PTZ status, experimental models, <code>osprey probe</code>, firmware matrix, and measured focus notes</td></tr><tr><td><a href="Ecosystem.html">Ecosystem</a></td><td><code>pyunifiwire</code>, <code>raptor-vision</code>, <code>kestrel</code>, Home Assistant, NixOS, Proxmox, wheel, and CLI launchers</td></tr><tr><td><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></td><td><code>osprey doctor</code>, <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code>, common failure modes, and recovery playbooks</td></tr></tbody></table>
+<h2 id="how-osprey-fits-in-your-stack">How Osprey fits in your stack<a class="anchor-link" href="#how-osprey-fits-in-your-stack" aria-label="Link to section">#</a></h2>
+<div class="mermaid">flowchart LR
+  cam[&quot;UniFi G5 PTZ&quot;] -- &quot;TLS WS :7442 / TCP :7550 / :7444&quot; --&gt; osprey[&quot;Osprey Controller&quot;]
+  osprey -- &quot;RTSP :8554 (zero-transcode)&quot; --&gt; frigate[&quot;Frigate NVR&quot;]
+  frigate -- &quot;ONVIF PTZ :8000&quot; --&gt; osprey
+  osprey -. &quot;Media-only ONVIF :8001&quot; .-&gt; protect[&quot;UniFi Protect&quot;]
+  osprey -. &quot;Local API + Token&quot; .-&gt; assist[&quot;Osprey Assist &amp; Survey&quot;]
+  assist -. &quot;Zones / Heat&quot; .-&gt; kestrel[&quot;Kestrel (optional)&quot;]
+  osprey -. &quot;MQTT&quot; .-&gt; ha[&quot;Home Assistant&quot;]</div>
+<h2 id="quick-links">Quick links<a class="anchor-link" href="#quick-links" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Official Documentation</strong>: browse the generated <a href="../docs/index.html">Docs hub</a> for exhaustive reference guides synced directly from <code>docs/</code>.</li><li><strong>Interactive Sandbox</strong>: test PTZ click-to-center, lease arbitration, and privacy zones directly in your browser on the <a href="../demo.html">Live Console Sandbox</a>.</li><li><strong>Changelog</strong>: review every release milestone in the <a href="../changelog.html">Changelog</a>.</li><li><strong>Source &amp; Issues</strong>: <a href="https://github.com/grayslawson/osprey">github.com/grayslawson/osprey</a></li></ul>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";const theme = document.documentElement.getAttribute("data-theme") === "light" ? "default" : "dark";mermaid.initialize({ startOnLoad: true, theme });</script></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

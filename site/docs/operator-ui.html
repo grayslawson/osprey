@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operator console · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey serves a browser app at / on the ONVIF port (8000 by default). It needs an admin password; see authentication. The app has no build step. Preact, htm and signals are vendored under src/osprey/web/vendor with pinne…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html" class="active">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/operator-ui.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/operator-ui.md">Edit on GitHub</a></div><h1 id="operator-console">Operator console</h1>
+<p>Osprey serves a browser app at <code>/</code> on the ONVIF port (8000 by default). It needs an admin password; see <a href="authentication.html">authentication</a>. The app has no build step. Preact, htm and signals are vendored under <code>src/osprey/web/vendor</code> with pinned versions, licences and checksums, and nothing loads from a CDN.</p>
+<h2 id="routes">Routes<a class="anchor-link" href="#routes" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Path</th><th>What it is</th></tr></thead><tbody><tr><td><code>/</code></td><td>The app. Redirects to <code>/setup</code> while setup is pending.</td></tr><tr><td><code>/cameras/{id}/</code></td><td>The app, opened on one camera.</td></tr><tr><td><code>/legacy</code></td><td>The older server-rendered console.</td></tr><tr><td><code>/api/v1/...</code></td><td>JSON API. See the <a href="api.html">API reference</a>.</td></tr><tr><td><code>/api/v1/events?camera={id}</code></td><td>Server-sent events: <code>state</code>, <code>ptz</code>, <code>streams</code>, <code>health</code>, <code>preset</code>, <code>adoption</code>, <code>log</code>, <code>session</code>.</td></tr></tbody></table>
+<p>The app opens on <strong>Overview</strong>, then has <strong>Live</strong>, <strong>Health</strong>, <strong>Logs</strong>, <strong>Settings</strong> and <strong>Patrol</strong>, plus <strong>Assist</strong>, <strong>Insights</strong> and <strong>Survey</strong> when Assist is enabled (and <strong>Cameras</strong> with two or more cameras). The Health and Assist tabs show a count of what needs you. At phone width the tab bar scrolls sideways when the tabs do not all fit: a fade at an edge shows there are more tabs that way, and the current tab is brought into view. It works at phone width, follows the system light or dark theme (the header button overrides it), and does not rely on colour alone to show status.</p>
+<h2 id="overview">Overview<a class="anchor-link" href="#overview" aria-label="Link to section">#</a></h2>
+<p>The home page answers "is everything OK, and what needs me?". A banner says <strong>Everything is OK</strong>, <strong>Working, with things to look at</strong> or <strong>Something needs fixing</strong>. Under <strong>Needs you</strong> each item says what is wrong and has a button for it: failing health checks (with <strong>Recover PTZ</strong> when that helps), Assist suggestions waiting for a decision, and presets whose sharpness has fallen. Below that are the latest picture, who has the camera, the patrol, Assist, and a sharpness line per preset for the last week. A new install also shows <strong>Get started</strong> (save a preset, set up a patrol, give Osprey Frigate's address). The page only reads; nothing on it moves the camera.</p>
+<h2 id="camera-free-pill-and-cameras">Camera free pill and Cameras<a class="anchor-link" href="#camera-free-pill-and-cameras" aria-label="Link to section">#</a></h2>
+<p>The header shows who has the camera: <strong>Camera free</strong>, <strong>In use by …</strong> (the patrol or Assist holds the movement lease), <strong>Hand control, N s</strong> after a person moved it, <strong>Frigate is tracking</strong>, or <strong>Patrol paused, N s</strong> while Assist runs a trial. It reads the selected camera's state, so it follows the camera switch.</p>
+<p>With two or more cameras a <strong>Cameras</strong> tab shows one tile each (a picture refreshed every 10 seconds, the name and the PTZ state). <strong>Open</strong> selects that camera on Live.</p>
+<h2 id="live">Live<a class="anchor-link" href="#live" aria-label="Link to section">#</a></h2>
+<ul><li>Click or tap the picture to centre on that point. This needs a field-of-view calibration for the camera model, which only the G5 PTZ has.</li><li>Drag to pan; releasing stops the camera.</li><li>Scroll or pinch to zoom.</li><li>Use the joystick or the arrow buttons. The step slider sets how far one press moves.</li><li>Keys: arrows or W A S D pan while held (Shift is faster), <code>+</code> and <code>-</code> zoom, <code>H</code> goes home, Space stops, <code>1</code> to <code>9</code> go to presets, and <code>?</code> lists them all.</li><li>The PTZ health card explains an unknown motor state and offers <strong>Recover PTZ</strong>.</li></ul>
+<p>Presets are managed on the same tab. You can save the current view as a new preset, update one to the current view, go to one, or delete one after confirming. Each preset shows a thumbnail from when it was last saved.</p>
+<p>The picture is live video, and any number of tabs (up to eight) can watch it. The console tries two ways, in this order:</p>
+<ol><li><strong>WebCodecs.</strong> The browser decodes the camera's own H.264 stream, sent over a WebSocket at <code>/api/v1/cameras/{id}/live</code>. Nothing is re-encoded, so it is full resolution and light on the host. It needs a browser with WebCodecs (current Chrome, Edge, or Safari) and a track set to <code>h264</code> in Settings.</li><li><strong>Picture preview.</strong> One FFmpeg per camera makes a small 5 frames a second stream of pictures and every viewer shares it. It needs FFmpeg on the host and works with H.265 tracks and older browsers.</li></ol>
+<p>If neither works the console shows a snapshot that refreshes every five seconds. The WebSocket only accepts a request from the page itself (the <code>Origin</code> must match the host), and a slow viewer skips to the next keyframe instead of slowing anyone else.</p>
+<p>There is no go2rtc option: WebCodecs does the same job without another service.</p>
+<h2 id="patrol">Patrol<a class="anchor-link" href="#patrol" aria-label="Link to section">#</a></h2>
+<p>Configure and watch the <a href="sentry.html#operator-console">sentry patrol</a> for the selected camera.</p>
+<h2 id="assist-tab">Assist tab<a class="anchor-link" href="#assist-tab" aria-label="Link to section">#</a></h2>
+<p>The Assist tab appears only when Assist is enabled for this install. It talks to the Assist process through Osprey, so it needs no separate sign-in. If Assist does not answer, the tab says so and offers a retry.</p>
+<p>The header has the master switch and a Check now button. Waiting for you lists each suggested change with the before and after frames, what will change, what to expect and any warning. You can apply it, reject it with a reason, or snooze it for 24 hours. The glare toggle draws a 12 by 8 grid over the before frame.</p>
+<p>Capabilities has one row per capability with Off, Observe, Suggest, Act and Auto. Auto asks you to confirm first. A capability that is not built yet is disabled and says so. The budgets show what Assist has used this hour. The Decisions table can be filtered by status, expands to show frames, metrics and the revert reason, and offers Undo on applied and kept changes. Forget everything deletes all saved frames and learning after you confirm. The tab refreshes every 10 seconds while it is visible.</p>
+<h2 id="insights-tab">Insights tab<a class="anchor-link" href="#insights-tab" aria-label="Link to section">#</a></h2>
+<p>Beside the Assist tab, for the selected camera. Over a day, week or month it shows each preset's share of Assist's samples, with a sharpness line and a glare line (the number beside each is the latest value), then, for each patrol point, how many visits it had and how long the camera stayed (a line of seconds parked, with the total beside it), then the model calls, cost and average time per task and model, calls and failures by day, and how many suggestions ended in each state. It is read-only and refreshes every minute. A preset that was not sampled in the window is left out, and a gap in a line means no sample in that stretch. With rules only, the model section stays empty.</p>
+<h2 id="privacy-zones">Privacy zones<a class="anchor-link" href="#privacy-zones" aria-label="Link to section">#</a></h2>
+<p>The Live tab has a <strong>Privacy zones</strong> card. Go to a saved preset, drag a rectangle on the picture, name it and press <strong>Save zones</strong>. Osprey then blacks that rectangle out of everything it shows or hands to others:</p>
+<ul><li>the console's live picture, its snapshots and the preset thumbnails;</li><li>the frames Assist reads, and so anything Assist sends to a model.</li></ul>
+<p>What stays visible: <strong>the camera, ONVIF and RTSP still carry the whole picture</strong>, and Frigate records and detects on it. Osprey does not write masks to the camera (its firmware has no message Osprey knows for them, see <a href="camera-models.html#privacy-zones">camera models</a>). Frigate gets a mask only when you say yes, below.</p>
+<p>A zone belongs to the preset it was drawn at and applies while the head is at that preset (within 2% of the travel). While the head moves, and any zone exists, the console shows nothing instead of a picture that might include the area. Once any zone exists, live video uses the filtered picture preview, not WebCodecs, because encoded video cannot be edited. Without FFmpeg on the host a zone cannot be saved, and a picture that cannot be hidden is withheld.</p>
+<p>Zones are kept in <code>privacy.json</code> in the state directory.</p>
+<h3 id="frigate-masks-asked-first-every-time">Frigate masks (asked first, every time)<a class="anchor-link" href="#frigate-masks-asked-first-every-time" aria-label="Link to section">#</a></h3>
+<p>With Assist and a Frigate writer set up, the card also offers each zone to Frigate as a privacy mask (a motion mask, so Frigate stops detecting there). Nothing is written until a person approves:</p>
+<ul><li><strong>Kestrel present</strong> (<code>survey.frigate.offer_url</code>, <code>offer_token_file</code>, <code>camera</code> in Assist's config): Osprey posts the zones to Kestrel's <code>POST /api/privacy-offers</code>; Kestrel keeps them as a proposal you approve in its own UI. A zone you delete is sent as a retraction, which Kestrel offers as an approval-only removal of the mask.</li><li><strong>No Kestrel, Osprey is the writer</strong> (<code>survey.frigate.writer: osprey</code> and <code>camera</code>): the card shows <strong>Write to Frigate</strong> and <strong>Not now</strong>. Writing goes through the shared raptor-vision writer (config backup, version check, locked config untouched, read-back). Deleting a zone asks the same way before the mask is removed. <strong>Not now</strong> is remembered until the zone changes.</li></ul>
+<p>Two limits, shown on the card: a mask hides nothing in Frigate's recordings, and it is fixed to the picture, so on a moving camera it covers the same part of the picture at every preset. Osprey's own blackout stays and is what hides the area in Osprey. Moving, resizing or renaming a zone makes a new zone: the old mask is retracted and the new one offered.</p>
+<h2 id="backup-and-restore">Backup and restore<a class="anchor-link" href="#backup-and-restore" aria-label="Link to section">#</a></h2>
+<p>Settings has <strong>Download backup</strong> and <strong>Restore from a backup file</strong>. The file holds each camera's presets with their focus values, the patrol, and Assist's switches, modes, learned profiles, baselines and Survey's heat map. It holds no passwords, tokens or pictures. Assist's exemplars (they point at saved frames), log of decisions, frames and Survey runs are not included.</p>
+<p>Choosing a file only checks it and lists what it would write. Restore then:</p>
+<ol><li>keeps what it is about to replace in <code>backups/pre-restore-&lt;time&gt;.json</code> in the state directory (the last ten are kept);</li><li>writes the presets to the camera, then the patrol, then Assist's state in one database transaction;</li><li>undoes every step if one fails, for example when the camera refuses a preset.</li></ol>
+<p>Presets in the file overwrite the same slots. Presets in other slots stay. Cameras in the file that this install does not have are skipped and listed.</p>
+<h2 id="health-logs-and-settings">Health, Logs and Settings<a class="anchor-link" href="#health-logs-and-settings" aria-label="Link to section">#</a></h2>
+<p><strong>Health</strong> lists checks for adoption, the PTZ channel, motor state, the watchdog, the Frigate connection and ONVIF authentication (see <a href="ptz-health.html">PTZ health</a>). <strong>Logs</strong> shows a live, redacted tail of recent log records, filterable to warnings or errors. <strong>Settings</strong> shows the camera's model and firmware, lets you change each track's codec, and holds the <a href="frigate-connection.html">Frigate URL</a>.</p>
+<h2 id="home-assistant-ingress">Home Assistant ingress<a class="anchor-link" href="#home-assistant-ingress" aria-label="Link to section">#</a></h2>
+<p>Every URL in the app is relative, so it works under Home Assistant's ingress path. Cookies and CSRF tokens follow that path. See <a href="authentication.html#home-assistant-ingress">authentication</a>.</p>
+<h2 id="checking-the-vendored-files">Checking the vendored files<a class="anchor-link" href="#checking-the-vendored-files" aria-label="Link to section">#</a></h2>
+<pre><code class="language-sh">python3 scripts/verify-web-vendor.py          # offline: checksums and file list
+python3 scripts/verify-web-vendor.py --fetch  # also re-download the npm tarballs</code></pre>
+<p><code>make test</code> runs the offline check.</p>
+<h2 id="not-yet-built">Not yet built<a class="anchor-link" href="#not-yet-built" aria-label="Link to section">#</a></h2>
+<p>the redesigned setup wizard. The wizard already finds and adopts cameras and checks health (<a href="https://github.com/grayslawson/osprey/blob/main/specs/005-easy-setup/tasks.md">easy setup</a>); only a new look is open, and no design exists yet. See <a href="https://github.com/grayslawson/osprey/blob/main/specs/002-operator-web-ui/spec.md">the spec</a>.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

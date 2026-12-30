@@ -180,8 +180,8 @@ def route_proposal(stops: list[dict[str, Any]], tour: list[dict[str, Any]], poli
 
 # -------------------------------------------------------------- night variants
 
-def _glare(canvas: Image.Image, box: tuple[int, int, int, int]) -> float:
-    gray = canvas.convert("L").crop(box).resize((64, 36))
+def _glare(gray_canvas: Image.Image, box: tuple[int, int, int, int]) -> float:
+    gray = gray_canvas.crop(box).resize((64, 36))
     data = gray.tobytes()
     return sum(1 for v in data if v >= 245) / len(data)
 
@@ -190,12 +190,13 @@ def night_variant(mosaic: Mosaic, view: dict[str, Any], max_frac: float = 0.04, 
                   ) -> dict[str, Any] | None:
     """Look in the night panorama for a nearby place where the glare is at least halved. No camera move."""
     geo = mosaic.geo
+    gray_canvas = mosaic.canvas.convert("L")
 
     def box(az: float, el: float) -> tuple[int, int, int, int]:
         x, y = mosaic.px(az - view["fh"] / 2, el + view["fv"] / 2)
         return x, y, x + round(view["fh"] * mosaic.ppd), y + round(view["fv"] * mosaic.ppd)
 
-    base = _glare(mosaic.canvas, box(view["az"], view["el"]))
+    base = _glare(gray_canvas, box(view["az"], view["el"]))
     if base < min_glare:
         return None
     best: dict[str, Any] | None = None
@@ -207,7 +208,7 @@ def night_variant(mosaic: Mosaic, view: dict[str, Any], max_frac: float = 0.04, 
             el = view["el"] + sy * size * geo.tilt_deg
             if abs(az) > geo.pan_deg / 2 or abs(el) > geo.tilt_deg / 2:
                 continue
-            g = _glare(mosaic.canvas, box(az, el))
+            g = _glare(gray_canvas, box(az, el))
             if g <= base * 0.5 and (best is None or g < best["glare_after"] - 0.005):
                 best = {"az": az, "el": el, "pan": round(geo.pan_of(az), 5), "tilt": round(geo.tilt_of(el), 5),
                         "glare_before": round(base, 3), "glare_after": round(g, 3), "offset": [sx * size, sy * size]}

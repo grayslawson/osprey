@@ -23,10 +23,13 @@ jobs:
         run: |
           python -m pytest -q tests
           python -m pytest -q pyunifiwire/tests
-      - name: Run type checks and compile sources
+      - name: Run type checks, lint, and compile sources
         run: |
           python -m mypy --config-file mypy.ini
           (cd pyunifiwire && python -m mypy .)
+          ruff check --no-cache .
           python -m compileall -q src pyunifiwire/src
       - name: Validate repository policy
         run: ./scripts/validate-repo.sh
+      - name: Validate Home Assistant metadata
+        run: sh homeassistant/validate.sh

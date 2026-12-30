@@ -13,15 +13,19 @@ to wait on an approval for. ``act`` and ``auto`` do it.
 
 from __future__ import annotations
 
+import io
 import logging
 import math
 import threading
+from concurrent.futures import Future, ThreadPoolExecutor, wait as wait_futures
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
+from PIL import Image
+
 from .client import OspreyError
 from .frigate_events import FrigateEvent
-from .metrics import crop_center
+from .metrics import crop_center, fit_width
 
 if TYPE_CHECKING:
     from .engine import Engine, _Cam
@@ -67,10 +71,27 @@ def zoom_step(area: float, target: float, base: float, cap: float) -> float:
     return round(min(cap, base * min(1.0, math.log(gain) / math.log(MAX_ZOOM_GAIN))), 4)
 
 
+def _prepare_frame(frame: bytes, max_px: int, crop_frac: float, want_crop: bool) -> tuple[bytes, bytes | None]:
+    """Decode ``frame`` once and derive both the stored JPEG and (when grading) the centred crop."""
+    try:
+        with Image.open(io.BytesIO(frame)) as im:
+            im.load()
+            fitted = fit_width(frame, max_px, image=im)
+            cropped = crop_center(frame, crop_frac, image=im) if want_crop else None
+            return fitted, cropped
+    except (OSError, ValueError):
+        return frame, (frame if want_crop else None)
+
+
 class Followup:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
         self._lock = threading.Lock()
+        self._log_lock = threading.Lock()
+        self._pool_lock = threading.Lock()
+        self._pool: ThreadPoolExecutor | None = None
+        self._futures: list[Future[None]] = []
+        self._closed = False
         self.cands: dict[str, _Cand] = {}
         self.done: dict[str, float] = {}
 
@@ -154,10 +175,73 @@ class Followup:
     # ------------------------------------------------------------ sequence
     def _log(self, cam: str, cand: _Cand, outcome: str, **extra: Any) -> None:
         store = self.engine.store
-        rows: list[dict[str, Any]] = store.get(f"followup_log:{cam}", [])
-        rows.append({"ts": self.engine.clock(), "event": cand.event.id, "label": cand.event.label,
-                     "score": cand.event.score, "box_frac": round(self._frac(cand), 5), "outcome": outcome, **extra})
-        store.put(f"followup_log:{cam}", rows[-LOG_KEEP:])
+        with self._log_lock:
+            rows: list[dict[str, Any]] = store.get(f"followup_log:{cam}", [])
+            rows.append({"ts": self.engine.clock(), "event": cand.event.id, "label": cand.event.label,
+                         "score": cand.event.score, "box_frac": round(self._frac(cand), 5), "outcome": outcome, **extra})
+            store.put(f"followup_log:{cam}", rows[-LOG_KEEP:])
+
+    def _submit_grade(self, cam_id: str, ev_id: str, label: str, preset: str, cropped: bytes) -> None:
+        with self._pool_lock:
+            if self._closed:
+                return
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="assist-followup-grade")
+            self._futures = [f for f in self._futures if not f.done()]
+            fut = self._pool.submit(self._grade, cam_id, ev_id, label, preset, cropped)
+            self._futures.append(fut)
+
+    def _grade(self, cam_id: str, ev_id: str, label: str, preset: str, cropped: bytes) -> None:
+        eng = self.engine
+        if eng.signals is None:
+            return
+        try:
+            sig = eng.signals.usable(cropped)
+        except Exception:  # noqa: BLE001 - background grading must not break follow-up
+            log.exception("assist: follow-up grading failed")
+            return
+        if sig is None:
+            return
+        self._apply_grade(cam_id, ev_id, label, preset, sig.p)
+
+    def _apply_grade(self, cam_id: str, ev_id: str, label: str, preset: str, p: float) -> None:
+        eng = self.engine
+        zkey, fkey = f"fu_zoom:{cam_id}:{preset}:{label}", f"fu_frac:{label}"
+        with eng.store._lock:
+            zoom = float(eng.store.get(zkey, self.cfg.zoom))
+            frac = float(eng.store.get(fkey, 1.0))
+            if p >= GOOD:     # a good frame: this reach works, and the subject could have been a little bigger
+                eng.store.put(fkey, min(2.0, frac * 1.1))
+            else:             # not usable: zoom closer next time, and be pickier about what is worth the trip
+                eng.store.put(zkey, min(self.cfg.max_zoom, zoom + 0.1))
+                eng.store.put(fkey, max(0.5, frac * 0.9))
+        with self._log_lock:
+            rows: list[dict[str, Any]] = eng.store.get(f"followup_log:{cam_id}", [])
+            for row in reversed(rows):
+                if row.get("event") == ev_id:
+                    row["usable"] = round(p, 3)
+                    eng.store.put(f"followup_log:{cam_id}", rows)
+                    break
+
+    def drain(self, timeout: float | None = 5.0) -> None:
+        """Wait for queued grading jobs to finish without shutting down the worker."""
+        with self._pool_lock:
+            pending = [f for f in self._futures if not f.done()]
+        if pending:
+            wait_futures(pending, timeout=timeout)
+        with self._pool_lock:
+            self._futures = [f for f in self._futures if not f.done()]
+
+    def close(self, wait: bool = True) -> None:
+        """Stop accepting new grading jobs and shut down the background worker."""
+        with self._pool_lock:
+            self._closed = True
+            pool = self._pool
+            self._pool = None
+        if pool is not None:
+            pool.shutdown(wait=wait)
+        with self._pool_lock:
+            self._futures = [f for f in self._futures if not f.done()]
 
     def _follow(self, cs: _Cam, state: dict[str, Any], sentry: dict[str, Any], cand: _Cand) -> None:
         eng = self.engine
@@ -222,26 +306,19 @@ class Followup:
                 except OspreyError:
                     pass
             extra: dict[str, Any] = {"preset": preset, "zoom": zoom}
+            cropped: bytes | None = None
             if frame is not None:
-                extra.update(self._keep(cs, ev, preset, frame))
+                keep_extra, cropped = self._keep(cs, frame)
+                extra.update(keep_extra)
             self._log(cs.id, cand, outcome, **extra)
+            if cropped is not None:
+                self._submit_grade(cs.id, ev.id, ev.label, preset, cropped)
 
-    def _keep(self, cs: _Cam, ev: FrigateEvent, preset: str, frame: bytes) -> dict[str, Any]:
+    def _keep(self, cs: _Cam, frame: bytes) -> tuple[dict[str, Any], bytes | None]:
         eng = self.engine
-        extra: dict[str, Any] = {"frame": eng.store.save_frame(eng._fit(frame), kind="f")}
-        sig = eng.signals.usable(crop_center(frame, self.cfg.crop)) if eng.signals is not None else None
-        if sig is None:
-            return extra
-        extra["usable"] = round(sig.p, 3)
-        zkey, fkey = f"fu_zoom:{cs.id}:{preset}:{ev.label}", f"fu_frac:{ev.label}"
-        zoom = float(eng.store.get(zkey, self.cfg.zoom))
-        frac = float(eng.store.get(fkey, 1.0))
-        if sig.p >= GOOD:     # a good frame: this reach works, and the subject could have been a little bigger
-            eng.store.put(fkey, min(2.0, frac * 1.1))
-        else:                 # not usable: zoom closer next time, and be pickier about what is worth the trip
-            eng.store.put(zkey, min(self.cfg.max_zoom, zoom + 0.1))
-            eng.store.put(fkey, max(0.5, frac * 0.9))
-        return extra
+        fitted, cropped = _prepare_frame(frame, eng.cfg.storage.frame_store_px, self.cfg.crop, eng.signals is not None)
+        extra: dict[str, Any] = {"frame": eng.store.save_frame(fitted, kind="f")}
+        return extra, cropped
 
     def status(self, cam: str) -> dict[str, Any]:
         with self._lock:
