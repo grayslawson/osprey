@@ -33,4 +33,4 @@ __all__ = [
     "ws",
     "wsclient",
 ]
-__version__ = "0.9.0b8"
+__version__ = "0.9.0b9"

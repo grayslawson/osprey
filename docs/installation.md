@@ -48,7 +48,7 @@ Osprey works out the rest on first start.
 
 ```sh
 mkdir osprey && cd osprey
-curl -fsSLo compose.yaml https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/compose.release.yaml
+curl -fsSLo compose.yaml https://github.com/grayslawson/osprey/releases/download/v0.9.0b9/compose.release.yaml
 docker compose up -d --wait && docker compose logs osprey
 ```
 
@@ -143,9 +143,9 @@ Use this to set the address and image yourself. Compose files from 0.9.0b3
 and earlier require `OSPREY_HOST` and `OSPREY_IMAGE`:
 
 ```sh
-curl -fsSLO https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/compose.release.yaml
+curl -fsSLO https://github.com/grayslawson/osprey/releases/download/v0.9.0b9/compose.release.yaml
 export OSPREY_HOST=192.0.2.10   # this host's LAN address, as the camera sees it
-export OSPREY_IMAGE=ghcr.io/grayslawson/osprey:0.9.0b8
+export OSPREY_IMAGE=ghcr.io/grayslawson/osprey:0.9.0b9
 export OSPREY_SETUP=1           # open the setup wizard
 docker compose -f compose.release.yaml up -d
 docker compose -f compose.release.yaml logs osprey | grep 'setup token'
@@ -309,9 +309,9 @@ and Frigate. Download
 and read its plan first:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/grayslawson/osprey/v0.9.0b8/scripts/proxmox-install.sh
+curl -fsSLO https://raw.githubusercontent.com/grayslawson/osprey/v0.9.0b9/scripts/proxmox-install.sh
 sh proxmox-install.sh --host 192.0.2.10 \
-  --image ghcr.io/grayslawson/osprey:v0.9.0b8 --runtime podman
+  --image ghcr.io/grayslawson/osprey:v0.9.0b9 --runtime podman
 ```
 
 It is a dry run until you add `--apply`, which must run as root. Other options: `--bind-address`
@@ -340,7 +340,7 @@ attached to the GitHub release:
 
 ```sh
 python3.13 -m venv ~/.local/osprey && . ~/.local/osprey/bin/activate
-pip install "osprey-ptz[mqtt] @ https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/osprey_ptz-0.9.0b8-py3-none-any.whl"
+pip install "osprey-ptz[mqtt] @ https://github.com/grayslawson/osprey/releases/download/v0.9.0b9/osprey_ptz-0.9.0b9-py3-none-any.whl"
 osprey --config ~/.config/osprey/osprey.json --cert ~/.config/osprey/osprey.pem
 ```
 
@@ -398,8 +398,8 @@ release, with pre-releases on the `next` dist-tag
 tarball attached to the GitHub release:
 
 ```sh
-npm install --global https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/osprey-ptz-cli-0.9.0b8.tgz
-OSPREY_IMAGE=ghcr.io/grayslawson/osprey:0.9.0b8 osprey doctor --host 192.0.2.10
+npm install --global https://github.com/grayslawson/osprey/releases/download/v0.9.0b9/osprey-ptz-cli-0.9.0b9.tgz
+OSPREY_IMAGE=ghcr.io/grayslawson/osprey:0.9.0b9 osprey doctor --host 192.0.2.10
 ```
 
 Each command runs in a fresh container that sees no host files, so
@@ -452,7 +452,7 @@ and prints the image it would use, without pulling or restarting anything:
 scripts/osprey-update.sh \
   --file /var/lib/osprey/compose.release.yaml \
   --env-file /etc/osprey/release.env \
-  --image ghcr.io/grayslawson/osprey:0.9.0b8
+  --image ghcr.io/grayslawson/osprey:0.9.0b9
 ```
 
 Add `--apply` to pull and recreate the `osprey` service. Other services in the

@@ -1,8 +1,8 @@
 class Osprey < Formula
   desc "ONVIF/RTSP controller and CLI for supported Ubiquiti PTZ cameras"
   homepage "https://github.com/grayslawson/osprey"
-  url "https://github.com/grayslawson/osprey/archive/refs/tags/v0.9.0b8.tar.gz"
-  version "0.9.0b8"
+  url "https://github.com/grayslawson/osprey/archive/refs/tags/v0.9.0b9.tar.gz"
+  version "0.9.0b9"
   sha256 "acad025ae962bb17e70f77327e7f08295b2616cef604705f38d978559ac94aa7"
   license "MIT"
   head "https://github.com/grayslawson/osprey.git", branch: "main"

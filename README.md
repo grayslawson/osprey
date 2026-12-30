@@ -77,7 +77,7 @@ Enable Assist with `docker compose --profile assist` (using `compose.release.yam
 
    ```sh
    mkdir osprey && cd osprey
-   curl -fsSLo compose.yaml https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/compose.release.yaml
+   curl -fsSLo compose.yaml https://github.com/grayslawson/osprey/releases/download/v0.9.0b9/compose.release.yaml
    docker compose up -d --wait && docker compose logs osprey
    ```
 

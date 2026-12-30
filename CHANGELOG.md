@@ -6,6 +6,26 @@ of the GitHub release. See cliff.toml and CONTRIBUTING.md. The sections for
 0.9.0b1 to 0.9.0b3 were written by hand, before the notes came from git-cliff,
 and the 0.9.0b4 to 0.9.0b8 sections were rewritten by hand from the git-cliff output.
 
+## [0.9.0b9] - 2026-12-30
+
+### Features
+- **ui:** In-page confirm panel replaces window.confirm ([#137](https://github.com/grayslawson/osprey/pull/137))
+- **ui:** Phone Live puts the arrow pad and zoom under the picture ([#138](https://github.com/grayslawson/osprey/pull/138))
+- **web:** Group repeated lines in the Logs view ([#141](https://github.com/grayslawson/osprey/pull/141))
+- **ui:** Patrol countdown and preset thumbnails ([#142](https://github.com/grayslawson/osprey/pull/142))
+- **release:** Add automated versioning, release PRs, and nightly train ([#158](https://github.com/grayslawson/osprey/pull/158))
+
+### Fixes
+- **assist:** Back off on a blocked or revoked model key (raptor-vision 4cfbdda) ([#135](https://github.com/grayslawson/osprey/pull/135))
+- **web:** Fit the phone tab bar so every tab is on screen at 390px ([#139](https://github.com/grayslawson/osprey/pull/139))
+- **web:** Phone tab bar scrolls with edge fades; Live Tab order follows the screen ([#140](https://github.com/grayslawson/osprey/pull/140))
+- **logging:** INFO to stdout, warnings to stderr for the controller and Assist ([#143](https://github.com/grayslawson/osprey/pull/143))
+- Resolve core PTZ/Sentry/MQTT/Assist/Web/HA reliability issues and parallelize pytest ([#155](https://github.com/grayslawson/osprey/pull/155))
+
+### Packaging
+- **docker:** Bump python base to 3.13-slim-trixie@8ecf205d ([#156](https://github.com/grayslawson/osprey/pull/156))
+
+Full list of changes: [v0.9.0b8...v0.9.0b9](https://github.com/grayslawson/osprey/compare/v0.9.0b8...v0.9.0b9)
 ## [Unreleased]
 
 ### Added

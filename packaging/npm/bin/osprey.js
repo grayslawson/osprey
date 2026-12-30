@@ -4,7 +4,7 @@ const { spawnSync } = require("node:child_process");
 
 const args = process.argv.slice(2);
 const runtime = process.env.OSPREY_RUNTIME || "docker";
-const image = process.env.OSPREY_IMAGE || "ghcr.io/grayslawson/osprey:0.9.0b8";
+const image = process.env.OSPREY_IMAGE || "ghcr.io/grayslawson/osprey:0.9.0b9";
 
 // The release image already sets /usr/local/bin/osprey-entrypoint as its
 // entrypoint (under tini), so arguments are forwarded straight to it.
