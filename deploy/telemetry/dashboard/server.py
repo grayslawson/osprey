@@ -30,9 +30,10 @@ SERVICE_NAME: Final = "osprey-telemetry-dashboard"
 HTML_PATH: Final = Path(__file__).resolve().parent / "index.html"
 EVENTS_FILE_RE: Final = re.compile(r"^events-\d{4}-\d{2}-\d{2}\.jsonl$")
 UPDATE_CHECKS_FILE_RE: Final = re.compile(r"^update-checks-\d{4}-\d{2}-\d{2}\.json$")
-ALLOWED_APPS: Final[tuple[str, ...]] = ("osprey", "raptor-vision", "kestrel")
+ALLOWED_APPS: Final[tuple[str, ...]] = ("osprey", "raptor-optics", "raptor-vision", "kestrel")
 APP_REPOS: Final[dict[str, str]] = {
     "osprey": "grayslawson/osprey",
+    "raptor-optics": "grayslawson/raptor-optics",
     "raptor-vision": "grayslawson/raptor-vision",
     "kestrel": "grayslawson/kestrel",
 }

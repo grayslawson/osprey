@@ -357,6 +357,24 @@ def test_cameras_and_state_snapshot(served: Any) -> None:
     assert status == 200 and image.startswith(b"\xff\xd8")
 
 
+def test_snapshot_header_reports_snapshot_time(served: Any) -> None:
+    server, service, _ = served
+    client = Client(server)
+    orig = service.backend.snapshot_time
+    try:
+        service.backend.snapshot_time = lambda: None
+        status, headers, image = client.request("GET", "/api/v1/cameras/default/snapshot.jpg")
+        assert status == 200 and image.startswith(b"\xff\xd8")
+        assert "X-Osprey-Snapshot-Time" not in headers
+
+        service.backend.snapshot_time = lambda: 1700000123.456
+        status, headers, image = client.request("GET", "/api/v1/cameras/default/snapshot.jpg")
+        assert status == 200 and image.startswith(b"\xff\xd8")
+        assert headers.get("x-osprey-snapshot-time") == "1700000123.456"
+    finally:
+        service.backend.snapshot_time = orig
+
+
 def test_motor_timeout_is_reported_as_unknown_everywhere(served: Any) -> None:
     server, service, recorder = served
     camera = recorder.camera

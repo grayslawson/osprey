@@ -563,6 +563,7 @@ class Backend:
     stream_uri: Callable[[str], str]
     snapshot_uri: Callable[[str], str]
     snapshot: Callable[[], bytes | None] = lambda: None
+    snapshot_time: Callable[[], float | None] = lambda: None
     # Each move carries the G5 speed (1..max_speed) the client asked for.
     move_absolute: Callable[[Position, int], bool] = lambda _p, _s: False
     move_relative: Callable[[Position, int], bool] = lambda _p, _s: False

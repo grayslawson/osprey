@@ -1,6 +1,6 @@
 """Model providers for Osprey Assist: OpenAI-style chat and OpenRouter-style decisions.
 
-The implementation is raptor-vision's (``third_party/raptor_vision/providers.py``); this module keeps the old import path.
+The implementation is raptor-optics's (``third_party/raptor_optics/providers.py``); this module keeps the old import path.
 """
 
 from __future__ import annotations
@@ -11,12 +11,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..third_party.raptor_vision.providers import (
+from ..third_party.raptor_optics.providers import (
     Budget,
     ChatProvider,
     DecisionsProvider,
     ModelReply,
+    ProviderAuthError,
     ProviderConfig,
+    ProviderCooldownError,
     ProviderError,
     build_provider,
     parse_provider,
@@ -28,7 +30,7 @@ MAX_DEBUG_BYTES = 5_000_000
 def debug_prompts(provider: ChatProvider | DecisionsProvider, path: Path) -> None:
     """Record every prompt and reply of this provider to ``path`` (JSON lines, no pictures). Opt-in: ``privacy.debug_prompts``.
 
-    Wrapping the provider covers every caller, including raptor-vision's Labeller. shortcut: one file, replaced by a fresh
+    Wrapping the provider covers every caller, including raptor-optics's Labeller. shortcut: one file, replaced by a fresh
     one at 5 MB (the old one becomes ``.1``); a rotating logger when anyone needs more history.
     """
     def write(task: str, prompt: Any, reply: Any) -> None:
@@ -62,4 +64,16 @@ def debug_prompts(provider: ChatProvider | DecisionsProvider, path: Path) -> Non
         provider.decide = decide_wrapped  # type: ignore[method-assign]
 
 
-__all__ = ["debug_prompts", "Budget", "ChatProvider", "DecisionsProvider", "ModelReply", "ProviderConfig", "ProviderError", "build_provider", "parse_provider"]
+__all__ = [
+    "debug_prompts",
+    "Budget",
+    "ChatProvider",
+    "DecisionsProvider",
+    "ModelReply",
+    "ProviderAuthError",
+    "ProviderConfig",
+    "ProviderCooldownError",
+    "ProviderError",
+    "build_provider",
+    "parse_provider",
+]

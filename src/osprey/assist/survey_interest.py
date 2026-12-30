@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from .labels import UNKNOWN, canonical
+from ..third_party.raptor_optics.labels import UNKNOWN, canonical
 
 # Interest of each label before the model or the NVR say anything. Door .. glare_source are Osprey's numbers;
 # sidewalk, porch, timestamp and neighbour are new with the shared vocabulary (sidewalk like street, porch like path).
@@ -18,7 +18,7 @@ PRIOR: Final[dict[str, float]] = {
 def interest(label: str, entry: float, heat: float | None, model: bool) -> float:
     """0..1. 0.45 prior, 0.25 the model's entry sense, 0.30 heat; absent terms drop out.
 
-    ``heat`` is None or a 0..1 number the caller computes (event density); this library does not know where it comes from.
+    ``heat`` is None or a 0..1 number the caller computes (event density); this module does not know where it comes from.
     """
     parts = [(0.45, PRIOR.get(canonical(label), PRIOR["other"]))]
     if model:

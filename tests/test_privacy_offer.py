@@ -175,7 +175,7 @@ def test_the_console_may_reach_the_privacy_routes_and_assist_may_read_the_zones(
 
 def test_the_writer_checks_frigates_schema_when_it_can_and_goes_without_when_it_cannot(frigate: WritableFrigate) -> None:
     from osprey.assist.frigate_writer import make_writer
-    from osprey.third_party.raptor_vision.frigate import FrigateClient
+    from osprey.third_party.raptor_optics.frigate import FrigateClient
 
     pytest.importorskip("jsonschema")
     assert make_writer(FrigateClient(frigate.url, None)).validate_schema is False   # 404: no schema, no error
@@ -187,7 +187,7 @@ def test_the_writer_skips_the_schema_check_without_jsonschema(frigate: WritableF
     import importlib.util
 
     from osprey.assist.frigate_writer import make_writer
-    from osprey.third_party.raptor_vision.frigate import FrigateClient
+    from osprey.third_party.raptor_optics.frigate import FrigateClient
 
     frigate.schema = {"type": "object"}
     real = importlib.util.find_spec

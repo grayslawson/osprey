@@ -27,7 +27,7 @@ from osprey.assist.store import Store
 from osprey.assist.survey_map import LABEL_DEG, LabelGrid
 from osprey.assist.survey_store import SurveyStore
 from osprey.assist.types import Metrics
-from osprey.third_party.raptor_vision.types import Region
+from osprey.third_party.raptor_optics.types import Region
 from stub_models import StubModels, chat_body
 from test_assist_loop import Rig, goto
 from test_assist_patrol import patrol_rig, seed
@@ -711,7 +711,7 @@ def test_survey_map_paint_regions_and_diff_maps() -> None:
 
     from osprey.assist import survey_understand as und
     from osprey.assist.survey_map import diff_maps
-    from osprey.third_party.raptor_vision.types import Frame
+    from osprey.third_party.raptor_optics.types import Frame
 
     grid = LabelGrid.blank(0.0, -20.0, 20.0, 0.0)
     grid.paint_regions([], az=10.0, el=-10.0, fov=(10.0, 10.0), projection="rectilinear", detail=False)

@@ -251,7 +251,7 @@ stay private (the shared library carries it; Osprey does not act on it).
 
 The providers, the task settings (`mode`, `provider`, `model`, `send_frames`, `min_confidence`,
 `threshold`, `fallback`) and Survey's labelling come from the shared library
-[raptor-vision](https://github.com/grayslawson/raptor-vision), carried in `src/osprey/third_party/raptor_vision/`
+[raptor-optics](https://github.com/grayslawson/raptor-optics), carried in `src/osprey/third_party/raptor_optics/`
 (see [Survey](survey.md#scene-layer)). Assist adds `on_disagree` and `explain` to a task, and the
 quality tasks' own questions. For Survey a chat provider with `fallback` models is the recommended
 setup: see [the recommended `survey.label`](survey.md#model-tasks).

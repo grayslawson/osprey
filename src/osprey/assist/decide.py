@@ -10,9 +10,9 @@ from typing import Any
 
 from ..assist.providers import ChatProvider, DecisionsProvider, ModelReply, ProviderError
 from ..assist.types import DENY_LEVERS, GRID_W, Action, Diagnosis, Finding, Metrics, Verdict
-from ..third_party.raptor_vision.label import Labeller
-from ..third_party.raptor_vision.tasks import TaskConfig as _Task
-from ..third_party.raptor_vision.tasks import parse_task as _parse_task
+from ..third_party.raptor_optics.label import Labeller
+from ..third_party.raptor_optics.tasks import TaskConfig as _Task
+from ..third_party.raptor_optics.tasks import parse_task as _parse_task
 
 DISAGREE = ("rules", "model", "log")
 _PROBLEMS = ("glare", "blur", "under", "over", "noise")
@@ -22,7 +22,7 @@ _BETTER = ("before", "after", "same")
 
 @dataclass(frozen=True)
 class TaskConfig(_Task):
-    """raptor-vision's task settings plus the two Osprey-only keys. Mode, provider, model, send_frames, min_confidence,
+    """raptor-optics's task settings plus the two Osprey-only keys. Mode, provider, model, send_frames, min_confidence,
     threshold and fallback are the library's."""
 
     on_disagree: str = "log"
@@ -238,7 +238,7 @@ class Decider:
 
     def labeller(self, name: str, *, grid: tuple[int, int] | None = None, merge: bool = True, concurrency: int = 4,
                  tap: Callable[[dict[str, Any]], None] | None = None) -> Labeller | None:
-        """A raptor-vision Labeller for a task, logging every call like ``_call`` does. None when the task has no model."""
+        """A raptor-optics Labeller for a task, logging every call like ``_call`` does. None when the task has no model."""
         tp = self._task(name)
         if tp is None:
             return None

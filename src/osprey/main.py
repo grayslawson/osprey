@@ -683,6 +683,10 @@ def build(options: Options) -> Stack:
             fresh = control.snapshot(mac, timeout=SNAPSHOT_WAIT_SEC)
             return fresh if fresh is not None else images.latest.get(mac)
 
+        def selected_snapshot_time() -> float | None:
+            mac = selected_mac()
+            return images.latest_at.get(mac) if mac is not None else None
+
         def selected_encoder(token: str, codec: str) -> bool:
             mac = selected_mac()
             if mac is None:
@@ -738,6 +742,7 @@ def build(options: Options) -> Stack:
             stream_uri=lambda token: f"rtsp://{url_host}:{stream.port}/{token}",
             snapshot_uri=lambda token: f"http://{url_host}:{north.port}{onvif.SNAPSHOT_PATH}{token}",
             snapshot=selected_snapshot,
+            snapshot_time=selected_snapshot_time,
             move_absolute=selected_move,
             move_relative=selected_move,
             move_continuous=selected_move_continuous,
@@ -1118,12 +1123,13 @@ def main(argv: list[str] | None = None) -> int:
         raw_cfg = config.load(str(config_path)) if config_path is not None else {}
     except (OSError, ValueError):
         raw_cfg = {}
+    telemetry_client: telemetry.TelemetryClient | None = None
     if cert_path is not None:
         cfg_telemetry = raw_cfg.get("telemetry") if isinstance(raw_cfg.get("telemetry"), dict) else None
         telemetry_client = telemetry.TelemetryClient(cert_path.parent, config_telemetry=cfg_telemetry)
         if telemetry_client.enabled:
             telemetry.install_excepthooks(telemetry_client)
-            telemetry_client.send_heartbeat_async(
+            telemetry_client.start_heartbeat_loop(
                 features=telemetry.detect_features(config_data=raw_cfg, state_dir=cert_path.parent)
             )
     stack = build(options)
@@ -1163,6 +1169,8 @@ def main(argv: list[str] | None = None) -> int:
         stack.run()
     finally:
         log.info("stopping")
+        if telemetry_client is not None:
+            telemetry_client.stop()
         stack.stop()
     if restart.is_set():
         reexec()

@@ -393,3 +393,57 @@ def test_osprey_cli_telemetry_subcommands(tmp_path: Path, capsys: pytest.Capture
     report = json.loads(out_file.read_text(encoding="utf-8"))
     assert report["event"] == "bug_report"
     assert "install_id" not in report
+
+
+def test_heartbeat_loop_noop_when_disabled(tmp_path: Path) -> None:
+    called = False
+
+    def poster(url: str, payload: dict[str, Any], timeout: float) -> bool:
+        nonlocal called
+        called = True
+        return True
+
+    client = telemetry.TelemetryClient(tmp_path, env={}, poster=poster)
+    assert client.start_heartbeat_loop(initial_backoff=0.01, max_backoff=0.05) is None
+    assert called is False
+    client.stop()
+
+
+def test_heartbeat_loop_retries_with_backoff_and_logs_warning_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    attempts = 0
+    succeeded = threading.Event()
+    now = [1_700_000_000.0]
+
+    def flaky_poster(url: str, payload: dict[str, Any], timeout: float) -> bool:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            return False
+        succeeded.set()
+        return True
+
+    client = telemetry.TelemetryClient(
+        tmp_path,
+        env={
+            telemetry.ENV_ENABLED: "1",
+            telemetry.ENV_ENDPOINT: "https://telemetry.example.org/ingest",
+        },
+        poster=flaky_poster,
+        clock=lambda: now[0],
+    )
+    with caplog.at_level("WARNING", logger="osprey.telemetry"):
+        thread = client.start_heartbeat_loop(
+            features={"assist": True},
+            initial_backoff=0.01,
+            max_backoff=0.05,
+        )
+        assert thread is not None
+        assert succeeded.wait(timeout=2.0), f"expected retry to succeed (attempts={attempts})"
+        client.stop(timeout=2.0)
+
+    assert attempts == 3
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1, f"expected single rate-limited warning per outage, got {warnings}"
+    assert client.status().last_heartbeat_at == now[0]

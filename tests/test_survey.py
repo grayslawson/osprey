@@ -548,7 +548,7 @@ def test_stationary_camera_position_heartbeat_keeps_heat_events_fresh(tmp_path: 
 
 def test_an_unreachable_frigate_is_survivable(tmp_path: Path, models: StubModels) -> None:
     from osprey.assist.survey_frigate import heat_client
-    from osprey.third_party.raptor_vision.frigate import FrigateError
+    from osprey.third_party.raptor_optics.frigate import FrigateError
     cfg = acfg.parse({"survey": {"frigate": {"url": "http://127.0.0.1:1"}}}).survey.frigate
     assert cfg is not None
     with pytest.raises(FrigateError):

@@ -3,7 +3,7 @@
 
 Scans daily JSONL event files (events-YYYY-MM-DD.jsonl) over a rolling window
 (default 168h / 7 days), aggregates crash fingerprints across osprey,
-raptor-vision, and kestrel, and optionally opens/updates deduplicated GitHub
+raptor-optics (and legacy raptor-vision), and kestrel, and optionally opens/updates deduplicated GitHub
 issues labelled `telemetry-auto` with `<!-- telemetry-fp: <sha256> -->` markers.
 
 Usage:
@@ -37,6 +37,7 @@ DEFAULT_MIN_INSTALLS: Final = 1
 
 APP_REPOS: Final[dict[str, str]] = {
     "osprey": "grayslawson/osprey",
+    "raptor-optics": "grayslawson/raptor-optics",
     "raptor-vision": "grayslawson/raptor-vision",
     "kestrel": "grayslawson/kestrel",
 }
@@ -73,6 +74,8 @@ _CTRL_RE: Final = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PACKAGE_MARKERS: Final[tuple[str, ...]] = (
     "/src/osprey/",
     "/osprey/",
+    "/src/raptor_optics/",
+    "/raptor_optics/",
     "/src/raptor_vision/",
     "/raptor_vision/",
     "/src/kestrel/",

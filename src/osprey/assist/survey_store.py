@@ -1,7 +1,7 @@
 """Survey's records: runs, captures, proposals, learned heat and a short position log, and the maps.
 
 SQLite rows live in the same database as the rest of Assist; the raw captures live in ``<state>/survey/<run id>/``. The
-maps (a JSON record plus ``panorama.jpg``, ``labels.png`` and ``overlay.png``) are raptor-vision's ``MapStore`` under
+maps (a JSON record plus ``panorama.jpg``, ``labels.png`` and ``overlay.png``) are raptor-optics's ``MapStore`` under
 ``<state>/survey-maps/``, which also keeps only the newest ``keep_maps`` of a camera and kind. A map's id here stays a
 number that is unique across cameras and kinds (proposals refer to it), kept in ``survey_map_ids``. Maps an older Osprey
 kept in the ``survey_maps`` table are moved into the store the first time this opens.
@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Final
 
-from ..third_party.raptor_vision.mapstore import MapStore
+from ..third_party.raptor_optics.mapstore import MapStore
 from .store import Store
 
 _SCHEMA = """

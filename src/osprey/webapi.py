@@ -632,7 +632,11 @@ class WebApp:
             if image is None:
                 raise ApiError(HTTPStatus.SERVICE_UNAVAILABLE, "privacy", "a privacy zone is on and the picture cannot be hidden right now",
                                "It returns when the camera is still, and FFmpeg is installed.")
-            h._send(HTTPStatus.OK, image, "image/jpeg", headers=(("Cache-Control", "no-store"),))
+            headers: list[tuple[str, str]] = [("Cache-Control", "no-store")]
+            snap_ts = services.backend.snapshot_time()
+            if isinstance(snap_ts, (int, float)) and not isinstance(snap_ts, bool) and math.isfinite(snap_ts) and snap_ts > 0:
+                headers.append(("X-Osprey-Snapshot-Time", f"{snap_ts:.3f}"))
+            h._send(HTTPStatus.OK, image, "image/jpeg", headers=tuple(headers))
             return
         elif rest == "/privacy" and method == "GET":
             status, result = HTTPStatus.OK, self.privacy_get(services)

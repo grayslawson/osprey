@@ -425,6 +425,7 @@
       white-space: nowrap;
     }
     .chip-osprey { background: var(--sky-soft); border-color: rgba(56, 189, 248, 0.45); color: var(--sky); }
+    .chip-raptor-optics,
     .chip-raptor-vision { background: var(--emerald-soft); border-color: rgba(52, 211, 153, 0.45); color: var(--emerald); }
     .chip-kestrel { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.45); color: var(--amber); }
     .chip-crash { background: var(--rose-soft); border-color: rgba(244, 63, 94, 0.45); color: var(--rose); }
@@ -517,7 +518,7 @@
         </div>
         <div>
           <h1 class="brand-title">Osprey Telemetry Observatory</h1>
-          <div class="brand-sub">osprey &middot; raptor-vision &middot; kestrel &middot; privacy-first opt-in</div>
+          <div class="brand-sub">osprey &middot; raptor-optics &middot; kestrel &middot; privacy-first opt-in</div>
         </div>
       </div>
 
@@ -526,6 +527,7 @@
         <div class="segmented" role="group" aria-label="App filter" id="app-filter">
           <button data-app="all" class="active">All</button>
           <button data-app="osprey">osprey</button>
+          <button data-app="raptor-optics">raptor-optics</button>
           <button data-app="raptor-vision">raptor-vision</button>
           <button data-app="kestrel">kestrel</button>
         </div>
@@ -849,7 +851,7 @@
 
       function appChip(app) {
         const clean = esc(app || "osprey");
-        const cls = ["osprey", "raptor-vision", "kestrel"].includes(app) ? `chip-${app}` : "";
+        const cls = ["osprey", "raptor-optics", "raptor-vision", "kestrel"].includes(app) ? `chip-${app}` : "";
         return `<span class="chip ${cls}">${clean}</span>`;
       }
 

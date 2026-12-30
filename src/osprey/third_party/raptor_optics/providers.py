@@ -7,14 +7,19 @@ Osprey's per-model cooldown. Stdlib only. Credentials are read at call time and 
 from __future__ import annotations
 
 import base64
+import contextlib
+import hashlib
+import http.client
 import json
+import math
 import os
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -31,6 +36,23 @@ class ProviderError(Exception):
     pass
 
 
+class ProviderAuthError(ProviderError):
+    """Raised on HTTP 401 or 403 responses from a provider."""
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = status_code
+        super().__init__(f"http {status_code}")
+
+
+class ProviderCooldownError(ProviderError):
+    """Raised when a model call is skipped because the model is cooling down."""
+
+    def __init__(self, reason: str, retry_after: float) -> None:
+        self.reason = reason
+        self.retry_after = max(0.0, float(retry_after))
+        super().__init__(f"cooling down ({reason}, retry in {self.retry_after:.0f}s)")
+
+
 @dataclass(frozen=True)
 class ModelReply:
     data: dict[str, Any]
@@ -39,6 +61,83 @@ class ModelReply:
     tokens_out: int | None
     cost: float | None
     model: str
+
+
+class ResponseCache:
+    """Optional lightweight in-memory or disk cache for ``ModelReply`` objects.
+
+    Opt-in only (off by default). Disk entries are written atomically as ``<sha256>.json`` inside ``cache_dir``.
+    """
+
+    def __init__(self, cache_dir: str | Path | None = None) -> None:
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
+        self._mem: dict[str, ModelReply] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def key(model: str, jpeg: bytes, labels: Sequence[str], context: str, *, scope: str = "") -> str:
+        img_hash = hashlib.sha256(jpeg).hexdigest()
+        parts: list[Any] = [model, img_hash, list(labels), context]
+        if scope:
+            parts.insert(0, scope)
+        payload = json.dumps(parts, separators=(",", ":"), ensure_ascii=True)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def get(self, key: str) -> ModelReply | None:
+        with self._lock:
+            hit = self._mem.get(key)
+        if hit is not None:
+            return hit
+        if self.cache_dir is None:
+            return None
+        path = self.cache_dir / f"{key}.json"
+        try:
+            obj = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(obj, dict) or not isinstance(obj.get("data"), dict) or not isinstance(obj.get("model"), str):
+            return None
+        reply = ModelReply(
+            data=obj["data"],
+            ms=_num(obj.get("ms")) or 0.0,
+            tokens_in=_int_or_none(obj.get("tokens_in")),
+            tokens_out=_int_or_none(obj.get("tokens_out")),
+            cost=_num(obj.get("cost")),
+            model=obj["model"],
+        )
+        with self._lock:
+            self._mem[key] = reply
+        return reply
+
+    def put(self, key: str, reply: ModelReply) -> None:
+        with self._lock:
+            self._mem[key] = reply
+        if self.cache_dir is None:
+            return
+        tmp_path: Path | None = None
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            target = self.cache_dir / f"{key}.json"
+            body = json.dumps(
+                {
+                    "data": reply.data,
+                    "ms": reply.ms,
+                    "tokens_in": reply.tokens_in,
+                    "tokens_out": reply.tokens_out,
+                    "cost": reply.cost,
+                    "model": reply.model,
+                },
+                separators=(",", ":"),
+            )
+            fd, raw_tmp = tempfile.mkstemp(dir=self.cache_dir, suffix=".tmp")
+            tmp_path = Path(raw_tmp)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(body)
+            os.replace(tmp_path, target)
+        except OSError:
+            if tmp_path is not None:
+                with contextlib.suppress(OSError):
+                    tmp_path.unlink()
 
 
 class Budget:
@@ -62,6 +161,17 @@ class Budget:
         with self._lock:
             h, d = self._counts()
             return h < self.max_per_hour and d < self.max_per_day
+
+    def try_record(self) -> bool:
+        """Atomically check the budget and record one call. Returns True if allowed."""
+        with self._lock:
+            now = self._clock()
+            self._trim(now)
+            h = sum(1 for t in self._calls if t > now - 3600)
+            if h >= self.max_per_hour or len(self._calls) >= self.max_per_day:
+                return False
+            self._calls.append(now)
+            return True
 
     def record(self) -> None:
         with self._lock:
@@ -166,11 +276,11 @@ def _data_uri(img: bytes) -> str:
 
 
 def _num(v: object) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 def _int_or_none(v: object) -> int | None:
-    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
 
 
 _CAP_MARKERS: Final = ("no deployments available", "budget", "quota", "credits")
@@ -185,13 +295,22 @@ class _Base:
         # Per-model cooldown, so a capped or rate-limited route is not called again on every check:
         # a cap or budget answer waits for the next UTC day, other 429/5xx back off 60 s doubling to 1 h,
         # and a refused key (401/403, e.g. blocked or revoked) backs off 1 h doubling to a day.
-        self._cool: dict[str, tuple[float, float]] = {}  # model -> (until, last backoff seconds)
+        self._cool: dict[str, tuple[float, float, str]] = {}  # model -> (until, last backoff seconds, reason)
         self._cool_lock = threading.Lock()
 
-    def _cooling(self, model: str) -> bool:
+    def _cooling_info(self, model: str) -> tuple[str, float] | None:
         with self._cool_lock:
-            until = self._cool.get(model, (0.0, 0.0))[0]
-        return self._clock() < until
+            entry = self._cool.get(model)
+        if entry is None:
+            return None
+        until, _last, reason = entry
+        remaining = until - self._clock()
+        if remaining <= 0:
+            return None
+        return reason, remaining
+
+    def _cooling(self, model: str) -> bool:
+        return self._cooling_info(model) is not None
 
     def _note(self, model: str, status: int | None, text: str) -> None:
         now = self._clock()
@@ -201,20 +320,20 @@ class _Base:
                 return
             capped = status == 402 or any(m in text.lower() for m in _CAP_MARKERS)
             if capped and status in (400, 402, 403, 429):
-                self._cool[model] = (now - now % 86400 + 86400, 0.0)
+                self._cool[model] = (now - now % 86400 + 86400, 0.0, "daily_cap")
             elif status in (401, 403):
-                last = self._cool.get(model, (0.0, 0.0))[1]
+                last = self._cool.get(model, (0.0, 0.0, ""))[1]
                 wait = min(86400.0, max(3600.0, last * 2))
-                self._cool[model] = (now + wait, wait)
+                self._cool[model] = (now + wait, wait, "auth_refused")
             elif status == 429 or status >= 500:
-                last = self._cool.get(model, (0.0, 0.0))[1]
+                last = self._cool.get(model, (0.0, 0.0, ""))[1]
                 wait = min(3600.0, last * 2 if last else 60.0)
-                self._cool[model] = (now + wait, wait)
+                self._cool[model] = (now + wait, wait, "rate_limit" if status == 429 else "server_error")
 
     def _key(self) -> str | None:
         try:
             if self.cfg.api_key_file:
-                return Path(self.cfg.api_key_file).read_text().strip() or None
+                return Path(self.cfg.api_key_file).read_text(encoding="utf-8").strip() or None
         except OSError as exc:
             raise ProviderError("key file unreadable") from exc
         if self.cfg.api_key_env:
@@ -223,8 +342,9 @@ class _Base:
 
     def _post(self, body: dict[str, Any]) -> tuple[dict[str, Any], float]:
         model = str(body.get("model", ""))
-        if self._cooling(model):
-            raise ProviderError("cooling down")
+        cool = self._cooling_info(model)
+        if cool is not None:
+            raise ProviderCooldownError(cool[0], cool[1])
         if not self.budget.allow():
             raise ProviderError("budget")
         headers = {"Content-Type": "application/json", **self.cfg.headers}
@@ -235,7 +355,8 @@ class _Base:
             self.cfg.base_url + self.cfg.path, data=json.dumps({**self.cfg.extra_body, **body}).encode(), headers=headers, method="POST",
         )
         t0 = time.monotonic()
-        self.budget.record()
+        if not self.budget.try_record():
+            raise ProviderError("budget")
         try:
             with urllib.request.urlopen(req, timeout=self.cfg.timeout_sec) as r:
                 raw = r.read(_MAX_RESPONSE_BYTES + 1)
@@ -245,8 +366,10 @@ class _Base:
             except Exception:
                 text = ""
             self._note(model, exc.code, text)
+            if exc.code in (401, 403):
+                raise ProviderAuthError(exc.code) from None
             raise ProviderError(f"http {exc.code}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             raise ProviderError(f"network: {type(exc).__name__}") from None
         if len(raw) > _MAX_RESPONSE_BYTES:
             raise ProviderError("response too large")
@@ -273,7 +396,7 @@ class ChatProvider(_Base):
         }
         if self.cfg.json_schema and schema is not None:
             body["response_format"] = {
-                "type": "json_schema", "json_schema": {"name": "raptor_vision", "strict": True, "schema": schema},
+                "type": "json_schema", "json_schema": {"name": "raptor_optics", "strict": True, "schema": schema},
             }
         else:
             body["response_format"] = {"type": "json_object"}

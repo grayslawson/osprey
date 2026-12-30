@@ -139,7 +139,7 @@ Frigate stops detecting there). Nothing is written until a person approves:
   Kestrel's `POST /api/privacy-offers`; Kestrel keeps them as a proposal you approve in its own UI. A zone you delete is sent
   as a retraction, which Kestrel offers as an approval-only removal of the mask.
 - **No Kestrel, Osprey is the writer** (`survey.frigate.writer: osprey` and `camera`): the card shows **Write to Frigate** and
-  **Not now**. Writing goes through the shared raptor-vision writer (config backup, version check, locked config untouched,
+  **Not now**. Writing goes through the shared raptor-optics writer (config backup, version check, locked config untouched,
   read-back). Deleting a zone asks the same way before the mask is removed. **Not now** is remembered until the zone changes.
 
 Two limits, shown on the card: a mask hides nothing in Frigate's recordings, and it is fixed to the picture, so on a moving

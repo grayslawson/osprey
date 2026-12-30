@@ -1,6 +1,6 @@
 """Scene understanding: label the parts of a picture, score how much they matter.
 
-Nothing here knows about pan, tilt or a particular camera. The labelling itself is raptor-vision's ``Labeller``: a chat
+Nothing here knows about pan, tilt or a particular camera. The labelling itself is raptor-optics's ``Labeller``: a chat
 model draws labelled polygons on the whole picture (with fallback models), a decisions model labels the tiles of a grid, and
 the rules floor names sky, foliage and glare when no model is set up. This module is Osprey's thin layer over it: the
 survey's label set, the glare override at night, the interest prior and the change classifier. The model layer is
@@ -14,9 +14,9 @@ from typing import Any, Final
 
 from PIL import Image
 
-from ..third_party.raptor_vision.label import Labeller
-from ..third_party.raptor_vision.tasks import TaskConfig
-from ..third_party.raptor_vision.types import Frame, Poly, Region
+from ..third_party.raptor_optics.label import Labeller
+from ..third_party.raptor_optics.tasks import TaskConfig
+from ..third_party.raptor_optics.types import Frame, Poly, Region
 
 from .decide import Decider
 from .providers import ChatProvider, DecisionsProvider, ModelReply
@@ -95,7 +95,7 @@ def label_frame(decider: Decider | None, frame: Frame, context: str, tiles: tupl
     return regions, calls[0]
 
 
-# ----------------------------------------------------------------- interest (raptor-vision's ``interest``)
+# ----------------------------------------------------------------- interest (raptor-optics's ``interest``)
 
 def pick_closer(regions: list[dict[str, Any]], limit: int, min_interest: float) -> list[dict[str, Any]]:
     """Regions worth a closer picture: interesting, and small, unsure, or asked for by the model."""
