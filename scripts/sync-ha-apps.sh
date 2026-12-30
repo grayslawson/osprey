@@ -52,13 +52,19 @@ cp "$upstream/homeassistant/addon/osprey/run.sh" "$addon/run.sh"
 cp "$upstream/homeassistant/addon/osprey/assist-config.py" "$addon/assist-config.py"
 if [ "$edge" -eq 1 ]; then
   {
-    printf '%s\n\n' '> [!WARNING]'
-    printf '%s\n\n' '> This is the **Osprey Nightly** add-on tracking unreleased `main` snapshots. Expect rough edges and breaking changes. For stable releases, install **Osprey** instead.'
+    cat <<'EOF'
+> [!WARNING]
+> This is the **Osprey Nightly** add-on tracking unreleased `main` snapshots. Expect rough edges and breaking changes. For stable releases, install **Osprey** instead.
+
+EOF
     cat "$upstream/homeassistant/addon/osprey/README.md"
   } > "$addon/README.md"
   {
-    printf '%s\n\n' '> [!WARNING]'
-    printf '%s\n\n' '> This documentation covers the **Osprey Nightly** (`osprey_edge`) channel.'
+    cat <<'EOF'
+> [!WARNING]
+> This documentation covers the **Osprey Nightly** (`osprey_edge`) channel.
+
+EOF
     cat "$upstream/homeassistant/addon/osprey/DOCS.md"
   } > "$addon/DOCS.md"
 else
