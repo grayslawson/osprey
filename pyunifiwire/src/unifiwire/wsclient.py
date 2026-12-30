@@ -128,6 +128,7 @@ def tls_context(certificate: Path | None) -> ssl.SSLContext:
     Ours is presented as a client certificate: the controller asks for one.
     """
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     if certificate is not None:

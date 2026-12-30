@@ -70,7 +70,7 @@ FORBIDDEN_KEY_RE: Final = re.compile(
 
 # Redaction patterns for free-text fields (messages, feedback, titles).
 _URL_RE: Final = re.compile(r"(?i)\b(?:https?|rtsps?|wss?|ftp)://[^\s\"'<>|;,)}\]]+")
-_URI_CREDS_RE: Final = re.compile(r"(?i)(://)[^/\s:@]+(?::[^@\s]*)?@")
+_URI_CREDS_RE: Final = re.compile(r"(?i)(://)[^/\s:@]+(?::[^/\s@]*)?@")
 _EMAIL_RE: Final = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _GH_TOKEN_RE: Final = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{16,})\b")
 _OPENAI_KEY_RE: Final = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")
@@ -131,9 +131,12 @@ def _extract_relative_path(raw: str) -> str:
             if marker in ("/site-packages/", "/dist-packages/"):
                 return normalized[idx + len(marker) :]
             return normalized[idx + 1 :]
-    py_lib = re.search(r"/lib/python\d+\.\d+/(.+)$", normalized)
-    if py_lib:
-        return f"stdlib/{py_lib.group(1)}"
+    py_idx = normalized.rfind("/lib/python")
+    if py_idx != -1:
+        rest = normalized[py_idx + len("/lib/python") :]
+        ver, sep, tail = rest.partition("/")
+        if sep and tail and "." in ver and all(part.isdigit() for part in ver.split(".", 1)):
+            return f"stdlib/{tail}"
     name = normalized.rstrip("/").rsplit("/", 1)[-1]
     return f"[path]/{name}" if name else "[path]"
 

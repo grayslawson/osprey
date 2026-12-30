@@ -577,13 +577,24 @@ def build_changelog() -> dict[str, Any]:
 
 
 def check_internal_links() -> list[str]:
+    from html.parser import HTMLParser
+
+    class _LinkCollector(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.links: list[str] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            for name, value in attrs:
+                if name in ("href", "src") and value:
+                    self.links.append(value)
+
     broken: list[str] = []
-    attr_re = re.compile(r'\b(?:href|src)="([^"]+)"')
     for html_file in sorted(SITE.rglob("*.html")):
         text = html_file.read_text(encoding="utf-8")
-        # Strip inline script/style bodies so JS template literals don't trip link checks
-        cleaned = re.sub(r"<script\b[^>]*>.*?</script>", "", text, flags=re.S | re.I)
-        for match in attr_re.findall(cleaned):
+        collector = _LinkCollector()
+        collector.feed(text)
+        for match in collector.links:
             raw = html.unescape(match).strip()
             if not raw or raw.startswith(("#", "http://", "https://", "mailto:", "data:")):
                 continue
