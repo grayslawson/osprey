@@ -49,6 +49,9 @@ def patrol_rig(tmp_path: Path, mode: str, **world: Any) -> Rig:
     rig = Rig(tmp_path, mode="off", world={"night": False, "glare": None, **world},
               capabilities={"patrol": {"mode": mode}, "quality": {"mode": "off"}},
               frigate={"camera_map": {"default": "ptz"}})
+    # 1_800_000_000 is 08:00:00 UTC (exact 4-hour block boundary), so offset 45 min
+    # into the block so seeded history (now - 1800..now - 120) stays in the same block in any TZ.
+    rig.clock.now += 2700
     rig.engine.patrol.rng = random.Random(3)
     return rig
 
