@@ -18,7 +18,9 @@ export function usePatrolStatus(camId) {
       .catch(() => live && setStatus(false));
     setStatus(null);
     load();
-    const timer = setInterval(load, POLL_MS);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") load();
+    }, POLL_MS);
     return () => { live = false; clearInterval(timer); };
   }, [camId]);
   return status;
@@ -37,12 +39,18 @@ function holdingText(state, config) {
 
 export function PatrolNow({ status }) {
   const [, setTick] = useState(0);
+  const body = status && status.body ? status.body : null;
+  const st = body && body.state ? body.state : null;
+  const countdownActive = !!(st && !st.holding_reason && st.next_move_at && st.as_of);
   useEffect(() => {
-    const timer = setInterval(() => setTick((n) => n + 1), 1000);
+    if (!countdownActive) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setTick((n) => n + 1);
+    }, 1000);
     return () => clearInterval(timer);
-  }, []);
-  if (!status || !status.body || !status.body.state) return null; // loading, or this camera has no patrol
-  const { state, config } = status.body;
+  }, [countdownActive]);
+  if (!st) return null; // loading, or this camera has no patrol
+  const { state, config } = body;
   const holding = !!state.holding_reason;
   const points = config && config.points ? config.points : [];
   const current = points.find((p) => p.name === state.point);

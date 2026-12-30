@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import threading
 from pathlib import Path
 from typing import Final
 
@@ -22,6 +23,7 @@ MARKER: Final = "security-mode"
 USERNAME: Final = "osprey"
 
 log = logging.getLogger("osprey.security")
+_CREDENTIAL_LOCK = threading.Lock()
 
 
 def _write_new(path: Path, text: str) -> bool:
@@ -71,14 +73,15 @@ def credential(state_dir: Path, service: str) -> str:
     name was stored keeps ``osprey``; see :func:`username`.
     """
     path = state_dir / f"{service}-password"
-    password = secrets.token_urlsafe(24)
-    if _write_new(path, password + "\n"):
-        name = "frigate" if service == "onvif" else USERNAME
-        _write_new(state_dir / f"{service}-username", name + "\n")
-        # The password itself stays out of the log, which the console and log files keep.
-        log.warning("generated %s credentials for user %s; the password is in %s", service.upper(), name, path)
-        return password
-    return path.read_text(encoding="utf-8").strip()
+    with _CREDENTIAL_LOCK:
+        password = secrets.token_urlsafe(24)
+        if _write_new(path, password + "\n"):
+            name = "frigate" if service == "onvif" else USERNAME
+            _write_new(state_dir / f"{service}-username", name + "\n")
+            # The password itself stays out of the log, which the console and log files keep.
+            log.warning("generated %s credentials for user %s; the password is in %s", service.upper(), name, path)
+            return password
+        return path.read_text(encoding="utf-8").strip()
 
 
 def username(state_dir: Path, service: str) -> str:

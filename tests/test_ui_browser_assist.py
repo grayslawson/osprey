@@ -51,6 +51,10 @@ class _Assist(BaseHTTPRequestHandler):
         self.seen.append((self.path, json.loads(self.rfile.read(n) or b"{}")))
         self._reply({"ok": True})
 
+    def do_DELETE(self) -> None:  # noqa: N802
+        self.seen.append((f"DELETE {self.path}", {}))
+        self._reply({"ok": True})
+
 
 @pytest.fixture
 def served() -> Iterator[Any]:
@@ -85,3 +89,45 @@ def test_assist_tab_shows_waiting_work_and_sends_the_buttons(served: Any) -> Non
         browser.close()
     assert ("/decisions/7/approve", {}) in _Assist.seen
     assert ("/settings", {"enabled": False}) in _Assist.seen
+
+
+def test_assist_confirmations_use_modal_confirm_host(served: Any) -> None:
+    with sync_api.sync_playwright() as p:
+        browser = browsers.launch(p)
+        tab = browser.new_page()
+        tab.goto(f"http://127.0.0.1:{served.port}/#/assist")
+        tab.get_by_text("Waiting for you (1)").wait_for()
+
+        # Auto mode triggers modal ConfirmHost; Cancel sends nothing.
+        tab.get_by_role("radiogroup", name="Picture quality").get_by_role("radio", name="Auto").click()
+        dialog = tab.get_by_role("alertdialog", name="Turn on Auto for Picture quality?")
+        dialog.wait_for()
+        assert tab.locator("dialog.confirm").is_visible()
+        dialog.get_by_role("button", name="Cancel").click()
+        dialog.wait_for(state="detached")
+        assert ("/settings", {"capabilities": {"quality": {"mode": "auto"}}}) not in _Assist.seen
+
+        # Confirming Auto sends the setting.
+        tab.get_by_role("radiogroup", name="Picture quality").get_by_role("radio", name="Auto").click()
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Turn on Auto").click()
+        dialog.wait_for(state="detached")
+        tab.locator(".assist-note").get_by_text("quality set to auto.").wait_for()
+        assert ("/settings", {"capabilities": {"quality": {"mode": "auto"}}}) in _Assist.seen
+
+        # Forget everything triggers modal ConfirmHost; Cancel sends nothing, Confirm deletes.
+        tab.get_by_role("button", name="Forget everything").click()
+        forget_dialog = tab.get_by_role("alertdialog", name="Forget everything?")
+        forget_dialog.wait_for()
+        assert tab.locator("dialog.confirm").is_visible()
+        forget_dialog.get_by_role("button", name="Cancel").click()
+        forget_dialog.wait_for(state="detached")
+        assert ("DELETE /data", {}) not in _Assist.seen
+
+        tab.get_by_role("button", name="Forget everything").click()
+        forget_dialog.wait_for()
+        forget_dialog.get_by_role("button", name="Forget everything").click()
+        forget_dialog.wait_for(state="detached")
+        tab.locator(".assist-note").get_by_text("Assist forgot everything.").wait_for()
+        assert ("DELETE /data", {}) in _Assist.seen
+        browser.close()

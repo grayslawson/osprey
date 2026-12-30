@@ -109,5 +109,49 @@ def test_two_tabs_watch_live_video_decoded_in_the_browser(served: Any, browser: 
                 for (let i = 0; i < d.length; i += 4000) seen.add(d[i] + ',' + d[i + 1] + ',' + d[i + 2]);
                 return seen.size > 5;
             }""", timeout=10_000)
+
+        # WebCodecs diagnostics HUD toggle is off by default and shows live metrics when toggled on.
+        first = tabs[0]
+        stats_btn = first.get_by_role("button", name="Show decoder diagnostics")
+        assert stats_btn.get_attribute("aria-pressed") == "false"
+        assert first.locator(".stats-panel").count() == 0
+        stats_btn.click()
+        panel = first.locator(".stats-panel")
+        panel.wait_for()
+        first.get_by_role("button", name="Hide decoder diagnostics").wait_for()
+        for label in ("FPS", "Bitrate", "Queue", "Dropped"):
+            assert label in panel.inner_text()
+        first.wait_for_function("""() => {
+            const dds = Array.from(document.querySelectorAll('.stats-panel dd')).map((el) => el.textContent.trim());
+            return dds.length === 4 && dds[0] !== '—';
+        }""", timeout=5_000)
+        first.get_by_role("button", name="Hide decoder diagnostics").click()
+        panel.wait_for(state="detached")
     finally:
         stop.set()
+
+
+def test_live_ws_false_skips_websocket_immediately(served: Any, browser: Any) -> None:
+    server, _camera, _stream, _tmp = served
+    orig_state = server.web.state
+
+    def patched_state(camera_id: str, services: Any) -> dict[str, Any]:
+        doc: dict[str, Any] = dict(orig_state(camera_id, services))
+        media_doc = dict(doc.get("media") or {})
+        media_doc["preview"] = media_doc.get("preview") or "preview/video1"
+        media_doc["live_ws"] = False
+        doc["media"] = media_doc
+        return doc
+
+    server.web.state = patched_state
+    ws_attempts: list[str] = []
+    try:
+        tab = browser.new_page()
+        tab.on("websocket", lambda ws: ws_attempts.append(ws.url))
+        tab.goto(f"http://127.0.0.1:{server.port}/#/live")
+        tab.locator("img.video").wait_for(timeout=5_000)
+        assert tab.locator("canvas.video").count() == 0
+        assert ws_attempts == []
+        tab.close()
+    finally:
+        server.web.state = orig_state

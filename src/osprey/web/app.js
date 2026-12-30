@@ -106,7 +106,7 @@ function Nav() {
   const counts = { health: [flagged, problems ? "problems" : "warnings", problems > 0], assist: [pending.value, "waiting for you", false] };
   const items = VIEWS.filter(([key]) => shown(key));
 
-  // Every render: the tab set and labels can change. Sets state only when an edge flips.
+  // Re-sync when the tab set or badge counts change. Sets state only when an edge flips.
   useEffect(() => {
     const bar = row.current;
     const sync = () => {
@@ -122,7 +122,7 @@ function Nav() {
       bar.removeEventListener("scroll", sync);
       observer.disconnect();
     };
-  });
+  }, [items.length, flagged, pending.value]);
 
   // Bring the active tab into view on load and on change, clear of the edge fades (2.5rem).
   useEffect(() => {

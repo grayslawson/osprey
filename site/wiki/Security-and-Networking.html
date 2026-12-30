@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security and Networking · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey is designed for a trusted LAN or dedicated camera VLAN. Never forward any Osprey port to the public Internet. On first boot with an empty state volume, Osprey selects secure mode and persists it to security-mode:…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html" class="active">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Security-and-Networking.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Security-and-Networking.md">Edit on GitHub</a></div><h1 id="security-and-networking">Security and Networking</h1>
+<p>Osprey is designed for a <strong>trusted LAN or dedicated camera VLAN</strong>. Never forward any Osprey port to the public Internet.</p>
+<h2 id="ports-and-trust-boundaries">Ports and trust boundaries<a class="anchor-link" href="#ports-and-trust-boundaries" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Port</th><th>Proto</th><th>Peer</th><th>Trust Boundary &amp; Exposure</th></tr></thead><tbody><tr><td><code>7442</code></td><td>TCP</td><td>Camera</td><td>TLS WebSocket control &amp; PTZ channel. Restrict to the camera's static IP.</td></tr><tr><td><code>7444</code></td><td>TCP</td><td>Camera</td><td>One-time HTTPS snapshot uploads. Camera-only in secure mode.</td></tr><tr><td><code>7550</code></td><td>TCP</td><td>Camera</td><td>Raw <code>extendedFlv</code> media ingest. Camera-only in secure mode.</td></tr><tr><td><code>8000</code></td><td>TCP</td><td>Clients</td><td>ONVIF SOAP (WS-Security), operator console (session + CSRF), <code>/healthz</code>, <code>/readyz</code>, <code>/metrics</code>.</td></tr><tr><td><code>8001</code></td><td>TCP</td><td>Protect / NVR</td><td>Optional media-only ONVIF persona (zero PTZ capability).</td></tr><tr><td><code>8554</code></td><td>TCP</td><td>Frigate / NVR</td><td>RTSP video (Digest auth in secure mode; video payload is unencrypted).</td></tr><tr><td><code>3702</code></td><td>UDP</td><td>LAN clients</td><td>WS-Discovery multicast (does not cross Docker bridge or routed subnets).</td></tr><tr><td><code>10001</code></td><td>UDP</td><td>Setup wizard</td><td>UniFi camera discovery broadcast (direct probe works across bridges).</td></tr><tr><td><code>8090</code></td><td>TCP</td><td>Localhost only</td><td>Osprey Assist API (<code>127.0.0.1:8090</code>), protected by bearer token.</td></tr></tbody></table>
+<h2 id="secure-mode-vs-legacy-mode">Secure mode vs legacy mode<a class="anchor-link" href="#secure-mode-vs-legacy-mode" aria-label="Link to section">#</a></h2>
+<p>On first boot with an empty state volume, Osprey selects <strong>secure mode</strong> and persists it to <code>security-mode</code>:</p>
+<table><thead><tr><th>Control</th><th>Secure Mode (new installs)</th><th>Legacy Mode (upgraded pre-secure installs)</th></tr></thead><tbody><tr><td>ONVIF</td><td>WS-Security <code>PasswordDigest</code> required (<code>frigate</code> user)</td><td>Anonymous unless configured</td></tr><tr><td>RTSP</td><td>Digest auth required (<code>osprey</code> user)</td><td>Anonymous unless configured</td></tr><tr><td>Media <code>7550</code> &amp; Snapshot <code>7444</code></td><td>Only the adopted camera IP is accepted</td><td>Any peer unless <code>cameras[].ip</code> is set</td></tr><tr><td>Console &amp; <code>/api/v1</code></td><td>Locked (<code>503</code>) until admin password is configured</td><td>Same</td></tr></tbody></table>
+<div class="callout info"><strong>Tip:</strong> <span>Reserve the camera's IP in DHCP and set <code>cameras[].ip</code> (or <code>--expected-camera-ip</code>) explicitly. Learned IPs live in memory and reset on restart, whereas a configured IP locks down <code>7444</code>/<code>7550</code> immediately from boot.</span></div>
+<h2 id="unifi-protect-guard">UniFi Protect Guard<a class="anchor-link" href="#unifi-protect-guard" aria-label="Link to section">#</a></h2>
+<p>If a UniFi Protect console shares reachability with your adopted camera, Protect still displays an <strong>Adopt</strong> button, and one accidental click steals the camera back from Osprey.</p>
+<p><code>osprey protect-guard</code> audits (or creates) the UniFi Network firewall rule blocking the Protect console from reaching the camera's management plane while leaving Protect able to record Osprey's media-only ONVIF persona on port <code>8001</code>.</p>
+<h2 id="application-hardening">Application hardening<a class="anchor-link" href="#application-hardening" aria-label="Link to section">#</a></h2>
+<ul><li><strong>Strict console security</strong>: password sign-in throttling, <code>X-CSRF-Token</code> on every mutation, strict <code>Content-Security-Policy</code>, <code>X-Frame-Options</code>, <code>Referrer-Policy: no-referrer</code>, and <code>X-Content-Type-Options: nosniff</code>.</li><li><strong>Replay protection</strong>: ONVIF nonces are single-use with a 300 s default clock skew window (<code>OSPREY_ONVIF_MAX_SKEW_SECONDS</code>).</li><li><strong>Input bounds</strong>: SOAP bodies capped at 256 KiB before XML parsing; Frigate URLs validated to <code>http</code>/<code>https</code> without embedded credentials, query strings, or fragments.</li><li><strong>Least-privilege tokens</strong>: Assist gets a scoped token that cannot delete presets or touch <code>focusPosition</code>/<code>irLedLevel</code>/<code>irLedMode</code>/<code>wdr</code>; Kestrel can use a separate read-only <code>listen.link_token_file</code> limited to <code>GET /arrival</code> and <code>GET /survey/frigate.json</code>.</li><li><strong>Secret files</strong>: prefer <code>*_FILE</code> env vars and systemd <code>LoadCredential</code>. On NixOS, both <code>osprey.service</code> and <code>osprey-assist.service</code> run as hardened <code>DynamicUser</code> units with <code>PrivateUsers</code> and score <code>1.2</code> in <code>systemd-analyze security</code>.</li><li><strong>One-shot setup token</strong>: lives only in memory, expires in 1 hour, is consumed on save, and is stripped from the browser URL bar immediately.</li></ul>
+<h2 id="privacy-zones-honest-boundary">Privacy zones: honest boundary<a class="anchor-link" href="#privacy-zones-honest-boundary" aria-label="Link to section">#</a></h2>
+<p>Privacy zones drawn in the Osprey Console black out rectangles per preset from:</p>
+<ul><li>Live browser preview &amp; snapshots</li><li>Preset thumbnails</li><li>Every frame Assist reads or sends to an AI model</li></ul>
+<p>They do <strong>not</strong> write a mask to the camera itself (<code>camera_side.supported: false</code>) and do <strong>not</strong> alter raw RTSP or ONVIF streams. Optionally, each zone can be offered to Frigate as a privacy mask, always after explicit approval.</p>
+<h2 id="full-references">Full references<a class="anchor-link" href="#full-references" aria-label="Link to section">#</a></h2>
+<ul><li><a href="../docs/security.html">Security Guide (<code>docs/security.md</code>)</a></li><li><a href="../docs/authentication.html">Authentication (<code>docs/authentication.md</code>)</a></li><li><a href="../docs/protect-guard.html">Protect Guard (<code>docs/protect-guard.md</code>)</a></li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

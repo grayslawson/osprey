@@ -46,7 +46,7 @@ function update_script() {
     msg_ok "Stopped Service"
 
     msg_info "Backing up state"
-    tar -czf "/root/osprey-state-$(date +%F-%H%M%S).tar.gz" -C / var/lib/osprey etc/osprey
+    (umask 077 && tar -czf "/root/osprey-state-$(date +%F-%H%M%S).tar.gz" -C / var/lib/osprey etc/osprey)
     msg_ok "Backed up state to /root"
 
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "osprey" "grayslawson/osprey" "tarball"

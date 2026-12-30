@@ -21,6 +21,7 @@ import socket
 import ssl
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Final
@@ -69,8 +70,23 @@ REBOOT_COOLDOWN_SEC: Final = 60.0
 # is logged but not treated as a refusal; an explicit error reply is.
 PRESET_ACK_TIMEOUT_SEC: Final = 2.0
 CONTINUOUS_MOVE_MAX_SEC: Final = 10.0
+PTZ_RTT_SAMPLES: Final = 64
+PTZ_TRANSITION_HISTORY: Final = 32
 
 log = logging.getLogger("osprey.control")
+
+
+def _percentile_ms(samples: list[float], pct: float) -> float | None:
+    if not samples:
+        return None
+    ordered = sorted(samples)
+    if len(ordered) == 1:
+        return round(ordered[0] * 1000.0, 2)
+    rank = (pct / 100.0) * (len(ordered) - 1)
+    lo = math.floor(rank)
+    hi = math.ceil(rank)
+    val = ordered[lo] + (ordered[hi] - ordered[lo]) * (rank - lo)
+    return round(val * 1000.0, 2)
 
 
 @dataclass
@@ -165,6 +181,7 @@ class Session:
     position_requested_at: float = 0.0
     unanswered_polls: int = 0
     last_probe_at: float = 0.0
+    _pending_positions: dict[int, float] = field(default_factory=dict, repr=False)
     # Set by the controller: every message in and out, for when the question is
     # "what did we actually send it?".
     traffic: Callable[[str, Envelope], None] | None = None
@@ -251,7 +268,20 @@ class Session:
                 self.position_requested_at = at
             self.unanswered_polls += 1
             self.last_probe_at = at
+            if len(self._pending_positions) >= PTZ_RTT_SAMPLES:
+                oldest_id = next(iter(self._pending_positions))
+                self._pending_positions.pop(oldest_id, None)
+            self._pending_positions[message.message_id] = at
             return message
+
+    def take_position_rtt(self, reply_to: int, now: float | None = None) -> float | None:
+        """Consume the send timestamp for a GetCurrentPosition reply and return RTT (s)."""
+        at = time.monotonic() if now is None else now
+        with self._write_lock:
+            sent_at = self._pending_positions.pop(reply_to, None)
+            if sent_at is None:
+                return None
+            return max(0.0, at - sent_at)
 
     def note_motor_reply(self) -> None:
         with self._write_lock:
@@ -349,6 +379,10 @@ class Controller:
         # but never answers is backed off rather than recycled every 5 s.
         self._watchdog_strikes: dict[str, int] = {}
         self._watchdog_recycles: dict[str, int] = {}
+        self._ptz_rtt: dict[str, deque[float]] = {}
+        self._ptz_transitions: dict[str, deque[dict[str, object]]] = {}
+        self._ptz_last_state: dict[str, str] = {}
+        self._ptz_telemetry_lock = threading.Lock()
         # Reboot throttle: request times (monotonic) in the rolling window, the
         # next re-arm wait, and lifetime counters for /metrics.
         self._reboot_times: dict[str, list[float]] = {}
@@ -380,9 +414,13 @@ class Controller:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(str(self.cert))
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        listener.bind((self.bind_host, self.control_port))
-        listener.listen(8)
+        try:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((self.bind_host, self.control_port))
+            listener.listen(8)
+        except Exception:
+            listener.close()
+            raise
         self._listener = listener
         log.info("control channel listening on :%d", self.control_port)
 
@@ -441,10 +479,19 @@ class Controller:
     def _handshake(
         self, raw: socket.socket, peer: tuple[str, int], context: ssl.SSLContext
     ) -> None:
+        sock: socket.socket | None = None
+        request = b""
         try:
             sock = context.wrap_socket(raw, server_side=True)
             sock.settimeout(10.0)
-            request = sock.recv(READ_SIZE)
+            while b"\r\n\r\n" not in request:
+                chunk = sock.recv(READ_SIZE)
+                if not chunk:
+                    raise ws.ProtocolError("incomplete websocket upgrade")
+                request += chunk
+                header_end = request.find(b"\r\n\r\n")
+                if (header_end < 0 and len(request) > 64 * 1024) or header_end > 64 * 1024:
+                    raise ws.ProtocolError("websocket upgrade headers exceeded limit")
             upgrade = ws.parse_upgrade(request)
             if upgrade.path != ws.CONTROL_PATH:
                 raise ws.ProtocolError("unexpected websocket path")
@@ -459,27 +506,29 @@ class Controller:
                 and peer[0] != self.expected_camera_ip
             ):
                 raise ws.ProtocolError(f"unexpected camera source IP {peer[0]}")
-            if self.expected_camera_mac is not None:
-                try:
-                    camera_mac = normalise_mac(upgrade.camera_mac)
-                except ValueError as exc:
-                    raise ws.ProtocolError(str(exc)) from exc
-                if camera_mac != self.expected_camera_mac:
-                    raise ws.ProtocolError(f"unexpected camera MAC {camera_mac}")
+            if (
+                self.expected_camera_mac is not None
+                and camera_mac != self.expected_camera_mac
+            ):
+                raise ws.ProtocolError(f"unexpected camera MAC {camera_mac}")
             sock.sendall(ws.handshake_response(upgrade))
             # Selector-driven reads must never block indefinitely on TLS.
             sock.settimeout(0.5)
         except (ssl.SSLError, OSError, ws.ProtocolError) as exc:
-            preview = locals().get("request", b"")
-            if isinstance(preview, bytes) and preview:
+            if request:
                 log.warning(
                     "rejected connection from %s: %s — first bytes: %s | %s",
-                    peer[0], exc, preview[:48].hex(" "),
-                    "".join(chr(b) if 32 <= b < 127 else "." for b in preview[:48]),
+                    peer[0], exc, request[:48].hex(" "),
+                    "".join(chr(b) if 32 <= b < 127 else "." for b in request[:48]),
                 )
             else:
                 log.warning("rejected connection from %s: %s", peer[0], exc)
-            raw.close()
+            # wrap_socket detaches `raw`, so close `sock` once wrapping succeeded.
+            target = sock if sock is not None else raw
+            try:
+                target.close()
+            except OSError:
+                pass
             return
 
         mac = camera_mac
@@ -508,6 +557,7 @@ class Controller:
         if session.is_ptz_channel:
             session.ptz_ready = True
             session.camera.motion.open_channel()
+            self._record_ptz_transition(mac, session.camera.motion.status, "channel_open")
             # A replacement PTZ socket invalidates any pending move from the
             # old one, and a first socket has not told us where the head is.
             # Query immediately: ONVIF leaves UNKNOWN only after this channel
@@ -582,7 +632,12 @@ class Controller:
                     old.upgrade.subprotocol or "?",
                     old.camera.mac,
                 )
-            sel.register(session.sock, selectors.EVENT_READ)
+            try:
+                sel.register(session.sock, selectors.EVENT_READ)
+            except (OSError, ValueError) as exc:
+                log.warning("cannot register %s session for mac=%s: %s",
+                            session.upgrade.subprotocol or "?", session.camera.mac, exc)
+                self._drop(session.sock, sel)
 
     def _drop(
         self,
@@ -602,6 +657,7 @@ class Controller:
                 )
                 if not has_replacement:
                     session.camera.motion.disconnect(reason)
+                    self._record_ptz_transition(session.camera.mac, "UNKNOWN", reason)
                     recovery_control = next(
                         (
                             candidate
@@ -650,9 +706,14 @@ class Controller:
             self._drop(sock, sel)
             return
         for frame in frames:
-            if session.closing:
+            if session.closing or session.broken:
                 break
-            self._on_frame(session, frame)
+            try:
+                self._on_frame(session, frame)
+            except (OSError, ssl.SSLError) as exc:
+                log.warning("dropping camera %s after write error: %s", session.camera.mac, exc)
+                session.broken = True
+                break
         if session.closing or session.broken:
             self._drop(sock, sel)
 
@@ -716,11 +777,16 @@ class Controller:
             return
 
         if name in (ptz.EVENT_MOTOR_STATE, ptz.GET_POSITION):
+            if name == ptz.GET_POSITION and message.in_response_to:
+                rtt = session.take_position_rtt(message.in_response_to)
+                if rtt is not None:
+                    self._record_ptz_rtt(session.camera.mac, rtt)
             parsed = ptz.parse_motor_state(message.payload)
             if parsed is not None:
                 position, activity = parsed
                 motion = session.camera.motion
-                was_unknown = motion.status == "UNKNOWN"
+                prev_status = motion.status
+                was_unknown = prev_status == "UNKNOWN"
                 motion.update(
                     position,
                     activity,
@@ -729,6 +795,10 @@ class Controller:
                 )
                 session.note_motor_reply()
                 self._rearm_sec.pop(session.camera.mac, None)
+                if motion.status != prev_status:
+                    self._record_ptz_transition(
+                        session.camera.mac, motion.status, "motor_reply"
+                    )
                 if self._watchdog_strikes.pop(session.camera.mac, 0) or was_unknown:
                     log.warning("PTZ motor state fresh again: mac=%s", session.camera.mac)
                 if name == ptz.GET_POSITION and session.is_ptz_channel:
@@ -856,6 +926,10 @@ class Controller:
         for mac, recovery in list(self._ptz_recovery.items()):
             if mac in restored:
                 log.warning("PTZ channel restored: mac=%s", mac)
+                camera = self.cameras.get(mac)
+                self._record_ptz_transition(
+                    mac, camera.motion.status if camera is not None else "UNKNOWN", "channel_restored"
+                )
                 del self._ptz_recovery[mac]
                 continue
             session = controls.get(mac)
@@ -874,6 +948,7 @@ class Controller:
                 recovery.exhausted = False
                 recovery.attempts = 0
                 recovery.next_attempt_at = now
+                self._record_ptz_transition(mac, "REARMED", "recovery_rearmed")
             if recovery.waiting_for_callback:
                 if now < recovery.callback_deadline:
                     continue
@@ -907,6 +982,7 @@ class Controller:
                 recovery.exhausted_at = now
                 recovery.rearm_sec = self._rearm_sec.get(mac, PTZ_RECOVERY_REARM_SEC)
                 self._rearm_sec[mac] = min(recovery.rearm_sec * 2, PTZ_RECOVERY_REARM_MAX_SEC)
+                self._record_ptz_transition(mac, "EXHAUSTED", "recovery_exhausted")
                 log.error(
                     "PTZ recovery timed out: mac=%s after %d attempts; "
                     "retrying in %.0fs (or use Recover PTZ)",
@@ -917,6 +993,7 @@ class Controller:
                 self._maybe_reboot(session, mac, now)
                 continue
             recovery.attempts += 1
+            self._record_ptz_transition(mac, "RECOVERING", f"recovery_attempt_{recovery.attempts}")
             log.warning(
                 "PTZ recovery requested: mac=%s attempt=%d/%d",
                 mac,
@@ -1078,7 +1155,7 @@ class Controller:
 
     def _video_flowing(self) -> bool:
         """True while any track is live (a frame within media.STALE_AFTER)."""
-        return self.hub is not None and any(s.live for s in list(self.hub.streams.values()))
+        return self.hub is not None and self.hub.any_live()
 
     def _recycle_ptz(
         self,
@@ -1140,6 +1217,33 @@ class Controller:
             if control is not None:
                 self._request_ptz_recovery(control, now)
 
+    def _record_ptz_rtt(self, mac: str, rtt_sec: float) -> None:
+        with self._ptz_telemetry_lock:
+            buf = self._ptz_rtt.get(mac)
+            if buf is None:
+                buf = deque(maxlen=PTZ_RTT_SAMPLES)
+                self._ptz_rtt[mac] = buf
+            buf.append(max(0.0, rtt_sec))
+
+    def _record_ptz_transition(
+        self, mac: str, to_state: str, reason: str, now: float | None = None
+    ) -> None:
+        with self._ptz_telemetry_lock:
+            prev = self._ptz_last_state.get(mac)
+            if prev == to_state and reason == "state_change":
+                return
+            self._ptz_last_state[mac] = to_state
+            buf = self._ptz_transitions.get(mac)
+            if buf is None:
+                buf = deque(maxlen=PTZ_TRANSITION_HISTORY)
+                self._ptz_transitions[mac] = buf
+            buf.append({
+                "at": round(time.time() if now is None else now, 3),
+                "from": prev,
+                "to": to_state,
+                "reason": reason,
+            })
+
     def ptz_health(self, mac: str, now: float | None = None) -> dict[str, object]:
         """Machine-readable PTZ liveness for /healthz and the operator console."""
         at = time.monotonic() if now is None else now
@@ -1151,6 +1255,12 @@ class Controller:
         state = motion.status
         recovery = self._ptz_recovery.get(mac)
         age = motion.last_reply_age(at)
+        with self._presets_lock:
+            preset_count = len(camera.presets)
+            has_home = any(is_home(p.name) for p in camera.presets.values())
+        with self._ptz_telemetry_lock:
+            rtt_samples = list(self._ptz_rtt.get(mac, ()))
+            transitions = list(self._ptz_transitions.get(mac, ()))
         return {
             "ptz": camera.is_ptz,
             "channel": "up" if session is not None else "down",
@@ -1161,6 +1271,12 @@ class Controller:
             "unanswered_position_requests": session.unanswered_polls if session else 0,
             "motion_timeouts": motion.timeouts,
             "watchdog_recycles": self._watchdog_recycles.get(mac, 0),
+            "position_rtt_ms": {
+                "count": len(rtt_samples),
+                "p50": _percentile_ms(rtt_samples, 50.0),
+                "p95": _percentile_ms(rtt_samples, 95.0),
+            },
+            "state_transitions": transitions,
             "recovery": {
                 "active": recovery is not None,
                 "attempts": recovery.attempts if recovery else 0,
@@ -1168,8 +1284,8 @@ class Controller:
                 "waiting_for_callback": recovery.waiting_for_callback if recovery else False,
                 "exhausted": recovery.exhausted if recovery else False,
             },
-            "presets": len(camera.presets),
-            "home_preset": any(is_home(p.name) for p in camera.presets.values()),
+            "presets": preset_count,
+            "home_preset": has_home,
         }
 
 
@@ -1633,7 +1749,11 @@ class Controller:
         if token not in self.tracks:
             self.tracks.append(token)
         payload = adoption.video_settings(camera, self.ingest_host, self.ingest_port, [token])
-        session.request(adoption.CHANGE_VIDEO, payload)
+        try:
+            session.request(adoption.CHANGE_VIDEO, payload)
+        except (OSError, ssl.SSLError) as exc:
+            log.warning("codec change write failed for %s: %s", token, exc)
+            return False
         log.info("re-armed %s as %s", token, codec.value)
         return True
 

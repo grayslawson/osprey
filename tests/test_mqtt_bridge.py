@@ -115,10 +115,34 @@ def test_bridge_keys_lease_by_camera_mac() -> None:
     assert calls == ["home"]
 
 
-@pytest.mark.parametrize("raw", [{"device": "a/b"}, {"base_topic": "/osprey"}, {"enabled": 1}])
+@pytest.mark.parametrize("raw", [
+    {"device": "a/b"},
+    {"device": "cam+1"},
+    {"device": "cam#"},
+    {"device": "cam\x00"},
+    {"base_topic": "/osprey"},
+    {"base_topic": "osprey/+"},
+    {"base_topic": "osprey/#"},
+    {"base_topic": " osprey "},
+    {"enabled": 1},
+])
 def test_config_rejects_bad_topic_config(raw: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         MqttConfig.from_mapping(raw)
+
+
+@pytest.mark.parametrize("payload", [
+    b'{"interval_sec": NaN}',
+    b'{"tracking_hold_sec": Infinity}',
+    b'{"points": [{"name": "gate", "dwell_sec": NaN}]}',
+])
+def test_sentry_rejects_non_finite_json_numbers(payload: bytes) -> None:
+    fake = FakeMqtt()
+    b = bridge(fake, sentry=lambda data: {"ok": True})
+    b.start()
+    fake.subscriptions["osprey/front/command/sentry"](payload)  # type: ignore[operator]
+    result = json.loads(fake.events[-1][1])
+    assert result["accepted"] is False
 
 
 def test_ptz_state_is_published_only_when_enabled() -> None:

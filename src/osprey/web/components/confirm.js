@@ -18,6 +18,12 @@ export function confirmAction({ title, message, confirmLabel = "Confirm", danger
 export function ConfirmHost() {
   const ref = useRef(null);
   const ask = pending.value;
+  useEffect(() => () => {
+    if (pending.value) {
+      pending.value.resolve(false);
+      pending.value = null;
+    }
+  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el || !ask) return;

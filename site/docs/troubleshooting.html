@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troubleshooting · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Start with osprey doctor (see verify a deployment) and the console&#x27;s Health tab. Then find your symptom below. The log commands assume the release Compose file; use journalctl -u osprey or your own log path elsewhere. /h…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html" class="active">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/troubleshooting.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/troubleshooting.md">Edit on GitHub</a></div><h1 id="troubleshooting">Troubleshooting</h1>
+<p>Start with <code>osprey doctor</code> (see <a href="installation.html#verify-a-deployment">verify a deployment</a>) and the console's <strong>Health</strong> tab. Then find your symptom below. The log commands assume the release Compose file; use <code>journalctl -u osprey</code> or your own log path elsewhere.</p>
+<pre><code class="language-sh">docker compose -f compose.release.yaml logs --tail 200 osprey</code></pre>
+<h2 id="the-camera-never-connects">The camera never connects<a class="anchor-link" href="#the-camera-never-connects" aria-label="Link to section">#</a></h2>
+<p><code>/healthz</code> answers <code>503</code> with <code>&quot;camera&quot;: false</code>, and the log has no <code>channel up</code> line.</p>
+<ul><li>The camera was never pointed at Osprey. Run the setup wizard's adopt step, or <code>osprey adopt</code> as in <a href="installation.html#point-the-camera-at-osprey">point the camera at Osprey</a>.</li><li>Adopting fails to log in ("the camera rejected the credential"). The camera only accepts <code>ubnt</code>/<code>ubnt</code> while it is factory fresh. If another controller adopted it, remove it there and reset the camera first. The wizard's camera scan marks a camera that a controller still manages.</li><li>The wizard's scan finds nothing. The scan is a UDP 10001 broadcast, which stays on one network segment and does not leave a container bridge. Type the camera's address and select <strong>Look up</strong> instead.</li><li>Osprey's address is wrong. <code>OSPREY_HOST</code> (or <code>host</code>) is the address the camera dials. It has to be reachable from the camera, so not <code>localhost</code>, a container bridge address or a wildcard.</li><li>Something blocks the ports. The camera must reach TCP 7442, 7444 and 7550 on the Osprey host. Check the host firewall, and any VLAN rule between the camera and Osprey.</li><li>Protect took it back. If a Protect console can see the camera, one click on <strong>Adopt</strong> moves it away from Osprey. Remove the camera from Protect, point it back at Osprey, and set up the <a href="protect-guard.html">Protect guard</a>.</li><li>Osprey rejects it. These log lines say why:</li></ul>
+<table><thead><tr><th>Log line</th><th>Cause</th></tr></thead><tbody><tr><td><code>rejected unregistered camera: mac=...</code></td><td>The <code>cameras</code> allow-list is set and this MAC is not in it.</td></tr><tr><td><code>rejecting media ingest from unregistered peer ...</code></td><td>The camera's IP is not the one you configured (<code>--expected-camera-ip</code>, <code>camera_ip</code> in the Home Assistant app, or <code>ip</code> in <code>cameras</code>).</td></tr><tr><td><code>rejected connection from ...</code></td><td>The connection did not complete a TLS and WebSocket handshake. The first bytes are in the line.</td></tr></tbody></table>
+<p>Running Osprey in a bridged container is a common cause too. Host networking is the default for a reason: the camera dials the host address you gave it, and WS-Discovery multicast does not cross a bridge.</p>
+<h2 id="the-camera-connects-but-adoption-does-not-finish">The camera connects but adoption does not finish<a class="anchor-link" href="#the-camera-connects-but-adoption-does-not-finish" aria-label="Link to section">#</a></h2>
+<p>Look for <code>adopted &lt;mac&gt;</code> in the log, and for the adoption check in the console's Health tab.</p>
+<ul><li>A camera that still thinks another controller owns it may send nothing but time sync messages and ignore Osprey. Release it from that controller, or reset it to factory settings, then adopt it again.</li><li>Keep the state volume. The camera trusts the certificate Osprey made on its first run (<code>osprey.pem</code>). If you lose the volume, expect to point the camera at Osprey again.</li><li>A camera model other than the G5 PTZ adopts as experimental. The log says <code>model &#x27;...&#x27; is EXPERIMENTAL</code>. That is a warning, not a failure; see <a href="camera-models.html">camera models</a>.</li></ul>
+<h2 id="no-video">No video<a class="anchor-link" href="#no-video" aria-label="Link to section">#</a></h2>
+<ul><li>The console's Live view is black. The Live tab shows an MJPEG preview that needs FFmpeg. The container image has it; a wheel install only needs it for this preview. Only one browser gets the live preview at a time. A second tab shows a snapshot that refreshes every five seconds.</li><li>RTSP answers <code>503 Service Unavailable</code> with <code>Retry-After</code>. The track is armed but the camera has not pushed a frame on it yet. Wait a few seconds, and check that port 7550 is open to the camera. <code>/healthz</code> reports each track's <code>last_frame_age</code>. After 30 seconds without a frame on any track the status becomes <code>degraded</code>.</li><li>A <code>404</code> on <code>rtsp://.../video2</code>. Osprey only serves the tracks in <code>tracks</code>. The Home Assistant app arms <code>video1</code> and <code>video2</code> by default.</li><li>The picture decodes in VLC but not elsewhere. The camera sends H.264 or H.265 per track, and Osprey passes it through without transcoding. A client that cannot decode H.265 needs an H.264 track. Home Assistant's ONVIF integration refuses an H.265 only device with "no H.264 streams available". Set a track to <code>h264</code> in <code>tracks</code>, or from the console's <strong>Settings</strong> tab.</li><li>Frigate says the stream has no video. Test the same URL with <code>ffprobe -rtsp_transport tcp rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video2</code> from the Frigate host. If that works, the fault is in Frigate's input settings. If RTSP authentication is on, the username and password have to match the wizard's output.</li></ul>
+<h2 id="ptz-motor-state-timeout"><code>PTZ motor state timeout</code><a class="anchor-link" href="#ptz-motor-state-timeout" aria-label="Link to section">#</a></h2>
+<p>Osprey logs <code>PTZ motor state timeout</code> (a warning) when a move has run for 15 seconds without the camera saying it stopped. The state goes to <code>UNKNOWN</code> and Osprey asks the camera for its position. The first answer clears it.</p>
+<p>If it clears by itself and does not come back, it is nothing to fix. If it keeps coming back:</p>
+<ol><li>Press <strong>Recover PTZ</strong> on the Live tab. It recycles the PTZ channel at once.</li><li>Check <code>GET /healthz</code>. <code>ptz.unanswered_position_requests</code> and <code>ptz.recovery</code> show whether the watchdog is already recovering the channel.</li><li>Search the log for <code>PTZ watchdog:</code> and <code>PTZ recovery timed out</code>. After repeated failed recoveries Osprey asks the camera to reboot, at most twice an hour. A <code>camera reboot skipped:</code> line means the cap was hit.</li><li>Power cycle the camera if the channel never comes back.</li></ol>
+<p><a href="ptz-health.html">PTZ health</a> explains the rules behind each step.</p>
+<h2 id="frigate-does-not-track">Frigate does not track<a class="anchor-link" href="#frigate-does-not-track" aria-label="Link to section">#</a></h2>
+<p>Work through these in order. Each rules out one layer.</p>
+<ol><li>Frigate cannot reach ONVIF. From the Frigate host, <code>curl -s http://192.0.2.10:8000/healthz</code> should answer. Use the address from your Frigate <code>onvif.host</code>.</li><li>Autotracking is not enabled in Frigate. It is off by default, and it needs a non-empty <code>required_zones</code>. See <a href="frigate-integration.html#autotracking">Frigate</a>.</li><li>The camera is not a G5 PTZ. Frigate needs relative moves within the field of view. Osprey only has the lens calibration for the G5 PTZ. On other models those moves are off, so autotracking may not work.</li><li>Someone moved the camera by hand. A move from the console, MQTT or an ONVIF user outside <code>ptz.autotrack_users</code> holds Frigate off for <code>ptz.manual_hold_sec</code> (30 seconds by default). Frigate's commands during the hold are acknowledged but not sent.</li><li>The ONVIF user is not <code>frigate</code>. With ONVIF authentication on, only users in <code>ptz.autotrack_users</code> count as autotrackers. Anonymous callers always do.</li><li>A sentry patrol is fighting the tracker. Gate Frigate autotracking on a zone that covers the whole frame, as <a href="sentry.html">sentry</a> explains.</li><li>Frigate has a stale preset list. It reads presets once. After you add <code>home</code>, restart Frigate or save its ONVIF settings again.</li><li>Frigate tracks the wrong thing, or the camera swings back and forth. <code>autotracking.track</code> should list <code>person</code> only: Frigate locks onto the first listed label in the zone, so a parked car can hold the camera. Keep <code>sentry.tracking_hold_sec</code> at its default of 120 or more, so the patrol does not leave before Frigate's <code>return_preset</code> move.</li><li>Moves are refused. Look for <code>PTZ move refused:</code> in Osprey's log. It is rate limited to once every 30 seconds per reason.</li></ol>
+<p>To see every ONVIF call and who made it, set <code>&quot;onvif&quot;: {&quot;log_calls&quot;: true}</code> in <code>osprey.json</code> and restart. Turn it off afterwards, because it is noisy.</p>
+<h2 id="image-soft-for-hours-on-a-g5-ptz">Image soft for hours on a G5 PTZ<a class="anchor-link" href="#image-soft-for-hours-on-a-g5-ptz" aria-label="Link to section">#</a></h2>
+<p>Reboot the camera, and report it. The root cause is not known.</p>
+<p>What was measured on a real G5 on 2026-11-30:</p>
+<ul><li>A preset recall does not apply the preset's stored focus. The focus value carries over from the previous position and autofocus adjusts a few steps. Saving a preset therefore does not fix focus.</li><li>ISP <code>focusPosition</code> is ignored, and <code>focusMode: manual</code> does not hold focus.</li><li>The reported raw <code>focus</code> does not match the lens reliably: the picture was badly out of focus at reported focus 223, and sharp at the same 223 after a reboot (Laplacian sharpness on the tree line about 20 to 50 before, about 280 after).</li><li>These did not restore focus: zoom nudges (0.02 and 0.1), changing <code>touchFocusX</code>/<code>touchFocusY</code>, changing <code>enRefocus</code>, <code>afExtendRange</code> (accepted but not applied), toggling <code>dnMode</code>, and turning HDR off. A reboot did. Focus is reliably good after the daily day/night switch.</li></ul>
+<p>To see when it went soft, open the Insights tab (or the Assist sharpness trend) and look at the sharpness line for that preset: a long flat low stretch that starts at a time and ends at a reboot or the day/night switch marks it.</p>
+<h2 id="frigate-gets-401-or-cannot-connect-after-an-upgrade">Frigate gets 401 or cannot connect after an upgrade<a class="anchor-link" href="#frigate-gets-401-or-cannot-connect-after-an-upgrade" aria-label="Link to section">#</a></h2>
+<p>A new install requires ONVIF and RTSP logins, and the credentials are generated unless you set your own. Use the RTSP user <code>osprey</code> with the password from <code>rtsp-password</code> in the state directory, and set <code>onvif.user</code> (<code>frigate</code>, or <code>osprey</code> for credentials generated before 0.9.0b7) and <code>onvif.password</code> from <code>onvif-password</code>. The setup wizard's check step tries the ONVIF login itself and says if the address or the login is wrong. If you want to keep the old anonymous behaviour, an existing install stays in legacy mode on its own; see <a href="security.html#secure-mode-and-legacy-mode">security</a>.</p>
+<h2 id="the-camera-connects-but-video-is-refused">The camera connects but video is refused<a class="anchor-link" href="#the-camera-connects-but-video-is-refused" aria-label="Link to section">#</a></h2>
+<p>In secure mode the media port accepts only the camera's address. If the log has <code>rejecting media ingest from unregistered peer</code>, the camera is connecting from an address Osprey does not expect. Check <code>cameras[].ip</code>, <code>--expected-camera-ip</code> or <code>camera_ip</code>. If the camera's address changed, update it, or remove the setting and restart so Osprey learns the new address.</p>
+<h2 id="everything-is-unhealthy-right-after-the-first-start">Everything is unhealthy right after the first start<a class="anchor-link" href="#everything-is-unhealthy-right-after-the-first-start" aria-label="Link to section">#</a></h2>
+<p>Until a camera is adopted, <code>/healthz</code> answers <code>503</code> and the container reports <code>unhealthy</code>. That is expected during first run and the setup wizard. It turns healthy once the camera has connected.</p>
+<h2 id="discovery-does-not-find-osprey">Discovery does not find Osprey<a class="anchor-link" href="#discovery-does-not-find-osprey" aria-label="Link to section">#</a></h2>
+<p>WS-Discovery is multicast and stays on one network segment. It does not cross a VLAN, a container bridge or a Wi-Fi network that isolates clients. Add the device by address instead: host from <code>OSPREY_HOST</code>, port 8000 (or 8001 for the <a href="protect-dual-adoption.html">media persona</a>).</p>
+<h2 id="still-stuck">Still stuck<a class="anchor-link" href="#still-stuck" aria-label="Link to section">#</a></h2>
+<p>Collect the version (<code>osprey --version</code>, or <code>osprey-entrypoint version</code> inside the container), the <code>osprey doctor</code> output and the last 200 log lines. Logs are redacted, but read them before you post. Then open an issue. If your camera is not a G5 PTZ, run <a href="camera-models.html#help-add-a-model-osprey-probe"><code>osprey probe</code></a> and attach its bundle to a <strong>Camera model support</strong> issue.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import math
 import re
 import threading
 from http import HTTPStatus
@@ -145,6 +146,8 @@ class _Handler(BaseHTTPRequestHandler):
                     days = float(query.get("days", "7"))
                 except ValueError:
                     raise Refused("days must be a number") from None
+                if not math.isfinite(days):
+                    raise Refused("days must be a finite number")
                 camera = query.get("camera") or next(iter(engine.cams))
                 if camera not in engine.cams:
                     raise Refused("unknown camera")
@@ -270,7 +273,9 @@ class _Handler(BaseHTTPRequestHandler):
                     pan, tilt, zoom = (float(query.get(k, "0")) for k in ("pan", "tilt", "zoom"))
                 except ValueError:
                     raise Refused("pan, tilt and zoom must be numbers") from None
-                img = svc.preview(smap, max(-1.0, min(1.0, pan)), max(-1.0, min(1.0, tilt)), zoom)
+                if not all(math.isfinite(v) for v in (pan, tilt, zoom)):
+                    raise Refused("pan, tilt and zoom must be finite numbers")
+                img = svc.preview(smap, max(-1.0, min(1.0, pan)), max(-1.0, min(1.0, tilt)), max(0.0, min(1.0, zoom)))
                 self._send(200, img, "image/jpeg") if img else self._error(404, "not_found", "no panorama")
             else:
                 self._error(404, "not_found", "no such Survey resource")

@@ -69,7 +69,7 @@ def request_is_tls(headers: Mapping[str, str] | object) -> bool:
     if proto == "https":
         return True
     forwarded = str(get("Forwarded", "") or "").lower()
-    return bool(re.search(r"(^|[;,\s])proto=\"?https\"?", forwarded))
+    return bool(re.search(r'(?:^|[;,\s])proto=(?:"https"|https)(?:[;,\s]|$)', forwarded))
 
 
 def session_cookie(name: str, value: str, *, secure: bool, max_age: int | None = None,
@@ -161,8 +161,8 @@ class LoginThrottle:
             failures += 1
             lockout = 0.0
             if failures > self.free_failures:
-                lockout = min(self.max_lockout,
-                              self.base_lockout * (2 ** (failures - self.free_failures - 1)))
+                exponent = min(failures - self.free_failures - 1, 30)
+                lockout = min(self.max_lockout, self.base_lockout * (1 << exponent))
             self._peers[peer] = (failures, current, current + lockout)
             while len(self._peers) > self.max_peers:
                 self._peers.popitem(last=False)

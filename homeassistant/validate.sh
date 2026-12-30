@@ -57,7 +57,7 @@ PY
 # The add-on manifest version must match the release version, or the release
 # workflow refuses to build the add-on image.
 version="$(tr -d '[:space:]' < "$root/../VERSION")"
-manifest_version="$(awk -F: '/^version:/ {gsub(/[^0-9A-Za-z.+-]/, "", $2); print $2; exit}' "$manifest")"
+manifest_version="$(awk -F: '/^version:/ {sub(/[[:space:]]*#.*/, "", $2); gsub(/[^0-9A-Za-z.+-]/, "", $2); print $2; exit}' "$manifest")"
 if [ "$manifest_version" != "$version" ]; then
   echo "Home Assistant manifest version ($manifest_version) does not match VERSION ($version)" >&2
   exit 1

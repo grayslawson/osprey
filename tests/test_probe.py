@@ -123,3 +123,19 @@ def test_cli_writes_a_file(tmp_path: Path) -> None:
 def test_only_measured_models_are_supported() -> None:
     assert Camera(mac="AABBCCDDEEFF", model="UVC G5 PTZ").support == "supported"
     assert Camera(mac="AABBCCDDEEFF", model="UVC G7 PTZ").support == "experimental"
+
+
+def test_redact_handles_ipv6_without_corrupting_macs_or_timestamps() -> None:
+    cases = {
+        "full 2001:0db8:85a3:0000:0000:8a2e:0370:7334 end": "full <ipv6> end",
+        "compressed 2001:db8::1": "compressed <ipv6>",
+        "loopback ::1 ok": "loopback <ipv6> ok",
+        "link fe80::a00:27ff:fe4e:66a1%eth0 here": "link <ipv6> here",
+        "mapped ::ffff:192.0.2.128 here": "mapped <ipv6> here",
+        "url http://[2001:db8::1]:8000/onvif": "url http://[<ipv6>]:8000/onvif",
+        "trailing fe80:: ok": "trailing <ipv6> ok",
+        "mac aa:bb:cc:dd:ee:ff time 12:34:56": "mac <mac> time 12:34:56",
+        "fw UVC.SAV530q.v5.3.95.67.148b9a3": "fw UVC.SAV530q.v5.3.95.67.148b9a3",
+    }
+    for raw, expected in cases.items():
+        assert probe.redact({"note": raw}) == {"note": expected}

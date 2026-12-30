@@ -5,148 +5,75 @@
 <h1 align="center">Osprey</h1>
 
 <p align="center">
-  Use a UniFi G5 PTZ camera with Frigate autotracking, without UniFi Protect
-  controlling the camera.
+  Run a UniFi G5 PTZ camera with Frigate autotracking, standard ONVIF, and RTSP, without UniFi Protect controlling the camera.
 </p>
 
 <p align="center">
-  <a href="https://github.com/grayslawson/osprey/releases"><img alt="Releases" src="https://img.shields.io/github/v/release/grayslawson/osprey?include_prereleases&style=flat-square"></a>
+  <a href="https://github.com/grayslawson/osprey/releases"><img alt="Release" src="https://img.shields.io/github/v/release/grayslawson/osprey?include_prereleases&style=flat-square"></a>
   <a href="https://github.com/grayslawson/osprey/actions/workflows/test.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/grayslawson/osprey/test.yml?branch=main&label=tests&style=flat-square"></a>
+  <img alt="Python 3.13" src="https://img.shields.io/badge/python-3.13-3776ab?style=flat-square">
   <img alt="Stage: beta" src="https://img.shields.io/badge/stage-beta-b7791f?style=flat-square">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2f6f54?style=flat-square">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2f6f54?style=flat-square"></a>
+  <a href="https://grayslawson.github.io/osprey/demo.html"><img alt="Live Console Demo" src="https://img.shields.io/badge/demo-live%20console-1d4ed8?style=flat-square"></a>
 </p>
 
-Frigate can only autotrack a PTZ camera that speaks ONVIF. A UniFi PTZ camera
-doesn't: it talks a private protocol to its UniFi controller. Osprey plays the
-controller. The camera connects to Osprey, and Osprey serves its video as RTSP
-and its pan, tilt and zoom as a standard ONVIF device. Frigate stays the
-detector, recorder and autotracker. Osprey doesn't install, configure or run
-Frigate.
+<p align="center">
+  <a href="https://grayslawson.github.io/osprey/">Site</a> &middot;
+  <a href="https://grayslawson.github.io/osprey/demo.html">Interactive Console Demo</a> &middot;
+  <a href="docs/README.md">Docs</a> &middot;
+  <a href="https://grayslawson.github.io/osprey/wiki/">Wiki</a> &middot;
+  <a href="docs/installation.md">Install</a> &middot;
+  <a href="docs/troubleshooting.md">Troubleshooting</a>
+</p>
+
+---
+
+Frigate autotracking requires an ONVIF PTZ camera. UniFi PTZ cameras speak a private protocol to UniFi Protect instead. Osprey stands in as the controller: the camera connects to Osprey, and Osprey exposes its video over RTSP and its pan, tilt, and zoom over standard ONVIF. Frigate remains the detector, recorder, and autotracker. Osprey does not install, configure, or run Frigate.
 
 > [!WARNING]
-> Osprey replaces UniFi Protect as the camera's controller. To adopt a camera
-> you remove it from Protect and factory-reset it, and Protect no longer
-> manages it natively. You can [go back](docs/uninstall.md), or keep Protect
-> recording through a [media-only ONVIF device](docs/protect-dual-adoption.md).
-> This is beta software, and a camera firmware update can break it. Keep
-> Osprey's ports on a trusted LAN or VLAN and never forward them to the
-> Internet.
+> Osprey replaces UniFi Protect as the camera's controller. Adopting a camera removes it from Protect and requires a factory reset. You can [return the camera to Protect](docs/uninstall.md) later, or keep Protect recording through the [media-only ONVIF device](docs/protect-dual-adoption.md). This is beta software, and camera firmware updates can break protocol compatibility. Keep Osprey's ports on a trusted LAN or VLAN and never expose them to the internet.
 
 ```mermaid
 flowchart LR
-  camera["UniFi G5 PTZ"] -- "UniFi protocol: control and video" --> osprey["Osprey"]
-  osprey -- "RTSP video" --> frigate["Frigate"]
-  frigate -- "ONVIF PTZ commands" --> osprey
-  osprey -. "media-only ONVIF, optional" .-> protect["UniFi Protect"]
+  camera["UniFi G5 PTZ"] -- "UniFi protocol (7442, 7444, 7550)" --> osprey["Osprey"]
+  osprey -- "RTSP video (8554)" --> frigate["Frigate NVR"]
+  frigate -- "ONVIF PTZ (8000)" --> osprey
+  osprey -. "media-only ONVIF (8001, optional)" .-> protect["UniFi Protect"]
+  osprey -. "local API + token" .-> assist["Assist & Survey (optional)"]
+  assist -. "zone sets & privacy offers" .-> kestrel["Kestrel (optional)"]
 ```
 
-<!-- Screenshot placeholder: the console's Live tab, saved as docs/images/console-live.png. -->
+## Capabilities
 
-## What you get
+| Area | What Osprey provides |
+| --- | --- |
+| **Video restreaming** | Zero-transcode RTSP restreams of the camera's three encoder tracks (H.264 or H.265 per track). A bounded current-GOP keyframe cache (120 frames, 8 MiB cap) lets late-joining RTSP clients decode immediately instead of waiting for the next IDR frame. |
+| **ONVIF PTZ & events** | Standard ONVIF PTZ control, presets, and events for Frigate autotracking. |
+| **Browser console** | Single-page operator UI served at `/` behind password auth and usable inside Home Assistant ingress. Try the [Interactive Live Console Demo](https://grayslawson.github.io/osprey/demo.html) with no install. |
+| **Live video & diagnostics HUD** | Browser-side WebCodecs H.264 decoding over WebSocket (up to 8 viewers), with a shared FFmpeg 5 fps preview fallback for H.265 tracks and older browsers. Toggle the **Stats** panel on the Live tab for live FPS, bitrate (kbps), decoder queue depth, and dropped frames. |
+| **Privacy zones** | Drag rectangles onto any saved preset on the **Live** tab. Osprey blacks them out of the console stream, snapshots, preset thumbnails, and every frame Assist reads. Camera, ONVIF, and RTSP streams stay untouched. Zones can also be offered to Frigate as approval-only masks. |
+| **Backup & restore** | Export presets (with stored focus values), patrol routes, and Assist state as one JSON file from **Settings** (`GET /api/v1/backup`, `POST /api/v1/backup/restore`), with no passwords, tokens, or images. Restore validates the bundle first, saves a rollback copy under `backups/`, and reverts every step on failure. |
+| **Sentry patrol** | Idle preset tour ([guide](docs/sentry.md)) with live countdown on **Overview** and **Live**. Steps aside automatically for Frigate autotracking, manual control, or Assist trials. |
+| **Setup wizard & CLI** | Browser wizard finds and adopts the camera, writes the Frigate camera block, and verifies the stack. Includes `osprey doctor`, `osprey config validate`, `osprey cert show\|ensure`, `osprey probe`, and [`osprey protect-guard`](docs/protect-guard.md). |
+| **Monitoring & MQTT** | `/healthz`, `/readyz`, `/metrics` ([monitoring guide](docs/ptz-health.md#health-endpoint)), redacted live **Logs** view, and optional [MQTT](docs/mqtt.md) commands and state. |
+| **Multi-camera & Protect** | **Cameras** grid tile view and active-lease header pill when running multiple cameras. Optional [media-only ONVIF device](docs/protect-dual-adoption.md) so UniFi Protect can keep recording alongside Frigate. |
 
-- RTSP restreams of the camera's three encoder tracks, H.264 or H.265 per
-  track. Osprey doesn't transcode.
-- ONVIF PTZ, presets and events, including what Frigate autotracking needs.
-- A browser console with live view, presets, patrol, settings, logs and health,
-  behind a password. See [Console features](#console-features).
-- A setup wizard that finds and adopts the camera and writes the Frigate camera
-  block for you.
-- [Sentry patrol](docs/sentry.md): an idle tour of presets that steps aside for
-  autotracking and for a person.
-- A [media-only ONVIF device](docs/protect-dual-adoption.md) on its own port,
-  so UniFi Protect can record the camera alongside Frigate.
-- [`osprey protect-guard`](docs/protect-guard.md), which checks for or creates
-  the UniFi firewall rule that keeps Protect from adopting the camera itself.
-- Optional [MQTT](docs/mqtt.md) commands and state.
-- `osprey doctor` and [`osprey probe`](docs/camera-models.md) for diagnostics,
-  and `/healthz` and `/metrics` for [monitoring](docs/ptz-health.md#health-endpoint).
+## Assist and Survey (optional)
 
-## Console features
+[Assist](docs/assist.md) runs as an optional second process in the same container image and wheel. It stays off until enabled, and Osprey does not depend on it. By default it uses local rules only and never sends frames to a model unless you configure a provider and allow frames for that task.
 
-The browser console ([guide](docs/operator-ui.md)) is a single page that also runs inside Home Assistant.
+- **Picture quality:** tracks per-view sharpness, glare, exposure, and noise. Proposes setting changes, zoom nudges, or alternate night views when IR bounces off nearby walls. Compares before and after frames and reverts anything that does not help.
+- **Smart patrol & follow-up:** shifts dwell time toward patrol points where Frigate sees people and vehicles, and can zoom in on small, still subjects that Frigate is not tracking. Always yields to Frigate and manual control.
+- **Self-tuning presets:** proposes bounded re-aims (at most 3%) for persistent glare, off-center detections, or framing issues. Every re-aim requires approval.
+- **Insights tab:** read-only charts of per-preset sharpness and glare, patrol visits and dwell time, model calls and cost, and decision outcomes over a day, week, or month.
+- **Approvals:** handle cards from the console **Assist** tab, Home Assistant entities and the approval blueprint, or ntfy.
+- **Survey ([guide](docs/survey.md)):** sweeps the camera's full range to stitch day and night panoramas in the **Survey** tab, with **1x to 5x zoom**, drag-to-pan, and toggleable overlays for **Regions**, **Presets**, **Patrol path**, and **Changes**. Proposes presets, a patrol route, night views, and per-preset Frigate zones. Every proposal can be reviewed and undone.
 
-- **Live video.** Any number of tabs watch the camera's own H.264 stream, decoded in the browser
-  (WebCodecs), with a filtered picture preview as the fallback for H.265 tracks and older browsers.
-  Click to centre, drag to pan, scroll to zoom, or use the keyboard.
-- **Cameras grid and lease pill.** With more than one camera, a tile per camera. A header pill says who
-  has the camera: free, the patrol, Assist, a person, or Frigate tracking.
-- **Privacy zones.** Draw a rectangle at a preset and Osprey blacks it out of the console, its snapshots
-  and anything Assist reads or sends to a model. The camera, ONVIF and RTSP still carry the whole
-  picture, so this is a privacy aid and not a camera-side mask. A zone can also be offered to Frigate as a
-  mask, always after you say yes.
-- **Backup and restore.** Download each camera's presets, patrol and Assist settings as one file, and
-  restore it later. A restore keeps what it replaces and undoes itself if a step fails. The file holds no
-  passwords or tokens.
-- **Assist and Insights tabs**, shown when Assist is on (below).
-
-## Osprey Assist (optional)
-
-[Assist](docs/assist.md) is a separate, optional process in the same image and wheel. It is off until you
-turn it on, and Osprey does not depend on it. It uses only the camera's local rules unless you add an AI
-model provider, and it never sends a picture to a model unless you allow it for that task.
-
-- **Picture quality.** It learns what each view normally looks like and spots glare, blur, bad exposure
-  and noise. It proposes a fix (a camera setting, a zoom nudge, or a better night view when the infrared
-  light bounces off a nearby wall), judges the result by comparing before and after, and puts it back if it
-  did not help. You approve fixes, or let Assist apply them within limits.
-- **Smart patrol and follow-up.** Patrol dwell time shifts towards where Frigate sees people, and Assist
-  can zoom in on small, still subjects. Assist gives way to Frigate tracking and to people.
-- **Self-tuning presets.** Small re-aims of a preset for lasting glare, for where people are seen, and for
-  poor framing, always as a card you approve. See [self-tuning presets](docs/assist.md#self-tuning-presets).
-- **Insights.** A read-only tab with each preset's sharpness and glare over a day, week or month, model
-  calls and cost, and how Assist's suggestions ended.
-- **Where you approve.** The console's Assist tab, Home Assistant (entities, MQTT approvals and a
-  [blueprint](docs/assist.md)), or ntfy.
-- **Install options.** `docker compose --profile assist` with the release compose file, the Home Assistant
-  app's `assist` option, or `services.osprey.assist.enable` on NixOS.
-
-## Survey (optional, part of Assist)
-
-[Survey](docs/survey.md) sets a camera up for you. One button sweeps the camera's whole range, stitches a
-panorama (one for day, one for night) and labels what each part shows: doors, driveway, path, yard and so
-on. From the map it proposes presets, a patrol route, night views for glare, and per-preset zones and
-masks for Frigate. You review everything on the map, and every change can be undone. Start it from the
-console's Survey tab, a Home Assistant button, or `osprey assist survey`.
-
-## Supported hardware
-
-| Camera | Status |
-|---|---|
-| UniFi G5 PTZ | Supported |
-| Other UniFi PTZ cameras | Experimental. They adopt and stream, and PTZ uses the ranges the camera reports. See [camera models](docs/camera-models.md). |
-
-Tested G5 PTZ firmware: 5.5.13.67, in daily use, and 5.3.95, the version the
-protocol notes in `pyunifiwire/SPEC.md` were measured on. Other firmware may
-work but is untested. Osprey logs a warning and flags the Health tab for any
-other version, because a firmware update can change the protocol. Test tracking
-again after one.
-
-Osprey runs as a container for `linux/amd64` and `linux/arm64`, as a Home
-Assistant app on `amd64` and `aarch64`, as a NixOS service, or as a Python 3.13
-wheel. It works with an existing Frigate. Osprey's own tests don't run Frigate,
-so check Frigate's [autotracking requirements](https://docs.frigate.video/configuration/autotracking).
-
-## Requirements
-
-- A Linux host with Docker Compose and a fixed LAN address that the camera and
-  Frigate can both reach. The container uses host networking, so Docker Desktop
-  on macOS and Windows won't work.
-- These ports open between the camera, Osprey and your clients:
-
-  | Port | Protocol | Used by |
-  |---|---|---|
-  | 7442, 7444, 7550 | TCP | The camera, for control, snapshots and video |
-  | 8000 | TCP | ONVIF, the console, `/healthz`, `/metrics` |
-  | 8554 | TCP | RTSP |
-  | 3702 | UDP | WS-Discovery |
-  | 10001 | UDP | The setup wizard's camera scan |
-
-- A camera that UniFi Protect no longer manages. If Protect still has it, the
-  setup wizard says so and shows how to remove and reset it.
+Enable Assist with `docker compose --profile assist` (using `compose.release.yaml`), the `assist: true` option in the Home Assistant app, or `services.osprey.assist.enable = true` on NixOS.
 
 ## Quick start
 
-1. On the Linux host, start Osprey and print its log:
+1. Start Osprey on a Linux host with a fixed LAN address:
 
    ```sh
    mkdir osprey && cd osprey
@@ -154,72 +81,120 @@ so check Frigate's [autotracking requirements](https://docs.frigate.video/config
    docker compose up -d --wait && docker compose logs osprey
    ```
 
-2. Open the setup link from the log. It looks like
-   `http://192.0.2.10:8000/setup?token=...`. The link expires after an hour;
-   after that, `docker compose logs osprey` shows a new one.
+2. Open the setup link printed in the log (for example `http://192.0.2.10:8000/setup?token=...`). Links expire after one hour; run `docker compose logs osprey` to print a new one.
 
-3. Follow the wizard. It confirms the host's address, finds the camera on your
-   network and adopts it. Then it gives you a Frigate camera block with the
-   address and passwords filled in, and can add it to Frigate for you. It ends
-   with a check of the camera, the video, ONVIF and Frigate. Each failed check
-   links to its fix.
+3. Follow the wizard. It confirms the host address, scans for the camera, adopts it, generates a Frigate camera block with addresses and passwords filled in, and runs end-to-end checks across the camera, video, ONVIF, and Frigate.
 
-If something doesn't work, start with [troubleshooting](docs/troubleshooting.md).
-The [installation guide](docs/installation.md) covers bridge networking, the
-manual setup and the other install paths, and the
-[Frigate guide](docs/frigate-integration.md) covers autotracking, calibration
-and presets.
+To enable optional Assist with the release Compose file:
 
-## Other ways to install
+```sh
+docker compose --profile assist up -d
+```
 
-Details and status for each are in [installation](docs/installation.md).
+For bridge networking, manual setup, or troubleshooting, see [installation](docs/installation.md), [Frigate integration](docs/frigate-integration.md), and [troubleshooting](docs/troubleshooting.md).
 
-- Home Assistant app: add `https://github.com/grayslawson/osprey-ha-apps` as an
-  app repository.
-- NixOS: the flake exports a package and a module. See [NixOS](docs/nixos.md).
-- Proxmox: a Docker or Podman guest, with an installer script.
-- Python wheel: attached to each GitHub release. It needs Python 3.13.
-- Homebrew, Chocolatey and npm launchers run `osprey doctor` and the other
-  read-only tools. They don't run the controller.
+## Requirements and ports
 
-## Using it with UniFi Protect
+- Linux host with Docker Compose and a static LAN IP reachable by both the camera and Frigate. The container requires host networking, so Docker Desktop on macOS and Windows will not work.
+- A UniFi PTZ camera not currently managed by UniFi Protect (the setup wizard walks through removing and resetting it if Protect still holds it).
 
-Protect and Osprey can't both control the same camera. You can keep Protect
-recording through the [media-only ONVIF device](docs/protect-dual-adoption.md),
-and block Protect from adopting the physical camera with
-[Protect guard](docs/protect-guard.md). To give the camera back to Protect
-entirely, follow [uninstall and return to Protect](docs/uninstall.md).
+| Port | Protocol | Purpose |
+| --- | --- | --- |
+| `7442`, `7444`, `7550` | TCP | Camera control, snapshots, and video push |
+| `8000` | TCP | ONVIF, browser console, `/healthz`, `/metrics` |
+| `8001` | TCP | Optional media-only ONVIF persona for UniFi Protect |
+| `8554` | TCP | RTSP restream |
+| `3702` | UDP | WS-Discovery |
+| `10001` | UDP | Setup wizard camera discovery |
+
+## Supported hardware and firmware
+
+| Camera | Status | Notes |
+| --- | --- | --- |
+| UniFi G5 PTZ | Supported | Tested daily on firmware `5.5.13.67`; protocol notes in `pyunifiwire/SPEC.md` measured on `5.3.95`. |
+| Other UniFi PTZ models | Experimental | Adoption, streaming, and reported PTZ ranges work. See [camera models](docs/camera-models.md) and `osprey probe`. |
+
+Other firmware versions may work, but Osprey logs a warning and flags the **Health** tab because firmware updates can alter the private protocol. Re-test autotracking after any camera firmware update.
+
+Osprey ships as a `linux/amd64` and `linux/arm64` container, a Home Assistant app (`amd64` and `aarch64`), a NixOS flake module, and a Python 3.13 wheel. Check Frigate's [autotracking requirements](https://docs.frigate.video/configuration/autotracking) for your existing Frigate instance.
+
+## Other install methods
+
+| Target | How to install |
+| --- | --- |
+| **Home Assistant app** | Add `https://github.com/grayslawson/osprey-ha-apps` under **Settings > Apps > App store > Repositories**. |
+| **NixOS** | Use the flake package and `nixosModules.default`. See [NixOS](docs/nixos.md). |
+| **Proxmox VE** | Docker or Podman guest installer under `packaging/proxmox/`. |
+| **Python wheel** | Attached to each GitHub release (`osprey-ptz`, requires Python 3.13). |
+| **CLI launchers** | [Homebrew](https://github.com/grayslawson/homebrew-osprey), [Chocolatey](https://github.com/grayslawson/chocolatey-packages), and npm ship `osprey doctor` and Compose helpers only, not the controller. |
+
+<details>
+<summary>CLI commands and diagnostics reference</summary>
+
+`osprey` dispatches all subcommands from one entrypoint (with no command, it runs the controller):
+
+| Command | Description |
+| --- | --- |
+| `osprey run` | Run the controller (default) |
+| `osprey setup` | Run the controller with the browser setup wizard open |
+| `osprey doctor` | Read-only deployment checks (`--host`, `--camera`, `--callback`, `--frigate`, `--config`, `--ports`) |
+| `osprey healthcheck` | Exit 0 when `/healthz` responds |
+| `osprey config validate` | Validate `osprey.json` without starting services |
+| `osprey manage` / `adopt` | Point a camera at this Osprey instance |
+| `osprey custody` | Move a camera between controllers |
+| `osprey cert show\|ensure` | Inspect or create the control TLS certificate |
+| `osprey probe` | Collect a diagnostic bundle for an unsupported camera model |
+| `osprey protect-guard` | Check or create the UniFi firewall rule blocking Protect adoption |
+| `osprey assist` | Manage the optional Assist process |
+| `osprey version` | Print the installed Osprey version |
+
+Example diagnostics run:
+
+```sh
+osprey doctor --host 192.0.2.10 --camera 192.0.2.50 --frigate http://192.0.2.20:5000
+```
+
+Backup and restore endpoints (also wired to **Settings** in the console):
+
+```sh
+curl -fsSL -o osprey-backup.json http://192.0.2.10:8000/api/v1/backup
+```
+
+</details>
+
+<details>
+<summary>UniFi Protect coexistence</summary>
+
+Protect and Osprey cannot both control the same camera. To keep Protect recording, enable the [media-only ONVIF device](docs/protect-dual-adoption.md) and block Protect from adopting the physical camera with [Protect guard](docs/protect-guard.md). To return the camera to Protect completely, follow [uninstall and return to Protect](docs/uninstall.md).
+
+</details>
+
+## Osprey ecosystem
+
+| Repository | Role |
+| --- | --- |
+| [`osprey`](https://github.com/grayslawson/osprey) | PTZ controller, RTSP/ONVIF server, browser console, and optional Assist/Survey process |
+| [`pyunifiwire`](pyunifiwire/README.md) | Zero-dependency UniFi camera wire-protocol library bundled in `pyunifiwire/` |
+| [`raptor-vision`](https://github.com/grayslawson/raptor-vision) | Scene-understanding library and guarded Frigate config writer shared by Osprey and Kestrel |
+| [`kestrel`](https://github.com/grayslawson/kestrel) | AI auto-configuration sidecar for Frigate zones, masks, profiles, and event analysis |
+| [`osprey-ha-apps`](https://github.com/grayslawson/osprey-ha-apps) | Home Assistant app repository for Osprey |
+| [`homebrew-osprey`](https://github.com/grayslawson/homebrew-osprey) | Homebrew tap for the `osprey` diagnostics CLI |
+| [`chocolatey-packages`](https://github.com/grayslawson/chocolatey-packages) | Chocolatey packages for the Windows Compose/diagnostics launcher |
 
 ## Documentation
 
-Start at the [documentation index](docs/README.md). The most used pages are
-[troubleshooting](docs/troubleshooting.md), the [FAQ](docs/faq.md),
-[configuration](docs/configuration.md), the [API reference](docs/api.md) and
-[upgrading](docs/upgrading.md). Security guidance is in
-[`docs/security.md`](docs/security.md), and vulnerability reports go through
-[`SECURITY.md`](SECURITY.md).
+- **Site:** [grayslawson.github.io/osprey](https://grayslawson.github.io/osprey/)
+- **Interactive demo:** [Live Console Sandbox](https://grayslawson.github.io/osprey/demo.html)
+- **Wiki:** [wiki/Home.md](wiki/Home.md) (hosted at [grayslawson.github.io/osprey/wiki/](https://grayslawson.github.io/osprey/wiki/))
+- **Reference docs:** [docs/README.md](docs/README.md) ([configuration](docs/configuration.md), [API](docs/api.md), [operator UI](docs/operator-ui.md), [upgrading](docs/upgrading.md), [FAQ](docs/faq.md), [security](docs/security.md))
+- **Vulnerability reporting:** [`SECURITY.md`](SECURITY.md)
 
-## Names
+## Origins
 
-Osprey grew out of three projects by the flock contributors: [Cuckoo](https://github.com/rjmotion/cuckoo), a controller that
-isn't there, which Osprey carries forward and renames;
-[pyunifiwire](https://github.com/rjmotion/pyunifiwire), the wire library that
-Osprey bundles from `pyunifiwire/`; and [Finch](https://github.com/rjmotion/finch),
-a synthetic camera for testing. Old file names such as `cuckoo.json` are still
-read; see [upgrading](docs/upgrading.md).
+Osprey carries forward and renames [Cuckoo](https://github.com/rjmotion/cuckoo) and bundles [pyunifiwire](https://github.com/rjmotion/pyunifiwire) under `pyunifiwire/`. Pre-rename filenames such as `cuckoo.json` and `cuckoo.pem` remain readable as fallbacks; see [upgrading](docs/upgrading.md).
 
-## Contributing
+## Contributing and license
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md), and run
-`make check` before you open a pull request. Use the issue forms for bugs and
-camera model support. Leave credentials, private addresses, MAC addresses and
-recordings out of every report.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md), and run `make check` before opening a pull request. Remove credentials, private IP addresses, MAC addresses, and recordings from bug reports.
 
-## License
-
-MIT. See [`LICENSE`](LICENSE). Attribution for the projects above is in
-[`NOTICE`](NOTICE).
-
-Osprey is an independent project. It isn't affiliated with, endorsed by or
-supported by Ubiquiti Inc. UniFi and UniFi Protect are trademarks of Ubiquiti
-Inc., used here to name the hardware Osprey works with.
+Licensed under MIT. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Osprey is an independent project and is not affiliated with, endorsed by, or supported by Ubiquiti Inc. UniFi and UniFi Protect are trademarks of Ubiquiti Inc., used here only to identify compatible hardware.

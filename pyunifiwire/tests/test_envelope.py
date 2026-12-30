@@ -50,3 +50,21 @@ def test_decode_tolerates_leading_bytes() -> None:
 def test_decode_rejects_rubbish(bad: bytes) -> None:
     with pytest.raises(envelope.DecodeError):
         envelope.decode(bad)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b'{"functionName":"X","messageId":"abc"}',
+        b'{"functionName":"X","messageId":true}',
+        b'{"functionName":"X","inResponseTo":"xyz"}',
+        b'{"functionName":"X","inResponseTo":false}',
+    ],
+)
+def test_decode_rejects_non_integer_ids(bad: bytes) -> None:
+    with pytest.raises(envelope.DecodeError):
+        envelope.decode(bad)
+
+
+def test_timestamp_respects_epoch_zero() -> None:
+    assert envelope.timestamp(0.0).startswith("1970-01-01T00:00:00")

@@ -43,6 +43,15 @@ def _step_script(name: str) -> str:
     return script
 
 
+def _bash() -> str:
+    """Return a POSIX bash executable; avoid WSL's System32 bash shim on Windows."""
+    if os.name == "nt":
+        git_bash = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe"
+        if git_bash.is_file():
+            return str(git_bash)
+    return "bash"
+
+
 def _run(script: str, version: str, prerelease: str) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env.update(
@@ -53,7 +62,7 @@ def _run(script: str, version: str, prerelease: str) -> subprocess.CompletedProc
         }
     )
     return subprocess.run(
-        ["bash", "-c", script],
+        [_bash(), "-c", script],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -94,3 +103,9 @@ def test_a_final_release_moves_the_latest_tag(output_file: Path) -> None:
     assert result.returncode == 0, result.stderr
     written = output_file.read_text()
     assert f"tags<<OSPREY_TAGS_EOF\n{VERSION}\nlatest\nOSPREY_TAGS_EOF" in written
+
+
+def test_release_workflow_installs_only_pinned_git_cliff() -> None:
+    text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "pip install -r requirements-ci.txt git-cliff" not in text
+    assert "git-cliff==" in (ROOT / "requirements-ci.txt").read_text(encoding="utf-8")

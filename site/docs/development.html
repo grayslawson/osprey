@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Osprey controller · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="The controller is the osprey package in src/osprey/. It plays the part of a UniFi console for a UniFi PTZ camera: it accepts the camera&#x27;s connection, runs adoption and the settings the camera expects, receives the video…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html" class="active">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/development.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/development.md">Edit on GitHub</a></div><h1 id="osprey-controller">Osprey controller</h1>
+<p>The controller is the <code>osprey</code> package in <code>src/osprey/</code>. It plays the part of a UniFi console for a UniFi PTZ camera: it accepts the camera's connection, runs adoption and the settings the camera expects, receives the video the camera pushes and moves the head. It then serves all of that as standard RTSP, ONVIF and WS-Discovery, for Frigate, Home Assistant, VLC or <code>ffplay</code>.</p>
+<p>Every camera-facing behaviour was measured against a real controller and camera. Osprey never uses SSH on the camera or patched firmware.</p>
+<p>Users should start at the <a href="https://github.com/grayslawson/osprey/blob/main/README.md">project README</a>. This page is for running from source and for the protocol facts that shape the code. The layering is in <a href="architecture.html"><code>architecture.md</code></a>.</p>
+<h2 id="verified-on-hardware">Verified on hardware<a class="anchor-link" href="#verified-on-hardware" aria-label="Link to section">#</a></h2>
+<p>Osprey has driven a physical UVC G5 PTZ end to end: adoption, the settings suite, PTZ, and all three encoder channels served as RTSP at once. <code>ffprobe</code> reads H.264 Main at 2688×1512, 1280×720 and 640×360 with AAC, and an H.265 channel streams alongside H.264 ones. Home Assistant's ONVIF client (<code>python-onvif-zeep</code>) has walked the full onboarding against both a fake peer and the real camera; see <a href="https://github.com/grayslawson/osprey/blob/main/harness"><code>harness/</code></a>.</p>
+<h2 id="data-flow">Data flow<a class="anchor-link" href="#data-flow" aria-label="Link to section">#</a></h2>
+<pre><code class="language-text">   camera                          Osprey                        clients
+  ────────                        ────────                      ─────────
+  dials :7442  ──── control ────▶  adoption, settings, PTZ
+  pushes video ──── :7550   ────▶  deframe, republish  ────────▶ RTSP :8554
+  POSTs JPEG   ──── :7444   ────▶  snapshot store      ────────▶ HTTP snapshot
+  Event*       ──── control ────▶  detections          ────────▶ ONVIF events
+                                   device model        ────────▶ ONVIF :8000
+                                                       ────────▶ WS-Discovery :3702</code></pre>
+<table><thead><tr><th>Concern</th><th>Module</th></tr></thead><tbody><tr><td>Device model, the seam between both sides</td><td><code>model.py</code></td></tr><tr><td>Adoption and settings suite</td><td><code>adoption.py</code></td></tr><tr><td>PTZ encoding, watchdog and presets</td><td><code>ptz.py</code>, <code>presets.py</code></td></tr><tr><td>Manual hold and autotracking arbitration</td><td><code>arbitration.py</code></td></tr><tr><td>Sentry patrol</td><td><code>sentry.py</code>, <code>sentry_manager.py</code>, <code>sentry_runtime.py</code></td></tr><tr><td>Detection events</td><td><code>events.py</code></td></tr><tr><td>Control-channel event loop</td><td><code>controller.py</code></td></tr><tr><td>Media ingest <code>:7550</code></td><td><code>media.py</code></td></tr><tr><td>Snapshot upload <code>:7444</code></td><td><code>snapshots.py</code></td></tr><tr><td>RTSP <code>:8554</code></td><td><code>rtsp.py</code></td></tr><tr><td>ONVIF <code>:8000</code> and the media persona</td><td><code>onvif.py</code>, <code>identity.py</code></td></tr><tr><td>WS-Discovery <code>:3702</code></td><td><code>discovery.py</code></td></tr><tr><td>Console API and setup wizard</td><td><code>webapi.py</code>, <code>setup_wizard.py</code>, <code>web/</code></td></tr><tr><td>MQTT bridge</td><td><code>mqtt_bridge.py</code></td></tr><tr><td>Taking custody of a camera</td><td><code>manage.py</code>, <code>custody.py</code></td></tr><tr><td>Assembly and flags</td><td><code>main.py</code>, <code>config.py</code></td></tr></tbody></table>
+<p>Not implemented: talkback (AAC out), MJPEG on <code>:7551</code>, Imaging writes and a wire-level preset delete.</p>
+<p>The wire format (message envelope, WebSocket framing, the <code>extendedFlv</code> container, the HEVC and AAC bitstreams) lives in <a href="https://github.com/grayslawson/osprey/blob/main/pyunifiwire/README.md"><code>pyunifiwire</code></a>.</p>
+<h2 id="run-from-source">Run from source<a class="anchor-link" href="#run-from-source" aria-label="Link to section">#</a></h2>
+<p>Python 3.13 is required; the controller uses only the standard library. <code>scripts/osprey</code> puts <code>src/</code> and the in-tree <code>pyunifiwire/src</code> on the path; pytest and mypy are configured to do the same. FFmpeg is needed for the console preview and the media checks.</p>
+<pre><code class="language-sh">make check                       # lint, mypy, pytest; no camera needed
+./scripts/osprey run --host 192.0.2.10       # must be routable from the camera and clients</code></pre>
+<p>The browser checks (<code>tests/test_ui_browser*.py</code>) skip unless Playwright, a browser and ffmpeg are present. To run them: <code>pip install playwright &amp;&amp; playwright install chromium</code> (or set <code>OSPREY_BROWSER</code> to a Chrome or Chromium). CI sets <code>OSPREY_REQUIRE_BROWSER=1</code>, so there a missing piece fails the run instead of skipping.</p>
+<p><code>--host</code> is written into the stream destinations, the snapshot upload URL, the PTZ callback and every ONVIF address, so it cannot be a loopback. A self-signed certificate is generated on first run (<code>osprey.pem</code>, mode <code>0600</code>, ignored by Git).</p>
+<h2 id="configuration">Configuration<a class="anchor-link" href="#configuration" aria-label="Link to section">#</a></h2>
+<p>Settings come from <code>osprey.json</code> (or <code>--config PATH</code>), flags, or both; a flag always wins. The full list is in <a href="configuration.html">configuration</a>.</p>
+<pre><code class="language-json">{
+  &quot;host&quot;: &quot;192.0.2.10&quot;,
+  &quot;cameras&quot;: [
+    {&quot;mac&quot;: &quot;AABBCCDDEEFF&quot;, &quot;name&quot;: &quot;Driveway&quot;, &quot;ip&quot;: &quot;192.0.2.40&quot;},
+    {&quot;mac&quot;: &quot;112233445566&quot;, &quot;name&quot;: &quot;Back yard&quot;}
+  ],
+  &quot;tracks&quot;: {&quot;video1&quot;: &quot;h264&quot;, &quot;video2&quot;: &quot;h265&quot;, &quot;video3&quot;: &quot;h264&quot;},
+  &quot;ports&quot;: {&quot;onvif&quot;: 8000, &quot;rtsp&quot;: 8554}
+}</code></pre>
+<pre><code class="language-sh">./scripts/osprey run --config osprey.json                       # all from the file
+./scripts/osprey run --config osprey.json --tracks video1:h265  # override one setting</code></pre>
+<p><code>tracks</code> maps each of the three encoder channels (2688×1512, 1280×720, 640×360) to <code>h264</code> or <code>h265</code>. The default is H.264 on all three, because Home Assistant's ONVIF integration needs an H.264 profile. A file that names one channel changes only that channel. Codecs can also change at runtime through ONVIF <code>SetVideoEncoderConfiguration</code>; Osprey re-arms the channel without a restart.</p>
+<p><code>ports.onvif_read_only</code> adds the media persona, a second ONVIF device with no PTZ. See <a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a>.</p>
+<h2 id="testing-without-a-camera">Testing without a camera<a class="anchor-link" href="#testing-without-a-camera" aria-label="Link to section">#</a></h2>
+<p><code>make check</code> runs everything, with no hardware.</p>
+<ul><li>Per layer: axis arithmetic, the settings suite, PTZ encoding, RTP fragmentation, SOAP parsing and discovery filtering.</li><li>Adoption (<code>test_adoption_flow.py</code>) drives the real <code>Controller</code> against a fake camera, so the sequencing rules are executed rather than described.</li><li>Whole stack (<code>test_stack.py</code>) starts every server on ephemeral ports, has a fake camera adopt over real TLS, and checks the ONVIF side: profiles, stream URI, a clamped PTZ move, an event reaching a pull-point subscriber and a snapshot round trip.</li></ul>
+<h3 id="real-video-without-a-camera">Real video without a camera<a class="anchor-link" href="#real-video-without-a-camera" aria-label="Link to section">#</a></h3>
+<p><code>stubcam.py</code> pushes an HEVC or H.264 file at the ingest port the way a camera would:</p>
+<pre><code class="language-sh">ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=15 -t 4 -c:v libx265 \
+       -x265-params keyint=15 -f hevc /tmp/t.h265
+./scripts/osprey run --host 127.0.0.1 &amp;
+python3 harness/stubcam.py /tmp/t.h265 --port 7550 --name video1 --loop
+ffprobe -rtsp_transport tcp -i rtsp://127.0.0.1:8554/video1     # hevc 1280x720
+
+ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=15 -t 4 -c:v libx264 \
+       -x264-params keyint=15 -bsf:v h264_mp4toannexb -f h264 /tmp/t.h264
+python3 harness/stubcam.py /tmp/t.h264 --codec h264 --port 7550 --name video2 --loop
+ffprobe -rtsp_transport tcp -i rtsp://127.0.0.1:8554/video2     # h264 1280x720</code></pre>
+<h3 id="a-real-onvif-client">A real ONVIF client<a class="anchor-link" href="#a-real-onvif-client" aria-label="Link to section">#</a></h3>
+<p><a href="https://github.com/grayslawson/osprey/blob/main/harness"><code>harness/</code></a> drives a running Osprey with <code>python-onvif-zeep</code>, the client Home Assistant uses, validated against the ONVIF WSDL:</p>
+<pre><code class="language-sh">python3 harness/ha_walk.py  &lt;host&gt; &lt;onvif-port&gt; [--camera]   # Home Assistant&#x27;s onboarding
+python3 harness/ptz_walk.py &lt;host&gt; &lt;onvif-port&gt;              # every move kind and presets</code></pre>
+<h2 id="testing-with-the-real-camera">Testing with the real camera<a class="anchor-link" href="#testing-with-the-real-camera" aria-label="Link to section">#</a></h2>
+<p>An adopted camera reconnects to whoever holds <code>:7442</code>, but it refuses orders from a controller it was not told to adopt, and only its current controller can tell it. <code>scripts/handoff.sh</code> does the whole exchange:</p>
+<pre><code class="language-sh">./scripts/handoff.sh status        # who holds each port
+./scripts/handoff.sh take          # release from the resident controller and point the camera here
+./scripts/handoff.sh give-back     # stop Osprey and hand the camera back</code></pre>
+<p><code>take</code> asks the resident controller to release the camera, frees <code>:7442</code>, then POSTs <code>/api/1.2/manage</code> to the camera so it dials Osprey and adoption starts. Credentials come from the directory in <code>OSPREY_SECRETS</code> (default <code>~/.osprey/secrets</code>), which is never committed. The header of <code>scripts/handoff.sh</code> lists every <code>OSPREY_*</code> override. For a factory-reset camera, <code>osprey manage</code> sends the manage request directly.</p>
+<h2 id="protocol-notes">Protocol notes<a class="anchor-link" href="#protocol-notes" aria-label="Link to section">#</a></h2>
+<ul><li><strong>The video is HEVC under FLV codec id 8</strong>, which no stock demuxer maps, in a container with 20 bytes between tags where FLV has 4. The sequence header is not a standard <code>hvcC</code>: it length-prefixes the parameter sets and signals config by the FLV frame type.</li><li><strong>The two codecs signal config differently.</strong> HEVC uses FLV frame type 6 (packet-type byte 1 even on config); H.264 uses frame type 1, <code>AVCPacketType</code> 0 and a normal <code>avcC</code>. Assuming they match silently loses one codec's parameter sets. Codecs are read from the wire, never assumed, and re-packetised without transcoding as RFC 7798 (HEVC) and RFC 6184 (H.264) RTP.</li><li><strong>Home Assistant needs an H.264 profile.</strong> It rejects an H.265-only device with "no H.264 streams available" and does not reconfigure the encoder itself.</li><li><strong>The audio is AAC-LC at 16 kHz mono</strong>, so the SDP states a 16000 clock rate. A receiver assuming 44.1 kHz plays it at the wrong speed.</li><li><strong>timeSync is a ping-pong.</strong> The camera pings repeatedly, each message referencing the controller's last, until its clock converges, and only then sends hello. Answer every timeSync and never speak first.</li><li><strong>There is no absolute-move verb.</strong> A move configures a preset and then goes to it. Presets carry focus, so the model has four axes.</li><li><strong>ONVIF <code>ContinuousMove</code> becomes a relative step</strong>, because the camera has no continuous mode. A client holding an arrow key sends these repeatedly.</li><li><strong><code>RemovePreset</code> forgets the slot locally.</strong> No wire delete has been observed, so the slot stays on the camera.</li><li><strong>The preset table is Osprey's</strong>, persisted to <code>osprey-presets.json</code>, because the camera cannot list its slots. It is restored on connect and written to the camera once per start; see <a href="ptz-health.html">PTZ health</a>.</li><li><strong>ONVIF <code>Capabilities</code> order matters.</strong> It is a strict schema sequence, and a real client drops out-of-order elements. Get it wrong and Home Assistant adds the camera with no event sensors.</li><li><strong>WS-Discovery must use WS-Addressing 2004/08, not 2005/08.</strong> ONVIF pairs the 2005/04 discovery draft with the 2004/08 addressing namespace. A device that uses 2005/08 finds no <code>MessageID</code> in the probe and never appears in Home Assistant's discovery, and a self-written probe will not catch it. See the <code>discovery.py</code> docstring and <code>tests/test_discovery.py</code>.</li><li><strong>ONVIF authentication is on for new installs</strong> and opt-in for existing ones. Test UsernameToken support before enabling it on a running install, and never expose an anonymous ONVIF port to an untrusted network. See <a href="security.html#secure-mode-and-legacy-mode">security</a>.</li></ul>
+<p>The full protocol write-up, with captures, is in the <a href="https://github.com/rjmotion/unifi-guides">flock guides</a>.</p>
+<h2 id="licence">Licence<a class="anchor-link" href="#licence" aria-label="Link to section">#</a></h2>
+<p>MIT; see <a href="https://github.com/grayslawson/osprey/blob/main/LICENSE"><code>LICENSE</code></a>.</p>
+<p>Not affiliated with or endorsed by Ubiquiti Inc. UniFi and UniFi Protect are its trademarks. No Ubiquiti firmware or binaries are included.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

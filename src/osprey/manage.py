@@ -84,7 +84,8 @@ class Camera:
     port: int = CAMERA_HTTPS_PORT
 
     def _base(self) -> str:
-        return f"https://{self.host}:{self.port}"
+        host = f"[{self.host}]" if ":" in self.host and not self.host.startswith("[") else self.host
+        return f"https://{host}:{self.port}"
 
     def login(self, opener: urllib.request.OpenerDirector) -> None:
         """Authenticate. The session cookie the camera sets is kept by the opener."""
@@ -175,8 +176,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default=os.environ.get("OSPREY_HOST") or configured.get("host"),
                         help="the address the camera should dial us on (default: OSPREY_HOST, "
                              "or host in the config file)")
-    parser.add_argument("--control-port", type=int,
-                        default=configured.get("ports", {}).get("control", CONTROL_PORT))
+    ports = configured.get("ports")
+    default_control_port = ports.get("control", CONTROL_PORT) if isinstance(ports, dict) else CONTROL_PORT
+    parser.add_argument("--control-port", type=int, default=default_control_port)
     parser.add_argument("--camera-port", type=int, default=CAMERA_HTTPS_PORT)
     parser.add_argument("--token", default="osprey", help="the adoption code, ours to choose")
     args = parser.parse_args(argv)

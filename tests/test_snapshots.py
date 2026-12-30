@@ -201,3 +201,29 @@ def test_upload_allowlist_rejects_unregistered_peer() -> None:
         assert store.awaiting(token) is not None
     finally:
         server.stop()
+
+
+def test_stalled_tls_peer_does_not_block_other_snapshot_uploads(tmp_path: Path) -> None:
+    import socket
+
+    cert = certs.ensure(tmp_path / "test.pem")
+    store = snapshots.Store("https://127.0.0.1:7444")
+    server = snapshots.SnapshotServer(store, cert=cert, port=0, handshake_timeout=0.5)
+    server.start()
+    try:
+        port = int(server.server_address[1])
+        # Open a raw TCP connection that never sends a TLS ClientHello.
+        with socket.create_connection(("127.0.0.1", port), timeout=5):
+            token, _ = store.mint("AABBCCDDEEFF")
+            connection = _client(port)
+            connection.request(
+                "POST",
+                f"{snapshots.UPLOAD_PREFIX}{token}",
+                body=JPEG,
+                headers={"Content-Length": str(len(JPEG))},
+            )
+            assert connection.getresponse().status == 200
+            connection.close()
+            assert store.latest["AABBCCDDEEFF"] == JPEG
+    finally:
+        server.stop()

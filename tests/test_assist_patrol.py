@@ -49,6 +49,9 @@ def patrol_rig(tmp_path: Path, mode: str, **world: Any) -> Rig:
     rig = Rig(tmp_path, mode="off", world={"night": False, "glare": None, **world},
               capabilities={"patrol": {"mode": mode}, "quality": {"mode": "off"}},
               frigate={"camera_map": {"default": "ptz"}})
+    # 1_800_000_000 is 08:00:00 UTC (exact 4-hour block boundary), so offset 45 min
+    # into the block so seeded history (now - 1800..now - 120) stays in the same block in any TZ.
+    rig.clock.now += 2700
     rig.engine.patrol.rng = random.Random(3)
     return rig
 
@@ -196,10 +199,45 @@ def test_the_kill_switch_ends_the_override(tmp_path: Path) -> None:
 def test_the_patrol_block_is_checked() -> None:
     from osprey.assist import config as acfg
 
-    cfg = acfg.parse({"capabilities": {"patrol": {"labels": {"person": 2}, "min_dwell_sec": 5}}})
+    cfg = acfg.parse({"capabilities": {"patrol": {"labels": {"person": 2}, "min_dwell_sec": 5,
+                                                  "min_suggest_events": 10, "min_suggest_dwell_min": 15.0}}})
     assert cfg.modes["patrol"] == "observe" and cfg.patrol.labels == {"person": 2.0} and cfg.patrol.min_dwell_sec == 5
+    assert cfg.patrol.min_suggest_events == 10 and cfg.patrol.min_suggest_dwell_min == 15.0
     assert acfg.parse({}).modes["followup"] == "off"
-    bad_blocks: list[dict[str, Any]] = [{"labels": {}}, {"labels": {"person": 0}}, {"max_change_per_cycle": 1}, {"nope": 1}]
+    bad_blocks: list[dict[str, Any]] = [{"labels": {}}, {"labels": {"person": 0}}, {"max_change_per_cycle": 1},
+                                        {"min_suggest_events": -1}, {"min_suggest_dwell_min": -1}, {"nope": 1}]
     for bad in bad_blocks:
         with pytest.raises(ValueError):
             acfg.parse({"capabilities": {"patrol": bad}})
+
+
+def test_suggest_waits_for_minimum_evidence_before_creating_a_card(tmp_path: Path) -> None:
+    rig = patrol_rig(tmp_path, "suggest")
+    try:
+        # Cold start: zero events and zero dwell -> no daily card, no cooldown consumed.
+        rig.engine.tick("default")
+        assert rig.engine.store.count_decisions("pending") == 0
+        assert not rig.engine.store.get("patrol_suggested_at:default")
+
+        # Only visits (no events) -> still suppressed.
+        now = rig.clock()
+        for point in ("Gate", "BackPorch"):
+            rig.engine.store.add_visit("default", point, "DAY", now - 1800, now - 120)
+        rig.engine.patrol.tracks["default"].last_plan = 0.0
+        rig.engine.tick("default")
+        assert rig.engine.store.count_decisions("pending") == 0
+
+        # Few events below threshold -> still suppressed.
+        for i in range(3):
+            rig.engine.store.add_activity("default", now - 60 - i, f"small{i}", "person", 0.9, "Gate", "DAY", 1.0)
+        rig.engine.patrol.tracks["default"].last_plan = 0.0
+        rig.engine.tick("default")
+        assert rig.engine.store.count_decisions("pending") == 0
+
+        # Once enough events and dwell accumulate, the suggestion card is emitted immediately.
+        seed(rig)
+        rig.engine.patrol.tracks["default"].last_plan = 0.0
+        rig.engine.tick("default")
+        assert rig.engine.store.count_decisions("pending") == 1
+    finally:
+        rig.close()

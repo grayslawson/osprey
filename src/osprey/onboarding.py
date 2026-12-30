@@ -188,6 +188,7 @@ class Onboarding:
 
     @staticmethod
     def frigate_check(url: str) -> tuple[bool, str]:
+        url = url.rstrip("/")
         try:
             with urllib.request.urlopen(url + "/api/version", timeout=5) as response:  # noqa: S310 - validated URL
                 version = response.read(256).decode("utf-8", errors="replace").strip().strip('"')

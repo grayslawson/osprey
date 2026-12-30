@@ -132,6 +132,38 @@ def test_live_record_extends_the_top_group_in_place(served: Any) -> None:
         browser.close()
 
 
+def test_filters_persist_and_pause_live_tail_buffers(served: Any) -> None:
+    with sync_api.sync_playwright() as p:
+        browser, tab = open_logs(p, served.port)
+        tab.get_by_label("Minimum level").select_option("WARNING")
+        tab.get_by_label("Search").fill("quiet")
+        tab.get_by_text("1 record(s) shown.").wait_for()
+        tab.reload()
+        tab.get_by_text("1 record(s) shown.").wait_for()
+        assert tab.get_by_label("Minimum level").input_value() == "WARNING"
+        assert tab.get_by_label("Search").input_value() == "quiet"
+
+        # Reset filters to inspect live tail pause/resume
+        tab.get_by_label("Minimum level").select_option("INFO")
+        tab.get_by_label("Search").fill("")
+        tab.locator(".log-list > li").nth(ROWS - 1).wait_for()
+        tab.get_by_role("button", name="Pause live tail").click()
+        tab.evaluate("""async () => {
+            const { pushLogs } = await import('/ui/store.js');
+            pushLogs([
+                { seq: 20001, timestamp: '2026-12-01T00:00:01Z', epoch: 0, level: 'INFO',
+                  logger: 'test.ui.logs', message: 'buffered line one' },
+                { seq: 20002, timestamp: '2026-12-01T00:00:02Z', epoch: 0, level: 'INFO',
+                  logger: 'test.ui.logs', message: 'buffered line two' },
+            ]);
+        }""")
+        tab.get_by_role("button", name="Resume live tail (2 new)").wait_for()
+        assert tab.locator(".log-list").get_by_text("buffered line one").count() == 0
+        tab.get_by_role("button", name="Resume live tail (2 new)").click()
+        tab.get_by_text("buffered line two").wait_for()
+        browser.close()
+
+
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1280, 390])
 def test_logs_with_a_group_open_pass_axe(served: Any, scheme: str, width: int) -> None:

@@ -16,6 +16,7 @@ tracking would never advance.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from contextlib import nullcontext
@@ -134,7 +135,10 @@ class SentryPatrol:
     _thread: threading.Thread | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
-        self.interval_sec = max(MIN_INTERVAL_SEC, float(self.interval_sec))
+        interval = float(self.interval_sec)
+        if not math.isfinite(interval):
+            raise ValueError("interval_sec must be finite")
+        self.interval_sec = max(MIN_INTERVAL_SEC, interval)
 
     def configure(self, points: list[PatrolPoint] | tuple[PatrolPoint, ...]) -> None:
         names: set[str] = set()
@@ -144,7 +148,7 @@ class SentryPatrol:
             if not name or name.casefold() in names:
                 raise ValueError("patrol point names must be non-empty and unique")
             dwell = self.interval_sec if point.dwell_sec is None else float(point.dwell_sec)
-            if dwell < MIN_INTERVAL_SEC:
+            if not math.isfinite(dwell) or dwell < MIN_INTERVAL_SEC:
                 raise ValueError(f"dwell must be at least {MIN_INTERVAL_SEC:g} seconds")
             names.add(name.casefold())
             night = point.night_preset.strip() if point.night_preset else None
@@ -184,9 +188,12 @@ class SentryPatrol:
 
     def hold(self, seconds: float, reason: str = "", *, now: float | None = None) -> float:
         """Stand down for ``seconds``; returns the expiry on the patrol clock."""
+        duration = float(seconds)
+        if not math.isfinite(duration):
+            raise ValueError("hold seconds must be finite")
         clock = time.monotonic() if now is None else now
         with self._lock:
-            self._hold_until = clock + seconds
+            self._hold_until = clock + max(0.0, duration)
             self._hold_reason = reason[:64]
             self._publish()
             return self._hold_until
@@ -208,16 +215,24 @@ class SentryPatrol:
         Each value is clamped to ``MIN_INTERVAL_SEC`` .. ``interval_sec * MAX_DWELL_FACTOR``.
         Returns what was applied, keyed by the configured point name.
         """
+        ttl = float(ttl_sec)
+        if not math.isfinite(ttl):
+            raise ValueError("dwell ttl_sec must be finite")
         clock = time.monotonic() if now is None else now
         with self._lock:
             known = {point.name.casefold(): point.name for point in self._points}
             high = self.interval_sec * MAX_DWELL_FACTOR
-            applied = {
-                known[key.strip().casefold()]: min(high, max(MIN_INTERVAL_SEC, float(value)))
-                for key, value in dwell.items() if key.strip().casefold() in known
-            }
+            applied: dict[str, float] = {}
+            for key, value in dwell.items():
+                norm = key.strip().casefold()
+                if norm not in known:
+                    continue
+                val = float(value)
+                if not math.isfinite(val):
+                    raise ValueError("dwell value must be finite")
+                applied[known[norm]] = min(high, max(MIN_INTERVAL_SEC, val))
             self._dwell_override = {name.casefold(): value for name, value in applied.items()}
-            self._dwell_until = clock + ttl_sec if applied else 0.0
+            self._dwell_until = clock + max(0.0, ttl) if applied else 0.0
             return applied
 
     def dwell_override(self, *, now: float | None = None) -> dict[str, float]:
@@ -229,13 +244,14 @@ class SentryPatrol:
 
     def snapshot(self) -> SentrySnapshot:
         with self._lock:
+            now = time.monotonic()
             return SentrySnapshot(
                 self._enabled, self._state, self._point,
                 tuple(point.name for point in self._points), self._next_move_at,
                 self._last_error, self._moves,
-                max(0.0, self._hold_until - time.monotonic()), self._hold_reason,
-                dict(self._dwell_override) if time.monotonic() < self._dwell_until else {},
-                max(0.0, self._dwell_until - time.monotonic()),
+                max(0.0, self._hold_until - now), self._hold_reason,
+                dict(self._dwell_override) if now < self._dwell_until else {},
+                max(0.0, self._dwell_until - now),
                 self._points[self._index % len(self._points)].name if self._points else None,
             )
 

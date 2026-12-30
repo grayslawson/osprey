@@ -68,7 +68,7 @@ def describe(datagram: bytes, sender: str) -> dict[str, object] | None:
 
 
 def _collect(sock: socket.socket, seconds: float, resend: Iterable[tuple[str, int]],
-             limit: int = MAX_DEVICES) -> dict[str, dict[str, object]]:
+             limit: int = MAX_DEVICES, *, only_sender: str | None = None) -> dict[str, dict[str, object]]:
     targets = tuple(resend)
     found: dict[str, dict[str, object]] = {}
     deadline = time.monotonic() + seconds
@@ -91,6 +91,8 @@ def _collect(sock: socket.socket, seconds: float, resend: Iterable[tuple[str, in
             continue
         except OSError:
             break
+        if only_sender is not None and sender != only_sender:
+            continue
         camera = describe(datagram, sender)
         if camera is not None:
             found[str(camera["mac"])] = camera
@@ -145,5 +147,5 @@ def probe(ip: str, seconds: float = PROBE_SEC, port: int = wire.PORT) -> dict[st
     """Ask one address directly; the camera at ``ip``, or None if nothing answered."""
     address = str(ipaddress.IPv4Address(ip))
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:  # the first send binds a free port
-        found = _collect(sock, seconds, [(address, port)], limit=1)
+        found = _collect(sock, seconds, [(address, port)], limit=1, only_sender=address)
     return next(iter(found.values()), None)

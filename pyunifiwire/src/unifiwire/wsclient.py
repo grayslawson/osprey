@@ -128,6 +128,7 @@ def tls_context(certificate: Path | None) -> ssl.SSLContext:
     Ours is presented as a client certificate: the controller asks for one.
     """
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     if certificate is not None:
@@ -191,7 +192,11 @@ def connect(
     """Dial the controller and complete the upgrade."""
     key = client_key()
     raw = socket.create_connection((host, port), timeout=timeout)
-    sock = tls_context(certificate).wrap_socket(raw)
+    try:
+        sock = tls_context(certificate).wrap_socket(raw)
+    except Exception:
+        raw.close()
+        raise
     try:
         sock.sendall(
             upgrade_request(

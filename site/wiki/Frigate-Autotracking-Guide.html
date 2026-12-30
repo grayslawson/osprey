@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frigate Autotracking Guide · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey exposes your UniFi G5 PTZ as a standard ONVIF camera with zero-transcode RTSP streams. Frigate handles detection, recording, retention, and autotracking exactly as it would with any native ONVIF PTZ camera. The se…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html" class="active">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Frigate-Autotracking-Guide.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Frigate-Autotracking-Guide.md">Edit on GitHub</a></div><h1 id="frigate-autotracking-guide">Frigate Autotracking Guide</h1>
+<p>Osprey exposes your UniFi G5 PTZ as a standard ONVIF camera with zero-transcode RTSP streams. Frigate handles detection, recording, retention, and autotracking exactly as it would with any native ONVIF PTZ camera.</p>
+<h2 id="minimal-frigate-camera-block">Minimal Frigate camera block<a class="anchor-link" href="#minimal-frigate-camera-block" aria-label="Link to section">#</a></h2>
+<p>The setup wizard generates this block with your real address and passwords filled in (and can optionally write it to Frigate for you). Manual equivalent:</p>
+<pre><code class="language-yaml">cameras:
+  driveway_ptz:
+    ffmpeg:
+      inputs:
+        - path: rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video1
+          roles: [record]
+        - path: rtsp://osprey:RTSP_PASSWORD@192.0.2.10:8554/video3
+          roles: [detect]
+    detect:
+      width: 640
+      height: 360
+    zones:
+      ptz_viewport:
+        coordinates: 0,0,1,0,1,1,0,1
+    onvif:
+      host: 192.0.2.10
+      port: 8000
+      user: frigate
+      password: ONVIF_PASSWORD
+      tls_insecure: false
+      autotracking:
+        enabled: true
+        track: [person]
+        required_zones: [ptz_viewport]
+        return_preset: home</code></pre>
+<div class="callout warn"><strong>Important:</strong> <span>Keep <code>onvif.tls_insecure: false</code>. Frigate interprets <code>true</code> as "skip WS-Security PasswordDigest", and Osprey rejects unauthenticated calls in secure mode.</span></div>
+<h2 id="track-resolutions-and-codecs">Track resolutions and codecs<a class="anchor-link" href="#track-resolutions-and-codecs" aria-label="Link to section">#</a></h2>
+<p>Osprey arms up to three native camera encoder streams without transcoding:</p>
+<table><thead><tr><th>Track</th><th>Resolution</th><th>Default (Container / NixOS / Wheel)</th><th>Default (Home Assistant App)</th></tr></thead><tbody><tr><td><code>video1</code></td><td><code>2688×1512</code></td><td>H.264</td><td>H.264</td></tr><tr><td><code>video2</code></td><td><code>1280×720</code></td><td>H.264</td><td>H.265</td></tr><tr><td><code>video3</code></td><td><code>640×360</code></td><td>H.264</td><td>Not armed by default</td></tr></tbody></table>
+<p>Keep <strong>at least one H.264 track</strong> active: Home Assistant's ONVIF integration refuses H.265-only devices, and browser WebCodecs live view uses H.264 directly at full resolution. H.265 saves recording storage and works well for Frigate <code>record</code> once you verify your client player supports it.</p>
+<h2 id="presets-and-the-home-rule">Presets and the <code>home</code> rule<a class="anchor-link" href="#presets-and-the-home-rule" aria-label="Link to section">#</a></h2>
+<ul><li>On first confirmed motor position, Osprey automatically creates a <code>home</code> preset (disable with <code>ptz.auto_home: false</code>).</li><li>Frigate caches the ONVIF preset list at startup and <strong>lowercases</strong> preset names. Use distinct lowercase tokens such as <code>home</code>, <code>front-door</code>, <code>driveway</code>, and <code>lower-gate</code>.</li><li>After adding or renaming presets in Osprey, restart Frigate (or re-save its camera ONVIF config) so Frigate reloads the list.</li></ul>
+<h2 id="calibration">Calibration<a class="anchor-link" href="#calibration" aria-label="Link to section">#</a></h2>
+<p>Frigate needs <code>movement_weights</code> to predict where a moving person will land after a pan/tilt step:</p>
+<ol><li>Stop any active <a href="../docs/sentry.html">Sentry patrol</a>.</li><li>Ensure no person moves the camera from the console, MQTT, or another client.</li><li>Verify the <code>home</code> preset exists and is clear of obstructions.</li><li>Temporarily enable:</li></ol>
+<pre><code class="language-yaml">onvif:
+  autotracking:
+    calibrate_on_startup: true</code></pre>
+<ol><li>Start Frigate, watch it run small pan/tilt probes and save <code>movement_weights</code>, then immediately set <code>calibrate_on_startup: false</code>.</li><li>Recalibrate any time you change <code>ptz.max_speed</code>.</li></ol>
+<div class="callout info"><strong>Tip:</strong> <span>Track <code>person</code> only when running a patrol. Frigate lacks label priority and will lock onto a parked <code>car</code> inside <code>required_zones</code>, holding the camera for minutes while people walk past.</span></div>
+<h2 id="arbitration-and-manual-hold">Arbitration and manual hold<a class="anchor-link" href="#arbitration-and-manual-hold" aria-label="Link to section">#</a></h2>
+<p>Osprey identifies Frigate by its ONVIF username (<code>frigate</code> by default, or any name listed in <code>ptz.autotrack_users</code>).</p>
+<ul><li>Credentials created before <code>0.9.0b7</code> used <code>osprey</code> as the ONVIF user. Rename it to <code>frigate</code> (or add <code>osprey</code> to <code>ptz.autotrack_users</code>) so Frigate's own moves do not trigger a manual hold against itself.</li><li>Whenever a human operator pans from the console, MQTT, or a non-autotracker ONVIF user, Osprey holds back Frigate PTZ commands for <code>ptz.manual_hold_sec</code> (default <code>30</code> seconds), then resumes autotracking smoothly.</li><li>Check the header <strong>Lease Pill</strong> in the Osprey Console (<code>Free</code>, <code>Sentry</code>, <code>Assist</code>, <code>Hand control, N s</code>, or <code>Frigate tracking</code>) to verify who owns the head at any moment.</li></ul>
+<h2 id="full-reference">Full reference<a class="anchor-link" href="#full-reference" aria-label="Link to section">#</a></h2>
+<ul><li><a href="../docs/frigate-integration.html">Frigate Integration (<code>docs/frigate-integration.md</code>)</a></li><li><a href="../docs/sentry.html">Sentry Patrol (<code>docs/sentry.md</code>)</a></li><li><a href="../docs/frigate-connection.html">Frigate Connection Settings (<code>docs/frigate-connection.md</code>)</a></li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

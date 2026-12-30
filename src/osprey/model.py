@@ -7,6 +7,7 @@ this and not on each other.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -64,6 +65,8 @@ class AxisRange:
         return -out if self.invert else out
 
     def from_normalised(self, value: float) -> int:
+        if not math.isfinite(value):
+            raise ValueError("normalised axis value must be finite")
         v = -value if self.invert else value
         unit = (max(-1.0, min(1.0, v)) + 1.0) / 2.0
         return self.clamp(round(self.minimum + unit * (self.maximum - self.minimum)))
@@ -311,11 +314,16 @@ class Motion:
         """Open a PTZ socket and return whether it replaced an earlier socket."""
         with self._lock:
             reconnecting = self._connected_once
-        if reconnecting:
-            self.reconnect()
-        else:
-            self.connect()
-        return reconnecting
+            self.available = True
+            self._connected_once = True
+            if reconnecting:
+                self._release(None)
+                self._error = "awaiting PTZ state"
+                self._needs_poll = True
+                self.updated_at = time.time()
+            else:
+                self._error = None
+            return reconnecting
 
     def reconnect(self) -> None:
         """Discard an in-flight command when a new PTZ socket takes custody.

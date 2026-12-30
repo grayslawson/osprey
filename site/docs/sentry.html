@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sentry patrol · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Sentry moves an idle PTZ camera through a list of presets on a timer, so it covers more ground than one fixed view. When Frigate starts autotracking or a person takes control, the patrol stands down. When they let go, it…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html" class="active">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/sentry.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/sentry.md">Edit on GitHub</a></div><h1 id="sentry-patrol">Sentry patrol</h1>
+<p>Sentry moves an idle PTZ camera through a list of presets on a timer, so it covers more ground than one fixed view. When Frigate starts autotracking or a person takes control, the patrol stands down. When they let go, it carries on from where it was.</p>
+<h2 id="how-a-patrol-runs">How a patrol runs<a class="anchor-link" href="#how-a-patrol-runs" aria-label="Link to section">#</a></h2>
+<p>A patrol is an ordered list of points. Each point is a named preset, from the same table Frigate's <code>return_preset</code> uses. Save the presets first, on the console's <strong>Live</strong> tab, then build the patrol on the <strong>Patrol</strong> tab.</p>
+<p>Every <code>interval_sec</code> the patrol moves to the next point. After the last point it starts again at the first. A point can set its own <code>dwell_sec</code> to stay longer than <code>interval_sec</code>.</p>
+<p>Enabling a patrol does not move the camera at once. The first move comes one interval later.</p>
+<h3 id="when-it-stands-down">When it stands down<a class="anchor-link" href="#when-it-stands-down" aria-label="Link to section">#</a></h3>
+<p>Before each move the patrol checks three things, and waits if any is true:</p>
+<ol><li>An autotracker sent an ONVIF PTZ command within the last <code>tracking_hold_sec</code>.</li><li>A person holds the camera. A command from the console, MQTT, or an ONVIF user that is not an autotracker starts a manual hold of <code>ptz.manual_hold_sec</code>.</li><li>The camera is still moving from another command.</li></ol>
+<p>The same checks run again inside the per-camera movement lease, just before the command goes out. The lease keeps the patrol and MQTT commands from overlapping. Frigate and the console do not take it. They are arbitrated instead: Frigate's moves count as autotracking and a patrol move that is still travelling gives way to them, and the console starts a manual hold.</p>
+<p>A patrol move leaves the head travelling for a few seconds. If an autotracking command arrives in that window, it replaces the patrol move and the patrol stands down. Without this, the first tracking command of a detection would be refused as "camera already moving".</p>
+<p>After a yield the patrol waits out the current dwell and goes on to the next point. It does not restart the tour.</p>
+<p>Each camera has its own points, cadence and speed, and its own lease, so several cameras patrol independently.</p>
+<h2 id="configuration">Configuration<a class="anchor-link" href="#configuration" aria-label="Link to section">#</a></h2>
+<p>Sentry is off by default. The console is the simplest way to set it up. To keep it in your own config file instead (see <a href="installation.html#your-own-configuration-file">installation</a>), use the <code>sentry</code> block of <code>osprey.json</code>:</p>
+<pre><code class="language-json">{
+  &quot;sentry&quot;: {
+    &quot;enabled&quot;: true,
+    &quot;interval_sec&quot;: 45,
+    &quot;speed&quot;: 1000,
+    &quot;tracking_hold_sec&quot;: 120,
+    &quot;cameras&quot;: {
+      &quot;AABBCCDDEEFF&quot;: {
+        &quot;points&quot;: [
+          {&quot;name&quot;: &quot;driveway&quot;, &quot;dwell_sec&quot;: 20},
+          {&quot;name&quot;: &quot;gate&quot;},
+          {&quot;name&quot;: &quot;home&quot;}
+        ]
+      }
+    }
+  }
+}</code></pre>
+<table><thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>enabled</code></td><td><code>false</code></td><td>Master switch, inherited by each camera.</td></tr><tr><td><code>interval_sec</code></td><td><code>45</code></td><td>Seconds between moves. At least 1.</td></tr><tr><td><code>speed</code></td><td><code>1000</code></td><td>Patrol speed on the G5 scale, 1 to 10000. Values above 1000 are unmeasured on hardware.</td></tr><tr><td><code>tracking_hold_sec</code></td><td><code>120</code></td><td>Seconds after the last autotracking command before the patrol moves again. At least 1. See <a href="#tracking-and-focus-lessons-from-a-real-install">Tracking and focus</a>.</td></tr><tr><td><code>cameras</code></td><td><code>{}</code></td><td>Per-camera settings, keyed by camera MAC.</td></tr></tbody></table>
+<p>A camera entry must list <code>points</code> and may override <code>enabled</code>, <code>interval_sec</code>, <code>speed</code> and <code>tracking_hold_sec</code>. The key is the camera's MAC, because an address can change. Separators are optional: <code>AABBCCDDEEFF</code> and <code>aa:bb:cc:dd:ee:ff</code> name the same camera, and naming it twice is an error. The operator console's camera list shows each MAC.</p>
+<h3 id="runtime-changes-win">Runtime changes win<a class="anchor-link" href="#runtime-changes-win" aria-label="Link to section">#</a></h3>
+<p>Changes made in the console, the API or MQTT are saved to <code>sentry.json</code> next to the control certificate in the state directory, so a running patrol comes back after a restart. A camera listed in <code>sentry.json</code> uses that entry; any other camera uses <code>osprey.json</code>. Removing a patrol through the API records the removal, so it stays removed even if <code>osprey.json</code> still lists it.</p>
+<p>To hand a camera back to <code>osprey.json</code>, delete its entry from <code>sentry.json</code>.</p>
+<h2 id="a-different-view-at-night">A different view at night<a class="anchor-link" href="#a-different-view-at-night" aria-label="Link to section">#</a></h2>
+<p>A point can name a <code>night_preset</code>. While the camera reports <code>NIGHT</code> (its <code>EventIspSceneStatus</code>), the patrol visits that preset instead of the point's own. Use it when the normal view blooms in infrared, for example a wall or gutter next to the camera that the camera's own IR lights up:</p>
+<pre><code class="language-json">{&quot;points&quot;: [{&quot;name&quot;: &quot;BackPorch&quot;, &quot;dwell_sec&quot;: 20, &quot;night_preset&quot;: &quot;BackPorchNight&quot;}, {&quot;name&quot;: &quot;home&quot;}]}</code></pre>
+<ul><li>If the night preset does not exist, or the camera refuses it, the point's normal preset is used, so a typo never stops the patrol.</li><li>A day/night change must hold for 2 minutes before the patrol switches views, so a flickering scene state does not thrash the head. The state is read when a move is due, so a switch takes effect on the first move after the 2 minutes.</li><li>The scene state comes from the camera. The camera's IR level is not adjustable on the G5 PTZ (the camera accepts <code>irLedLevel</code> but the image does not change), which is why a different view is the lever.</li><li>Points without a <code>night_preset</code> behave as before, and the field is accepted by the config file, the REST API, MQTT and the console, where each position has a <strong>Night view</strong> menu.</li></ul>
+<h2 id="pausing-and-reshaping-the-patrol-at-runtime">Pausing and reshaping the patrol at runtime<a class="anchor-link" href="#pausing-and-reshaping-the-patrol-at-runtime" aria-label="Link to section">#</a></h2>
+<p><a href="assist.html">Osprey Assist</a> uses two runtime controls, and any client of the <a href="api.html#osprey-assist-routes">API</a> may too. A hold stands the patrol down for up to 5 minutes, and the state shows <code>assist</code> while it lasts. A dwell override changes how long the patrol stays at named points, for up to a day. Both expire on their own, so a crashed client never leaves the patrol frozen, and neither is saved: <code>sentry.json</code> and your config stay as you set them.</p>
+<h2 id="frigate-zones-and-autotracking">Frigate zones and autotracking<a class="anchor-link" href="#frigate-zones-and-autotracking" aria-label="Link to section">#</a></h2>
+<p>Frigate zones are drawn in frame coordinates. A zone named <code>yard</code> covers part of the picture, and that part is only the yard while the camera is at the position the zone was drawn for.</p>
+<p>Frigate starts autotracking only for objects in <code>required_zones</code>. If that names a place-shaped zone, a patrol can swing the camera onto an object that never triggers tracking. While a patrol is in use, gate autotracking on a zone that covers the whole frame:</p>
+<pre><code class="language-yaml">cameras:
+  ptz:
+    zones:
+      ptz_viewport:
+        friendly_name: Full PTZ viewport
+        coordinates: 0,0,1,0,1,1,0,1
+    onvif:
+      autotracking:
+        enabled: true
+        required_zones:
+          - ptz_viewport</code></pre>
+<p>Frigate needs a non-empty <code>required_zones</code> when autotracking is on, so the zone has to exist. <code>review.alerts.required_zones</code> is a separate setting and can usually stay as it is.</p>
+<p>Frigate's <code>return_preset</code> sends the camera to a preset when it loses the object. On a patrolling camera that preset replaces the current patrol position, and the patrol then moves on to its next point. <code>tracking_hold_sec</code> keeps the two from fighting right after tracking ends.</p>
+<h2 id="tracking-and-focus-lessons-from-a-real-install">Tracking and focus: lessons from a real install<a class="anchor-link" href="#tracking-and-focus-lessons-from-a-real-install" aria-label="Link to section">#</a></h2>
+<p>These come from tuning a G5 PTZ that patrols while Frigate autotracks.</p>
+<ul><li><strong>Autotrack <code>person</code> only.</strong> Frigate locks onto the first tracked label that enters the zone and has no label priority. With <code>car</code> in <code>autotracking.track</code>, every patrol move makes a parked car look like a new object, so Frigate chases it for a minute or more and a person cannot take over. Cars and animals are still detected and recorded; they just do not move the camera.</li><li><strong>Keep <code>tracking_hold_sec</code> well above Frigate's own tail.</strong> Frigate treats a still target as tracked long after its last move and returns the camera to <code>return_preset</code> about 10 seconds after tracking ends. With a short hold the patrol leaves first and Frigate then pulls the camera back. The default is 120 seconds. Lower it only if the camera should resume patrolling quickly after a target.</li><li><strong>Saving a preset does not fix focus.</strong> Measured on a real G5 on 2026-11-30: a preset recall does not apply the stored focus (the value carries over from the previous position and autofocus adjusts a few steps), ISP <code>focusPosition</code> is ignored, and <code>focusMode: manual</code> does not hold focus. The reported raw <code>focus</code> also does not reliably match the lens. If the image is soft for hours, reboot the camera and report it; see <a href="troubleshooting.html#image-soft-for-hours-on-a-g5-ptz">Troubleshooting</a>.</li></ul>
+<h2 id="operator-console">Operator console<a class="anchor-link" href="#operator-console" aria-label="Link to section">#</a></h2>
+<p>The <strong>Patrol</strong> page shows the selected camera's patrol: whether it is configured and running, its state, the current point and the move count. You can enable or disable it, set the interval, speed and tracking hold, and add, remove and reorder points. Point names come from the camera's presets, and free text is accepted for a preset you will add later.</p>
+<table><thead><tr><th>State</th><th>Meaning</th></tr></thead><tbody><tr><td><code>disabled</code></td><td>Not running.</td></tr><tr><td><code>waiting</code></td><td>Enabled, waiting for the next move.</td></tr><tr><td><code>moving</code></td><td>A move went out; the dwell is running.</td></tr><tr><td><code>tracking</code></td><td>An autotracker is driving; the patrol is standing down.</td></tr><tr><td><code>camera_busy</code></td><td>The camera was still moving from another command.</td></tr><tr><td><code>busy</code></td><td>Another producer held the movement lease, or a person holds the camera.</td></tr><tr><td><code>error</code></td><td>The last move failed. The reason is shown beside it.</td></tr></tbody></table>
+<h2 id="rest-api">REST API<a class="anchor-link" href="#rest-api" aria-label="Link to section">#</a></h2>
+<p>Served on the ONVIF port under <code>/api/v1</code>, with the same session cookie and <code>X-CSRF-Token</code> rules as the rest of the <a href="operator-ui.html">operator API</a>. The full route list is in the <a href="api.html">API reference</a>.</p>
+<pre><code class="language-text">GET    /api/v1/sentry                    every camera&#x27;s patrol
+GET    /api/v1/cameras/{cam}/sentry      one camera&#x27;s patrol
+POST   /api/v1/cameras/{cam}/sentry      configure, enable or disable
+DELETE /api/v1/cameras/{cam}/sentry      disable and forget the patrol</code></pre>
+<p>Sign in first. The response's <code>csrf</code> value is the <code>$TOKEN</code> below:</p>
+<pre><code class="language-sh">curl -s --cookie-jar cookies.txt -H &#x27;Content-Type: application/json&#x27; \
+     -d &#x27;{&quot;password&quot;:&quot;ADMIN_PASSWORD&quot;}&#x27; http://192.0.2.10:8000/api/v1/session
+
+curl -s --cookie cookies.txt http://192.0.2.10:8000/api/v1/sentry
+
+curl -s --cookie cookies.txt -H &quot;X-CSRF-Token: $TOKEN&quot; \
+     -H &#x27;Content-Type: application/json&#x27; \
+     -d &#x27;{&quot;enabled&quot;:true,&quot;interval_sec&quot;:45,&quot;points&quot;:[{&quot;name&quot;:&quot;driveway&quot;},{&quot;name&quot;:&quot;gate&quot;}]}&#x27; \
+     http://192.0.2.10:8000/api/v1/cameras/default/sentry</code></pre>
+<p><code>default</code> is the primary camera. With several cameras, use the IDs from <code>GET /api/v1/cameras</code>.</p>
+<h2 id="mqtt">MQTT<a class="anchor-link" href="#mqtt" aria-label="Link to section">#</a></h2>
+<p>The <code>command/sentry</code> topic takes the same fields as the REST body plus <code>camera</code>, a MAC or display name. State is published on <code>state/sentry</code>. See <a href="mqtt.html">MQTT</a>.</p>
+<h2 id="known-limits">Known limits<a class="anchor-link" href="#known-limits" aria-label="Link to section">#</a></h2>
+<ul><li>The patrol runs inside Osprey and stops when Osprey stops. The camera has no fallback of its own.</li><li>A camera that is not adopted yet has no presets, so its patrol waits.</li><li>A point that names a missing preset is reported as an error when the patrol reaches it. The tour does not skip it, so a typo cannot quietly shorten the route.</li><li>Changing a patrol's configuration restarts its tour at the first point.</li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

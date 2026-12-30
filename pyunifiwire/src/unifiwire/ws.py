@@ -109,6 +109,15 @@ def handshake_response(upgrade: Upgrade) -> bytes:
     return ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
 
 
+def _xor_mask(data: bytes, key: bytes) -> bytes:
+    """XOR a WebSocket payload with its 4-byte masking key."""
+    n = len(data)
+    if not n:
+        return b""
+    full = (key * ((n + 3) // 4))[:n]
+    return (int.from_bytes(data, "big") ^ int.from_bytes(full, "big")).to_bytes(n, "big")
+
+
 def encode_frame(payload: bytes, opcode: Opcode = Opcode.BINARY, mask: bool = False) -> bytes:
     out = bytearray([0x80 | int(opcode)])
     length = len(payload)
@@ -124,7 +133,7 @@ def encode_frame(payload: bytes, opcode: Opcode = Opcode.BINARY, mask: bool = Fa
     if mask:
         key = os.urandom(4)
         out += key
-        out += bytes(b ^ key[i % 4] for i, b in enumerate(payload))
+        out += _xor_mask(payload, key)
     else:
         out += payload
     return bytes(out)
@@ -189,7 +198,7 @@ class FrameReader:
                 return None
             body = bytes(buf[cursor : cursor + length])
             if masked:
-                body = bytes(b ^ key[i % 4] for i, b in enumerate(body))
+                body = _xor_mask(body, key)
             del buf[: cursor + length]
             try:
                 opcode = Opcode(raw_opcode)

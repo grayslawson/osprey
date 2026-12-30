@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -187,6 +188,8 @@ class PatrolConfig:
     min_dwell_sec: float = 10.0
     half_life_days: float = 14.0
     max_change_per_cycle: float = 0.5
+    min_suggest_events: int = 5
+    min_suggest_dwell_min: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -379,8 +382,12 @@ def parse_followup(raw: Any) -> FollowupConfig:
                           _num(b, "crop", 0.6, 0.2, 1, w))
 
 
+_PATROL_KEYS = {"mode", "labels", "min_score", "min_dwell_sec", "half_life_days", "max_change_per_cycle",
+                "min_suggest_events", "min_suggest_dwell_min"}
+
+
 def parse_patrol(raw: Any) -> PatrolConfig:
-    b = _only(raw, {"mode", "labels", "min_score", "min_dwell_sec", "half_life_days", "max_change_per_cycle"}, "capabilities.patrol")
+    b = _only(raw, _PATROL_KEYS, "capabilities.patrol")
     w = "capabilities.patrol"
     labels = b.get("labels", PatrolConfig().labels)
     if not isinstance(labels, dict) or not labels or not all(
@@ -389,7 +396,9 @@ def parse_patrol(raw: Any) -> PatrolConfig:
         raise ValueError('"capabilities.patrol.labels" maps a Frigate label to a weight above 0, up to 10')
     return PatrolConfig({k: float(v) for k, v in labels.items()}, _num(b, "min_score", 0.5, 0, 1, w),
                         _num(b, "min_dwell_sec", 10, 1, 600, w), _num(b, "half_life_days", 14, 0.5, 365, w),
-                        _num(b, "max_change_per_cycle", 0.5, 0, 0.9, w))
+                        _num(b, "max_change_per_cycle", 0.5, 0, 0.9, w),
+                        int(_num(b, "min_suggest_events", 5, 0, 10000, w)),
+                        _num(b, "min_suggest_dwell_min", 10.0, 0, 10080, w))
 
 
 def parse_frigate(raw: Any, notify: NotifyConfig, cameras: tuple[str, ...]) -> FrigateIngest | None:
@@ -485,8 +494,7 @@ def parse(raw: Any) -> AssistConfig:
             b = _only(body, _FOLLOWUP_KEYS, "capabilities.followup")
             modes[cap] = _mode(b.get("mode", "off"), "capabilities.followup.mode")
         elif cap == "patrol":
-            b = _only(body, {"mode", "labels", "min_score", "min_dwell_sec", "half_life_days", "max_change_per_cycle"},
-                      "capabilities.patrol")
+            b = _only(body, _PATROL_KEYS, "capabilities.patrol")
             modes[cap] = _mode(b.get("mode", "observe"), "capabilities.patrol.mode")
         else:
             b = _only(body, {"mode"}, f"capabilities.{cap}")
@@ -499,17 +507,29 @@ def parse(raw: Any) -> AssistConfig:
         raise ValueError(f'"capabilities.quality.problems" may list {", ".join(PROBLEMS)}')
     levers = tuple(qraw.get("levers", Quality.levers))
     limits = qraw.get("limits", {})
-    if not isinstance(limits, dict) or not all(isinstance(v, dict) for v in limits.values()):
-        raise ValueError('"capabilities.quality.limits" must map a lever to {lo, hi, step, default}')
-    build_levers(list(levers), {k: {a: float(b) for a, b in v.items()} for k, v in limits.items()})  # validates
+    parsed_limits: dict[str, dict[str, float]] = {}
+    for k, v in limits.items():
+        if not isinstance(v, dict):
+            raise ValueError('"capabilities.quality.limits" must map a lever to {lo, hi, step, default}')
+        entry: dict[str, float] = {}
+        for a, b in v.items():
+            if isinstance(b, bool) or not isinstance(b, (int, float)) or not math.isfinite(b):
+                raise ValueError(f'"capabilities.quality.limits.{k}.{a}" must be a finite number')
+            entry[a] = float(b)
+        parsed_limits[k] = entry
+    build_levers(list(levers), parsed_limits)  # validates
     verify = qraw.get("verify_after_sec", list(Quality.verify_after_sec))
-    if not isinstance(verify, list) or not verify or not all(isinstance(v, (int, float)) and 1 <= v <= 86400 for v in verify):
+    if not isinstance(verify, list) or not verify or not all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and 1 <= v <= 86400 for v in verify):
         raise ValueError('"capabilities.quality.verify_after_sec" must be a list of seconds')
     fire = qraw.get("fire_thresholds", {})
     if not isinstance(fire, dict) or not set(fire) <= set(PROBLEMS):
         raise ValueError('"capabilities.quality.fire_thresholds" keys must be problems')
+    for k, v in fire.items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
+            raise ValueError(f'"capabilities.quality.fire_thresholds.{k}" must be a positive finite number')
     quality = Quality(
-        modes["quality"], problems, levers, {k: {a: float(b) for a, b in v.items()} for k, v in limits.items()},
+        modes["quality"], problems, levers, parsed_limits,
         _num(qraw, "periodic_min", 10, 1, 1440, "capabilities.quality"),
         _num(qraw, "settle_sec", 3, 0, 60, "capabilities.quality"),
         _num(qraw, "isp_settle_sec", 4, 0, 60, "capabilities.quality"),

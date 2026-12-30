@@ -78,6 +78,8 @@ if [ -z "$host" ]; then
     fail 'set --host or OSPREY_HOST so callbacks and advertised URIs are routable'
 elif [ "$host" = 0.0.0.0 ] || [ "$host" = :: ]; then
     fail '--host must be a concrete LAN address, not a wildcard'
+elif [ "$host" = 127.0.0.1 ] || [ "$host" = ::1 ] || [ "$host" = localhost ]; then
+    warn "advertised host is loopback ($host); cameras on the LAN cannot reach it"
 elif command -v python3 >/dev/null 2>&1 && python3 - "$host" <<'PY'
 import ipaddress, re, sys
 value = sys.argv[1]
@@ -102,6 +104,9 @@ from osprey import config
 try:
     value = config.merged(config.load(sys.argv[1]))
     config.validate_runtime(value)
+    config.validate_cameras(value.get("cameras"))
+    from osprey import mqtt_bridge
+    mqtt_bridge.MqttConfig.from_mapping(value.get("mqtt"))
 except (OSError, ValueError, TypeError) as exc:
     print(exc, file=sys.stderr)
     raise SystemExit(1)
@@ -136,8 +141,13 @@ fi
 if command -v ss >/dev/null 2>&1; then
     old_ifs=$IFS; IFS=,
     for port in $ports; do
+        port=$(printf '%s' "$port" | tr -d '[:space:]')
         case "$port" in ''|*[!0-9]*) fail "invalid port in --ports: $port"; continue ;; esac
-        if ss -H -ltn 2>/dev/null | awk -v p=":$port" '$4 ~ p {found=1} END {exit !found}'; then
+        if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+            fail "invalid port in --ports: $port"
+            continue
+        fi
+        if ss -H -ltn 2>/dev/null | awk -v p=":$port" '$4 ~ p "$" {found=1} END {exit !found}'; then
             warn "TCP port $port is already listening"
         else
             ok "TCP port $port is available"

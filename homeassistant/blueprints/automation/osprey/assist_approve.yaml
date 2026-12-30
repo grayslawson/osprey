@@ -55,7 +55,7 @@ blueprint:
           max: 72
           unit_of_measurement: h
 
-mode: queued
+mode: parallel
 max: 10
 
 variables:

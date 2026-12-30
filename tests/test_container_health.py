@@ -51,3 +51,11 @@ def test_health_exit_codes(monkeypatch: pytest.MonkeyPatch, code: int, body: dic
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_health_target_ignores_boolean_config_port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = tmp_path / "osprey.json"
+    cfg.write_text(json.dumps({"ports": {"onvif": True}}))
+    monkeypatch.delenv("OSPREY_HEALTH_PORT", raising=False)
+    monkeypatch.setenv("OSPREY_CONFIG_FILE", str(cfg))
+    assert health.target()[1] == health.DEFAULT_PORT

@@ -17,7 +17,7 @@ $shim = Join-Path $tools 'osprey.ps1'
 param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
 docker compose --project-directory '__TARGET__' -f '__COMPOSE__' @Arguments
 exit $LASTEXITCODE
-'@.Replace('__TARGET__', $target).Replace('__COMPOSE__', $compose) |
+'@.Replace('__TARGET__', $target.Replace("'", "''")).Replace('__COMPOSE__', $compose.Replace("'", "''")) |
   Set-Content -Path $shim -Encoding UTF8
 Install-BinFile -Name 'osprey' -Path $shim
 

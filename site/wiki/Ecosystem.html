@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ecosystem · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey is designed as one clean, focused piece of a modular open-source stack for self-hosted UniFi PTZ cameras and Frigate NVR. The shared UniFi camera wire-protocol library bundled directly under pyunifiwire/. Zero hea…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html" class="active">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Ecosystem.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Ecosystem.md">Edit on GitHub</a></div><h1 id="ecosystem">Ecosystem</h1>
+<p>Osprey is designed as one clean, focused piece of a modular open-source stack for self-hosted UniFi PTZ cameras and Frigate NVR.</p>
+<h2 id="core-companion-projects">Core &amp; companion projects<a class="anchor-link" href="#core-companion-projects" aria-label="Link to section">#</a></h2>
+<h3 id="pyunifiwire"><a href="https://github.com/rjmotion/pyunifiwire"><code>pyunifiwire</code></a><a class="anchor-link" href="#pyunifiwire" aria-label="Link to section">#</a></h3>
+<p>The shared UniFi camera wire-protocol library bundled directly under <code>pyunifiwire/</code>. Zero heavy dependencies; implements:</p>
+<ul><li>UDP <code>10001</code> TLV discovery encoding/decoding</li><li>WebSocket <code>secure_transfer</code> and <code>ptz1</code> framing &amp; JSON envelopes</li><li><code>extendedFlv</code> demuxing (20-byte trailer, HEVC codec id <code>8</code>, H.264 id <code>7</code>)</li><li>Annex-B NAL parameter-set extraction and stream state helpers</li></ul>
+<h3 id="raptor-vision"><a href="https://github.com/grayslawson/raptor-vision"><code>raptor-vision</code></a><a class="anchor-link" href="#raptor-vision" aria-label="Link to section">#</a></h3>
+<p>The shared MIT-licensed scene-understanding library vendored cleanly under <code>src/osprey/third_party/raptor_vision/</code> (stdlib + Pillow only, zero runtime network fetches). Powers:</p>
+<ul><li>Unified 16-class outdoor vocabulary (<code>door</code>, <code>gate</code>, <code>driveway</code>, <code>path</code>, <code>street</code>, <code>sidewalk</code>, <code>yard</code>, <code>porch</code>, <code>fence_line</code>, <code>sky</code>, <code>wall_eaves</code>, <code>foliage</code>, <code>glare_source</code>, <code>timestamp</code>, <code>neighbour</code>, <code>other</code>)</li><li>Whole-picture polygon labelling (chat vision models with fallback chains) and tile labelling (decisions models)</li><li>Local rules floor (sky, foliage, glare)</li><li>Interest scoring (<code>0.45 * prior + 0.25 * model + 0.30 * heat</code>)</li><li>Shared <code>frigate.Writer</code> with backup, version check, lock guard, and read-back</li></ul>
+<h3 id="kestrel">Kestrel<a class="anchor-link" href="#kestrel" aria-label="Link to section">#</a></h3>
+<p>Companion sidecar for Frigate zone management across any camera. When paired with Osprey:</p>
+<ul><li>Reads per-preset zone proposals from <code>GET /survey/frigate.json</code> using the read-only <code>listen.link_token_file</code> token.</li><li>Receives preset arrival/change events via <code>GET /arrival</code> or MQTT <code>preset_arrival</code>.</li><li>Feeds event heat back into Survey (<code>survey.frigate.heat_from: kestrel</code>).</li><li>Accepts privacy mask offers (<code>survey.frigate.offer_url</code>) for Frigate sync.</li></ul>
+<h3 id="osprey-assist-survey">Osprey Assist &amp; Survey<a class="anchor-link" href="#osprey-assist-survey" aria-label="Link to section">#</a></h3>
+<p>Built directly into the same container image and wheel as an optional second process (<code>docker compose --profile assist</code>). Never required for core PTZ or RTSP operation; ships local rules by default and supports optional chat or decisions AI providers.</p>
+<h2 id="integration-distribution-targets">Integration &amp; distribution targets<a class="anchor-link" href="#integration-distribution-targets" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Target</th><th>Repo / Location</th><th>Highlights</th></tr></thead><tbody><tr><td><strong>Home Assistant Add-on</strong></td><td><code>grayslawson/osprey-ha-apps</code></td><td>Native ingress, MQTT discovery, optional Assist toggle, phone approval blueprint</td></tr><tr><td><strong>NixOS Flake</strong></td><td><code>flake.nix</code> (<code>nixosModules.default</code>)</td><td>Hardened <code>DynamicUser</code> systemd units (score <code>1.2</code>), <code>LoadCredential</code> secrets, VM test</td></tr><tr><td><strong>Proxmox VE</strong></td><td><code>packaging/proxmox/</code> &amp; <code>scripts/proxmox-install.sh</code></td><td>Docker/Podman guest installer + pending native Debian 13 LXC scripts</td></tr><tr><td><strong>Container Image</strong></td><td><code>ghcr.io/grayslawson/osprey</code></td><td><code>linux/amd64</code> + <code>linux/arm64</code>, keyless cosign signed</td></tr><tr><td><strong>Python Wheel</strong></td><td>GitHub Release (<code>osprey-ptz</code>)</td><td>Python 3.13 wheel with optional <code>[assist]</code> and <code>[validate]</code> extras</td></tr><tr><td><strong>CLI Launchers</strong></td><td>Homebrew, Chocolatey, npm</td><td><code>osprey doctor</code> diagnostics and release Compose bootstrap</td></tr></tbody></table>
+<h2 id="architecture-relationship">Architecture relationship<a class="anchor-link" href="#architecture-relationship" aria-label="Link to section">#</a></h2>
+<div class="mermaid">flowchart TB
+  wire[&quot;pyunifiwire (Wire Protocol)&quot;] --&gt; osprey[&quot;Osprey Controller&quot;]
+  rv[&quot;raptor-vision (Scene Layer)&quot;] --&gt; assist[&quot;Osprey Assist &amp; Survey&quot;]
+  rv --&gt; kestrel[&quot;Kestrel (Zone Sidecar)&quot;]
+  osprey &lt;--&gt; assist
+  assist &lt;--&gt; kestrel
+  osprey --&gt; frigate[&quot;Frigate NVR&quot;]
+  osprey --&gt; protect[&quot;UniFi Protect (Media-only)&quot;]
+  osprey --&gt; ha[&quot;Home Assistant &amp; MQTT&quot;]</div>
+<h2 id="attribution">Attribution<a class="anchor-link" href="#attribution" aria-label="Link to section">#</a></h2>
+<p>Osprey is an independent open-source project licensed under MIT. See <a href="../docs/README.html"><code>NOTICE</code></a> for upstream attribution. UniFi and UniFi Protect are trademarks of Ubiquiti Inc.</p>
+<script type="module">import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";const theme = document.documentElement.getAttribute("data-theme") === "light" ? "default" : "dark";mermaid.initialize({ startOnLoad: true, theme });</script></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

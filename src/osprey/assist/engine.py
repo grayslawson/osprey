@@ -121,6 +121,7 @@ class Engine:
         self.book = Baselines(store)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._xy_lock = threading.Lock()
         self._last_cleanup = 0.0
         self.version = _v.get_version()
         self._arrival_cbs: list[Callable[[dict[str, Any]], None]] = []
@@ -187,6 +188,7 @@ class Engine:
         self._stop.set()
         if self.frigate is not None:
             self.frigate.stop()
+        self.followup.close()
         if self._thread is not None:
             self._thread.join(timeout=5)
 
@@ -500,7 +502,7 @@ class Engine:
             self._publish_sample(cs.id, preset, metrics)
             if not findings:
                 self.book.learn(cs.id, preset, scene, hour, metrics)
-            night_presets = self._night_presets(cs)
+            night_presets = self._night_presets(cs, sentry)
             rules = self._rules_diagnosis(cs, preset, scene, findings, night_presets)
             task = self.decider.tasks.get("quality.diagnose")
             diag = rules or Diagnosis("ok", 1.0, "rules")
@@ -568,8 +570,9 @@ class Engine:
         return bool(self.store.get(f"mute:{cs.id}:{preset}:{problem}", False) or self.store.get(f"mute:{cs.id}:{preset}:*", False)
                     or until > self.clock())
 
-    def _night_presets(self, cs: _Cam) -> set[str]:
-        cfg = (cs.camera.sentry().get("config") or {}).get("points") or []
+    def _night_presets(self, cs: _Cam, sentry: dict[str, Any] | None = None) -> set[str]:
+        source = sentry if sentry is not None else cs.camera.sentry()
+        cfg = (source.get("config") or {}).get("points") or []
         return {str(p["night_preset"]).casefold() for p in cfg if p.get("night_preset")}
 
     def _rules_diagnosis(self, cs: _Cam, preset: str, scene: str, findings: list[Finding],
@@ -618,10 +621,11 @@ class Engine:
             if fcam != ev.camera or parked is None:
                 continue   # not parked at a preset right now, or Frigate has the head
             key = f"xy_seen:{cam}"
-            seen: list[str] = self.store.get(key, [])
-            if ev.id in seen:
-                continue
-            self.store.put(key, [*seen[-200:], ev.id])
+            with self._xy_lock:
+                seen: list[str] = self.store.get(key, [])
+                if ev.id in seen:
+                    continue
+                self.store.put(key, [*seen[-200:], ev.id])
             cx, cy, _ = box_geometry(ev.box, size)
             self.store.add_people_xy(cam, parked, ev.ts, ev.id, cx, cy)
 
@@ -1154,8 +1158,13 @@ class Engine:
             m = metrics_mod.compute(frame)
             verdict = self._judge(row, frame, m)
             target, lower = TARGET[row["problem"]]
-            before_v = float(row["metrics"][target])
-            gain = self._gain(before_v, float(getattr(m, target)), lower)
+            aim_applied = (row.get("applied") or {}).get("aim") or {}
+            is_aim = row["problem"] == "aim"
+            before_v = (float(aim_applied["sharp_before"])
+                        if is_aim and "sharp_before" in aim_applied
+                        else float(row["metrics"][target]))
+            after_v = float(getattr(m, target))
+            gain = self._gain(before_v, after_v, lower)
             guard_bad = any(
                 self._gain(float(row["metrics"][g]), float(getattr(m, g)), g in ("noise", "clip_hi", "clip_lo"))
                 < -self.cfg.quality.max_regress
@@ -1163,13 +1172,16 @@ class Engine:
                 for g in GUARDS[row["problem"]])
             rest = due[1:]
             worse = verdict is not None and verdict.better == "before" and verdict.confidence >= 0.7
-            if gain < self.cfg.quality.min_gain or guard_bad or worse:
-                why = "judged worse" if worse else "a guard metric got worse" if guard_bad else "not better enough"
-                self.revert(row["id"], why, principal="assist", outcome={"verdict": "worse" if worse or guard_bad else "same",
-                                                                         "target_before": before_v, "target_after": float(getattr(m, target))})
+            failed_target = after_v < before_v * AIM_SHARP_KEEP if is_aim else gain < self.cfg.quality.min_gain
+            if failed_target or guard_bad or worse:
+                why = ("judged worse" if worse else "a guard metric got worse" if guard_bad
+                       else "the picture got softer" if is_aim else "not better enough")
+                self.revert(row["id"], why, principal="assist", outcome={
+                    "verdict": "worse" if worse or guard_bad or is_aim else "same",
+                    "target_before": before_v, "target_after": after_v})
             elif not rest:
                 self._finish(row["id"], keep=True, reason="held up", outcome={
-                    "verdict": "better", "target_before": before_v, "target_after": float(getattr(m, target))})
+                    "verdict": "better", "target_before": before_v, "target_after": after_v})
             else:
                 self.store.update_decision(row["id"], body={"verify_due": rest})
 

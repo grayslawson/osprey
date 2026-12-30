@@ -84,7 +84,7 @@ def script_tag(name: str) -> bytes:
     encoded = name.encode()
     body = (
         b"\x02\x00\x0conMetaData"
-        + b"streamName"
+        + b"\x00\x0astreamName"
         + b"\x02"
         + len(encoded).to_bytes(2, "big")
         + encoded

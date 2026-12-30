@@ -222,7 +222,9 @@ class SmartPatrol:
         kept = self.engine.store.get(f"patrol_keep:{cam}") or {}
         keep = kept.get("points", {}) if now < float(kept.get("until", 0)) else {}
         dwell = allocate(base, shares, self.cfg.min_dwell_sec, self.cfg.max_change_per_cycle, keep)
+        dwell_minutes = sum(max(0.0, end - start) / 60.0 for _, start, end in visits)
         return {"ts": now, "context": {"scene": ctx[0], "block": ctx[1], "weekend": ctx[2]}, "base": base, "dwell": dwell,
+                "evidence": {"events": len(events), "visits": len(visits), "dwell_min": round(dwell_minutes, 2)},
                 "posterior": {p: {"rate_per_min": round(a / b, 4), "events": round(a, 2), "minutes": round(b, 2)}
                               for p, (a, b) in post.items()}}
 
@@ -255,10 +257,18 @@ class SmartPatrol:
         rows.append({**plan, "outcome": outcome})
         store.put(f"patrol_log:{cam}", rows[-LOG_KEEP:])
 
+    def _has_evidence(self, plan: dict[str, Any]) -> bool:
+        ev = plan.get("evidence") or {}
+        events = int(ev.get("events", 0))
+        dwell_min = float(ev.get("dwell_min", 0.0))
+        return events >= self.cfg.min_suggest_events and dwell_min >= self.cfg.min_suggest_dwell_min
+
     def _suggest(self, cs: _Cam, plan: dict[str, Any]) -> None:
         eng = self.engine
         store = eng.store
         now = eng.clock()
+        if not self._has_evidence(plan):
+            return
         if now - float(store.get(f"patrol_suggested_at:{cs.id}", 0)) < SUGGEST_EVERY_SEC:
             return
         moved = {p: (plan["dwell"][p] - b) / b for p, b in plan["base"].items()}

@@ -1,0 +1,247 @@
+name: Daily Issue Autofix
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Optional specific open issue number to target"
+        required: false
+        type: string
+      dry_run:
+        description: "Skip pushing branch, opening PR, and enabling auto-merge"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+
+concurrency:
+  group: daily-issue-autofix
+  cancel-in-progress: false
+
+jobs:
+  autofix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      TARGET_ISSUE: ${{ github.event.inputs.issue_number || '' }}
+      DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+    steps:
+      - name: Check AI CLI secret availability
+        id: check_ai
+        run: |
+          provider=""
+          if [ -n "${ANTHROPIC_API_KEY}" ]; then
+            provider="anthropic"
+          elif [ -n "${OPENAI_API_KEY}" ]; then
+            provider="openai"
+          elif [ -n "${GEMINI_API_KEY}" ]; then
+            provider="gemini"
+          fi
+          echo "provider=${provider}" >> "$GITHUB_OUTPUT"
+          if [ -z "$provider" ]; then
+            echo "### Daily Issue Autofix skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "No AI provider secret (ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY) is configured. Leaving CI green." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check out repository
+        if: steps.check_ai.outputs.provider != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.13
+        if: steps.check_ai.outputs.provider != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - name: Install validation dependencies
+        if: steps.check_ai.outputs.provider != ''
+        run: |
+          python -m pip install --upgrade "pip==25.1.1"
+          python -m pip install -r requirements-ci.txt -e pyunifiwire
+
+      - name: Select eligible open issue
+        id: pick
+        if: steps.check_ai.outputs.provider != ''
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          target = os.environ.get("TARGET_ISSUE", "").strip()
+
+          def gh_json(args):
+              out = subprocess.check_output(["gh", *args], text=True)
+              return json.loads(out)
+
+          candidates = []
+          if target:
+              if not target.isdigit():
+                  raise SystemExit(f"Invalid issue_number: {target!r}")
+              candidates.append(gh_json(["issue", "view", target, "--repo", repo, "--json", "number,title,body,state,labels"]))
+          else:
+              seen = set()
+              for label in ("telemetry-auto", "autofix-ready"):
+                  items = gh_json([
+                      "issue", "list",
+                      "--repo", repo,
+                      "--state", "open",
+                      "--label", label,
+                      "--limit", "20",
+                      "--json", "number,title,body,state,labels",
+                  ])
+                  for it in items:
+                      num = it["number"]
+                      if num not in seen:
+                          seen.add(num)
+                          candidates.append(it)
+
+          open_prs = gh_json([
+              "pr", "list",
+              "--repo", repo,
+              "--state", "open",
+              "--limit", "100",
+              "--json", "headRefName,body",
+          ])
+          pr_branches = {p.get("headRefName", "") for p in open_prs}
+          pr_bodies = "\n".join(p.get("body") or "" for p in open_prs)
+
+          chosen = None
+          for issue in candidates:
+              if str(issue.get("state", "")).lower() != "open":
+                  continue
+              num = int(issue["number"])
+              branch = f"autofix/issue-{num}"
+              if branch in pr_branches or f"Fixes #{num}" in pr_bodies or f"Closes #{num}" in pr_bodies:
+                  continue
+              chosen = issue
+              break
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          if chosen is None:
+              with open(out_path, "a", encoding="utf-8") as fh:
+                  fh.write("found=false\n")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+                  fh.write("### Daily Issue Autofix\nNo eligible open `telemetry-auto` or `autofix-ready` issues without an existing PR.\n")
+              sys.exit(0)
+
+          with open("/tmp/autofix-issue.json", "w", encoding="utf-8") as fh:
+              json.dump(chosen, fh)
+          with open(out_path, "a", encoding="utf-8") as fh:
+              fh.write("found=true\n")
+              fh.write(f"issue_number={chosen['number']}\n")
+              fh.write(f"branch=autofix/issue-{chosen['number']}\n")
+          PY
+
+      - name: Create autofix branch and run AI coding CLI
+        id: agent
+        if: steps.check_ai.outputs.provider != '' && steps.pick.outputs.found == 'true'
+        env:
+          PROVIDER: ${{ steps.check_ai.outputs.provider }}
+          ISSUE_NUMBER: ${{ steps.pick.outputs.issue_number }}
+          BRANCH_NAME: ${{ steps.pick.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git checkout -b "${BRANCH_NAME}"
+          python3 - <<'PY'
+          import json
+          with open("/tmp/autofix-issue.json", "r", encoding="utf-8") as fh:
+              issue = json.load(fh)
+          prompt = (
+              f"Fix GitHub issue #{issue['number']} in this repository.\n\n"
+              f"Title: {issue.get('title', '')}\n\n"
+              f"Body:\n{issue.get('body', '')}\n\n"
+              "Constraints:\n"
+              "- Make the smallest safe fix and add/update targeted unit tests.\n"
+              "- Follow AGENTS.md rules and do not introduce secrets or private identifiers.\n"
+              "- Do not run git commit or git push.\n"
+          )
+          with open("/tmp/autofix-prompt.txt", "w", encoding="utf-8") as fh:
+              fh.write(prompt)
+          PY
+
+          case "${PROVIDER}" in
+            anthropic)
+              if command -v claude >/dev/null 2>&1; then
+                claude -p "$(cat /tmp/autofix-prompt.txt)"
+              else
+                echo "claude CLI not installed on runner; skipping." >> "$GITHUB_STEP_SUMMARY"
+                echo "ran=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              ;;
+            openai)
+              if command -v codex >/dev/null 2>&1; then
+                codex exec "$(cat /tmp/autofix-prompt.txt)"
+              else
+                echo "codex CLI not installed on runner; skipping." >> "$GITHUB_STEP_SUMMARY"
+                echo "ran=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              ;;
+            gemini)
+              if command -v gemini >/dev/null 2>&1; then
+                gemini -p "$(cat /tmp/autofix-prompt.txt)"
+              else
+                echo "gemini CLI not installed on runner; skipping." >> "$GITHUB_STEP_SUMMARY"
+                echo "ran=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              ;;
+          esac
+
+          rm -f /tmp/autofix-prompt.txt /tmp/autofix-issue.json
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No file changes produced for issue #${ISSUE_NUMBER}." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ran=true" >> "$GITHUB_OUTPUT"
+
+      - name: Validate fix against repository gates
+        if: steps.agent.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          ruff check .
+          python -m pytest -q tests
+          sh scripts/validate-repo.sh
+
+      - name: Commit, push, open PR, and enable auto-merge
+        if: steps.agent.outputs.changed == 'true' && env.DRY_RUN != 'true'
+        env:
+          ISSUE_NUMBER: ${{ steps.pick.outputs.issue_number }}
+          BRANCH_NAME: ${{ steps.pick.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "osprey-autofix[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: resolve issue #${ISSUE_NUMBER} (autofix)"
+          git push -u origin "${BRANCH_NAME}"
+
+          PR_URL="$(gh pr create \
+            --base main \
+            --head "${BRANCH_NAME}" \
+            --title "fix: resolve #${ISSUE_NUMBER}" \
+            --body "Automated fix for #${ISSUE_NUMBER}.\n\nFixes #${ISSUE_NUMBER}\n\nValidated with \`ruff check .\`, \`python -m pytest -q tests\`, and \`sh scripts/validate-repo.sh\`.")"
+          echo "Opened PR: ${PR_URL}" >> "$GITHUB_STEP_SUMMARY"
+          gh pr merge --auto --squash "${PR_URL}"

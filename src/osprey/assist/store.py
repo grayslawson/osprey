@@ -8,6 +8,7 @@ averages in these tables, so a decision can be replayed from them.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import secrets
@@ -264,8 +265,11 @@ class Store:
     def exemplars_near(self, camera: str, preset: str, features: dict[str, Any], k: int = 3) -> list[dict[str, Any]]:
         """The k closest remembered decisions by picture measurements, the same preset first."""
         def distance(other: dict[str, Any]) -> float:
-            keys = [key for key in features if isinstance(features[key], (int, float)) and key in other]
-            return float(sum(abs(features[key] - other[key]) / (abs(features[key]) + abs(other[key]) + 1e-6) for key in keys) / max(1, len(keys)))
+            keys = [key for key in features if isinstance(features[key], (int, float)) and not isinstance(features[key], bool)
+                    and key in other and isinstance(other[key], (int, float)) and not isinstance(other[key], bool)]
+            if not keys:
+                return 1.0
+            return float(sum(abs(features[key] - other[key]) / (abs(features[key]) + abs(other[key]) + 1e-6) for key in keys) / len(keys))
         return sorted(self.exemplars(camera), key=lambda e: (e["preset"] != preset, distance(e["features"])))[:k]
 
     def last_feedback(self, decision_id: int) -> dict[str, Any] | None:
@@ -366,6 +370,8 @@ class Store:
         A trend is ``points`` averages over the window, oldest first, ``None`` where nothing was
         sampled. Reads at most 50,000 rows, so a long window on a busy camera is a sample, not all.
         """
+        if days <= 0 or points < 1:
+            raise ValueError("days and points must be positive")
         now = self.clock()
         start = now - days * 86400
         width = (now - start) / points
@@ -394,7 +400,7 @@ class Store:
             d["series"][min(points - 1, int((v["start"] - start) / width))] += max(0.0, v["end"] - v["start"])
         patrol = [{"point": k, "visits": d["visits"], "seconds": round(d["seconds"], 1), "series": [round(x, 1) for x in d["series"]]}
                   for k, d in sorted(dwell.items(), key=lambda kv: -kv[1]["seconds"])]
-        days_back = max(1, int(days))
+        days_back = max(1, math.ceil(days))
         by_day = [{"day": time.strftime("%Y-%m-%d", time.localtime(r["d"] * 86400)), "calls": r["calls"], "cost": r["cost"] or 0.0,
                    "errors": r["errors"]}
                   for r in self._fetchall("SELECT CAST(ts/86400 AS INTEGER) AS d, COUNT(*) AS calls, SUM(cost) AS cost, "
@@ -421,32 +427,24 @@ class Store:
                                   (cutoff, cutoff)):
             keep |= {n for n in (row["before_frame"], row["after_frame"]) if n}
         removed = 0
-        entries: list[tuple[float, Path]] = []
+        entries: list[tuple[float, Path, int]] = []
         for path in self.frames_dir.glob("*/*.jpg"):
             try:
-                mtime = path.stat().st_mtime
+                st = path.stat()
             except OSError:
                 continue
-            age = now - mtime
+            age = now - st.st_mtime
             limit = (followup_days if re.fullmatch(r"\d{8}f_[0-9a-f]{8}", path.stem) else frames_days) * 86400
             if path.stem in keep:
-                entries.append((mtime, path))
+                entries.append((st.st_mtime, path, st.st_size))
                 continue
             if age > limit:
                 path.unlink(missing_ok=True)
                 removed += 1
             else:
-                entries.append((mtime, path))
-        total = 0
-        sized_entries: list[tuple[float, Path, int]] = []
-        for mtime, path in entries:
-            try:
-                size = path.stat().st_size
-            except OSError:
-                continue
-            total += size
-            sized_entries.append((mtime, path, size))
-        for _, path, size in sorted(sized_entries):  # oldest first, never a pending suggestion's frames
+                entries.append((st.st_mtime, path, st.st_size))
+        total = sum(size for _, _, size in entries)
+        for _, path, size in sorted(entries):  # oldest first, never a pending suggestion's frames
             if total <= max_frames_mb * 1024 * 1024:
                 break
             if path.stem in keep:
@@ -463,6 +461,8 @@ class Store:
         samples_removed, _ = self._execute("DELETE FROM samples WHERE ts<?", (now - samples_days * 86400,))
         decisions_removed, _ = self._execute("DELETE FROM decisions WHERE ts<? AND status NOT IN ('pending','applied')",
                                              (now - decisions_days * 86400,))
+        feedback_removed, _ = self._execute(
+            "DELETE FROM feedback WHERE NOT EXISTS (SELECT 1 FROM decisions d WHERE d.id=feedback.decision_id)")
         self._execute("DELETE FROM model_calls WHERE ts<?", (now - decisions_days * 86400,))
         self._execute("DELETE FROM ledger WHERE ts<?", (now - 8 * 86400,))
         self._execute("DELETE FROM activity WHERE ts<?", (now - samples_days * 86400,))
@@ -474,7 +474,8 @@ class Store:
         total_pages = total_row[0] if total_row else 0
         if total_pages and free / total_pages > 0.2:
             self._execute("VACUUM")
-        return {"frames": removed, "samples": samples_removed, "decisions": decisions_removed}
+        return {"frames": removed, "samples": samples_removed, "decisions": decisions_removed,
+                "feedback": feedback_removed}
 
     def purge(self) -> None:
         """Forget everything: frames, the log and the learning."""

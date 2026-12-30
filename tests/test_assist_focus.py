@@ -141,3 +141,44 @@ def test_with_self_tuning_presets_off_people_are_not_even_remembered(tmp_path: P
         assert rig.store.people_xy("default", "Gate", 0) == []
     finally:
         rig.close()
+
+
+def test_verify_visit_checks_aim_sharpness_retention_not_gain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from osprey.assist import metrics as metrics_mod
+    from osprey.assist.types import Metrics
+
+    rig = people_rig(tmp_path)
+    try:
+        old_pos = next(p["position"] for p in rig.engine.cams["default"].camera.presets() if int(p["token"]) == GATE)
+
+        def make_aim(sharp_metric: float, sharp_before: float) -> int:
+            m = Metrics(sharp_metric, 0.0, 0.0, 120.0, 50.0, 1.0, 0.0, None, None)
+            return rig.store.add_decision(
+                {"camera": "default", "capability": "presets", "preset": "Gate", "scene": "DAY",
+                 "trigger": "arrival", "problem": "aim", "confidence": 0.8, "source": "activity",
+                 "status": "applied", "structural": True},
+                {"summary": "s", "change": "re-aim", "expect": "", "warning": None,
+                 "plan": {"steps": [{"lever": "preset_aim", "point": "Gate", "pan": 0.01, "tilt": 0.0}]},
+                 "reason": "", "metrics": m.as_dict(),
+                 "applied": {"aim": {"token": GATE, "old": old_pos,
+                                     "sharp_before": sharp_before, "sharp_after": sharp_before}},
+                 "verify_due": [rig.clock() - 10], "outcome": None, "after_metrics": None},
+            )
+
+        # Equal/slightly softer sharpness (95% of applied sharp_before) is kept even if row metrics were stale (500).
+        did_keep = make_aim(sharp_metric=500.0, sharp_before=100.0)
+        monkeypatch.setattr(metrics_mod, "compute",
+                            lambda _jpeg: Metrics(95.0, 0.0, 0.0, 120.0, 50.0, 1.0, 0.0, None, None))
+        rig.engine.verify_visit("default", "Gate", "DAY")
+        row = rig.store.decision(did_keep)
+        assert row is not None and row["status"] == "kept"
+
+        # Dropping below AIM_SHARP_KEEP (80% < 90%) reverts the aim.
+        did_revert = make_aim(sharp_metric=100.0, sharp_before=100.0)
+        monkeypatch.setattr(metrics_mod, "compute",
+                            lambda _jpeg: Metrics(80.0, 0.0, 0.0, 120.0, 50.0, 1.0, 0.0, None, None))
+        rig.engine.verify_visit("default", "Gate", "DAY")
+        row = rig.store.decision(did_revert)
+        assert row is not None and row["status"] == "reverted" and "softer" in row["reason"]
+    finally:
+        rig.close()

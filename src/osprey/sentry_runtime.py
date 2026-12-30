@@ -13,6 +13,7 @@ runs one patrol per camera, and one camera's patrol must not block another's.
 
 from __future__ import annotations
 
+import math
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -124,7 +125,7 @@ class SentryConfig:
             interval_f = float(interval) if isinstance(interval, (int, float, str)) else 0.0
         except (TypeError, ValueError) as exc:
             raise ValueError("sentry.interval_sec must be a number") from exc
-        if interval_f < MIN_INTERVAL_SEC:
+        if not math.isfinite(interval_f) or interval_f < MIN_INTERVAL_SEC:
             raise ValueError(f"sentry.interval_sec must be at least {MIN_INTERVAL_SEC:g}")
 
         speed = value.get("speed", ptz.DEFAULT_SPEED)
@@ -146,7 +147,7 @@ class SentryConfig:
             hold_f = float(hold) if isinstance(hold, (int, float, str)) else 0.0
         except (TypeError, ValueError) as exc:
             raise ValueError("sentry.tracking_hold_sec must be a number") from exc
-        if hold_f < MIN_INTERVAL_SEC:
+        if not math.isfinite(hold_f) or hold_f < MIN_INTERVAL_SEC:
             raise ValueError(
                 f"sentry.tracking_hold_sec must be at least {MIN_INTERVAL_SEC:g}"
             )
@@ -183,7 +184,7 @@ class SentryConfig:
                     raise ValueError("sentry point dwell_sec must be a number") from exc
             else:
                 raise ValueError("sentry point dwell_sec must be a number")
-            if dwell is not None and dwell < MIN_INTERVAL_SEC:
+            if dwell is not None and (not math.isfinite(dwell) or dwell < MIN_INTERVAL_SEC):
                 raise ValueError(
                     f"sentry point dwell_sec must be at least {MIN_INTERVAL_SEC:g} seconds"
                 )

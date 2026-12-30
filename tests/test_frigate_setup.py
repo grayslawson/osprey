@@ -245,3 +245,18 @@ def test_backup_creates_missing_parent_directory(tmp_path: Path) -> None:
     assert saved.parent == target
     assert saved.read_text(encoding="utf-8") == "mqtt:\n  enabled: false\n"
     assert saved.stat().st_mode & 0o777 == 0o600
+
+
+def test_backup_avoids_same_second_filename_collision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    monkeypatch.setattr(time, "strftime", lambda _fmt: "frigate-config-backup-20261230-010203")
+    first = frigate_setup.backup(tmp_path, "first")
+    second = frigate_setup.backup(tmp_path, "second")
+    third = frigate_setup.backup(tmp_path, "third")
+    assert len({first, second, third}) == 3
+    assert first.read_text(encoding="utf-8") == "first"
+    assert second.read_text(encoding="utf-8") == "second"
+    assert third.read_text(encoding="utf-8") == "third"

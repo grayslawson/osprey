@@ -68,24 +68,28 @@ class Tag:
 def stream_name(script_body: bytes) -> str | None:
     """Pull streamName out of an AMF0 onMetaData body.
 
-    Keys are bare AMF0 strings; the value follows as marker 0x02, a u16 length,
-    then bytes. The name is assigned per session, so it is the only reliable way
-    to tell concurrent tracks apart.
+    Object keys are length-prefixed AMF0 strings (u16 length + key bytes); the
+    value follows as marker 0x02, a u16 length, then UTF-8 bytes. The name is
+    assigned per session, so it is the only reliable way to tell concurrent
+    tracks apart.
     """
-    marker = b"streamName"
-    at = script_body.find(marker)
-    if at < 0:
-        return None
-    cursor = at + len(marker)
-    if cursor >= len(script_body) or script_body[cursor] != 0x02:
-        return None
-    if cursor + 3 > len(script_body):
-        return None
-    length = int.from_bytes(script_body[cursor + 1 : cursor + 3], "big")
-    value = script_body[cursor + 3 : cursor + 3 + length]
-    if len(value) != length:
-        return None
-    return value.decode("utf-8", errors="replace")
+    marker = b"\x00\x0astreamName"
+    search_from = 0
+    while True:
+        at = script_body.find(marker, search_from)
+        if at < 0:
+            return None
+        cursor = at + len(marker)
+        if cursor + 3 > len(script_body):
+            return None
+        if script_body[cursor] != 0x02:
+            search_from = at + 1
+            continue
+        length = int.from_bytes(script_body[cursor + 1 : cursor + 3], "big")
+        value = script_body[cursor + 3 : cursor + 3 + length]
+        if len(value) != length:
+            return None
+        return value.decode("utf-8", errors="replace")
 
 
 class Deframer:

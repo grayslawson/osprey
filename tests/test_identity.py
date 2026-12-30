@@ -41,6 +41,8 @@ def test_interface_mac_reads_sysfs(tmp_path: Path) -> None:
     assert identity.interface_mac("eth0", str(tmp_path)) == "02:00:00:00:00:01"
     assert identity.interface_mac("lo", str(tmp_path)) is None  # all zeros is no MAC
     assert identity.interface_mac("missing", str(tmp_path)) is None
+    assert identity.interface_mac(".", str(tmp_path)) is None
+    assert identity.interface_mac("..", str(tmp_path)) is None
     assert identity.interface_mac("../etc", str(tmp_path)) is None  # not an interface name
 
 

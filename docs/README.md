@@ -43,6 +43,8 @@
 - [Authentication](authentication.md): console password, sessions, ingress and
   ONVIF users.
 - [Security](security.md): trust boundaries and what each port exposes.
+- [Telemetry](telemetry.md): opt-in heartbeat, crash reporting and redacted
+  offline bug reports.
 
 ## Develop
 

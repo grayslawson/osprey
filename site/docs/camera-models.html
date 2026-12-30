@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera models · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey never writes a privacy mask to a camera. The G5 PTZ offers privacy zones in UniFi Protect, but the controller messages Osprey speaks and has measured (video, ISP, device, OSD, sound and LED, smart detect, audio ev…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html" class="active">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/camera-models.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/camera-models.md">Edit on GitHub</a></div><h1 id="camera-models">Camera models</h1>
+<table><thead><tr><th>Model</th><th>Status</th><th>Notes</th></tr></thead><tbody><tr><td>UniFi G5 PTZ (<code>UVC G5 PTZ</code>, model id <code>0xa59b</code>)</td><td>Supported</td><td>Tested end to end: adoption, RTSP, ONVIF PTZ, FOV-relative moves, presets, Frigate autotracking.</td></tr><tr><td>Other UniFi PTZ cameras</td><td>Experimental</td><td>Adoption and streaming use the same protocol. PTZ uses the pan, tilt and zoom ranges the camera reports. FOV-relative moves (<code>TranslationSpaceFov</code>) and click-to-center are off.</td></tr><tr><td>UniFi cameras without PTZ</td><td>Not a goal</td><td>They may stream, but Osprey exists for PTZ.</td></tr></tbody></table>
+<h2 id="privacy-zones">Privacy zones<a class="anchor-link" href="#privacy-zones" aria-label="Link to section">#</a></h2>
+<p>Osprey never writes a privacy mask to a camera. The G5 PTZ offers privacy zones in UniFi Protect, but the controller messages Osprey speaks and has measured (video, ISP, device, OSD, sound and LED, smart detect, audio events; see <a href="https://github.com/grayslawson/osprey/blob/main/pyunifiwire/SPEC.md"><code>pyunifiwire/SPEC.md</code></a>) include none for them, and guessing a message on a camera that carries the owner's footage is not safe. So the API reports <code>camera_side.supported: false</code>. To add camera-side zones, capture the message Protect sends when it sets one (<code>osprey --dump</code>, with the camera adopted by Protect on a spare unit), record it in the SPEC, and test it on a disposable camera first.</p>
+<p>What Osprey does instead is described in <a href="operator-ui.html#privacy-zones">the console guide</a>.</p>
+<h2 id="firmware">Firmware<a class="anchor-link" href="#firmware" aria-label="Link to section">#</a></h2>
+<p>The G5 PTZ is tested on firmware 5.5.13.67, which is in daily use, and on 5.3.95, the version that the protocol notes in <a href="https://github.com/grayslawson/osprey/blob/main/pyunifiwire/SPEC.md"><code>pyunifiwire/SPEC.md</code></a> were measured on. Other firmware may work but is untested. Osprey logs a warning for it, because the camera's protocol can change with any update. After a firmware change, test adoption, PTZ and Frigate tracking again.</p>
+<p>An experimental camera logs this at adoption:</p>
+<pre><code class="language-text">camera … model &#x27;…&#x27; is EXPERIMENTAL: PTZ uses its reported ranges only and FOV-relative moves are off.</code></pre>
+<p>The operator API also reports <code>&quot;support&quot;: &quot;experimental&quot;</code> for the camera.</p>
+<h2 id="help-add-a-model-osprey-probe">Help add a model: <code>osprey probe</code><a class="anchor-link" href="#help-add-a-model-osprey-probe" aria-label="Link to section">#</a></h2>
+<p><code>osprey probe</code> is read-only. It sends one UniFi discovery request (UDP 10001) to the camera and reads a message dump. It never logs in to, configures, moves or adopts the camera. It writes one JSON bundle in which addresses, MACs, serials, UUIDs, tokens, names and credentials are replaced by placeholders.</p>
+<ol><li>Run Osprey with a message dump while the camera is connected, and move the camera a little from the Osprey console so the dump has motor-state messages:</li></ol>
+<pre><code class="language-sh">   osprey --config osprey.json --dump /tmp/osprey-messages.jsonl</code></pre>
+<p>In the container, set <code>OSPREY_EXTRA_ARGS=&quot;--dump /tmp/osprey-messages.jsonl&quot;</code> in the service's <code>environment</code> and recreate it.</p>
+<ol><li>Build the bundle:</li></ol>
+<pre><code class="language-sh">   osprey probe --camera 192.0.2.20 --dump /tmp/osprey-messages.jsonl --out probe.json
+   # source checkout: ./scripts/osprey probe ...</code></pre>
+<p>In the container, write the bundle to <code>/tmp</code>, the only writable path besides the state volume, and copy it out:</p>
+<pre><code class="language-sh">   docker compose -f compose.release.yaml exec osprey /usr/local/bin/osprey-entrypoint \
+     probe --camera 192.0.2.20 --dump /tmp/osprey-messages.jsonl --out /tmp/probe.json
+   docker compose -f compose.release.yaml cp osprey:/tmp/probe.json .</code></pre>
+<ol><li>Read <code>probe.json</code>, then attach it to a <strong>Camera model support</strong> issue. Delete the dump afterwards. It is not redacted.</li></ol>
+<p>Discovery is best effort. An adopted G5 does not answer unicast discovery requests, so the dump is the main source of data.</p>
+<h2 id="what-a-maintainer-does-with-a-bundle">What a maintainer does with a bundle<a class="anchor-link" href="#what-a-maintainer-does-with-a-bundle" aria-label="Link to section">#</a></h2>
+<ol><li>Check <code>summary.ptz_steps</code> and the <code>EventMotorState</code> samples against the parser in <code>src/osprey/ptz.py</code> (<code>ranges_from_hello</code>, <code>parse_motor_state</code>).</li><li>Measure the lens: horizontal and vertical field of view at wide and tele, and the mechanical pan and tilt travel in degrees.</li><li>Add one entry to <code>SUPPORTED_MODELS</code> in <code>src/osprey/model.py</code> with that <code>FieldOfView</code>, add a test with the bundle's hello, and run a hardware test with Frigate autotracking before the model moves to Supported.</li></ol></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

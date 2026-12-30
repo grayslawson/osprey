@@ -36,7 +36,10 @@ def broker_offer(state: Path) -> dict[str, Any] | None:
 
 
 def build(options: dict[str, Any], state: Path, osprey_state: Path) -> dict[str, Any]:
-    port = int(options.get("onvif_port") or 8000)
+    raw_port = options.get("onvif_port")
+    port = 8000 if raw_port in (None, "") else int(raw_port)
+    if not 1 <= port <= 65535:
+        raise ValueError(f"onvif_port must be between 1 and 65535, got {port}")
     config: dict[str, Any] = {
         "enabled": True,
         "storage": {"dir": str(state / "data")},
@@ -61,6 +64,9 @@ def build(options: dict[str, Any], state: Path, osprey_state: Path) -> dict[str,
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) != 3:
+        print("usage: assist-config.py OPTIONS_JSON STATE_DIR OSPREY_STATE_DIR", file=sys.stderr)
+        return 2
     options_file, state, osprey_state = argv
     options = json.loads(Path(options_file).read_text(encoding="utf-8"))
     out = Path(state)

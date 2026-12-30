@@ -49,6 +49,7 @@ from . import rtsp
 from . import snapshots
 from . import secure_defaults
 from . import setup_wizard
+from . import telemetry
 from .version import get_version
 from .firmware import firmware_status
 from .controller import CONTROL_PORT, Controller, PtzWatchdog, normalise_mac
@@ -427,7 +428,8 @@ def build(options: Options) -> Stack:
         bind_host=options.bind_host,
     )
     snapshot_port = int(uploads.server_address[1])
-    images.base_url = f"https://{options.host}:{snapshot_port}"
+    url_host = f"[{options.host}]" if ":" in options.host and not options.host.startswith("[") else options.host
+    images.base_url = f"https://{url_host}:{snapshot_port}"
     rtsp_user = os.environ.get("OSPREY_RTSP_USERNAME", "").strip()
     rtsp_password = os.environ.get("OSPREY_RTSP_PASSWORD", "")
     rtsp_password_file = os.environ.get("OSPREY_RTSP_PASSWORD_FILE", "")
@@ -733,8 +735,8 @@ def build(options: Options) -> Stack:
 
         return onvif.Backend(
             camera=selected,
-            stream_uri=lambda token: f"rtsp://{options.host}:{stream.port}/{token}",
-            snapshot_uri=lambda token: f"http://{options.host}:{north.port}{onvif.SNAPSHOT_PATH}{token}",
+            stream_uri=lambda token: f"rtsp://{url_host}:{stream.port}/{token}",
+            snapshot_uri=lambda token: f"http://{url_host}:{north.port}{onvif.SNAPSHOT_PATH}{token}",
             snapshot=selected_snapshot,
             move_absolute=selected_move,
             move_relative=selected_move,
@@ -772,7 +774,7 @@ def build(options: Options) -> Stack:
         frigate_path=os.environ.get("OSPREY_FRIGATE_CONFIG_FILE"),
     ) if options.setup_mode else None
     if setup is not None:
-        bracketed = f"[{options.host}]" if ":" in options.host else options.host
+        bracketed = url_host
         setup.defaults = {
             "host": options.host,
             "bind": options.bind_host,
@@ -1110,6 +1112,20 @@ def main(argv: list[str] | None = None) -> int:
     logbuffer.install()
 
     options = resolve_options(args)
+    config_path = getattr(options, "config_path", None)
+    cert_path = getattr(options, "cert", None)
+    try:
+        raw_cfg = config.load(str(config_path)) if config_path is not None else {}
+    except (OSError, ValueError):
+        raw_cfg = {}
+    if cert_path is not None:
+        cfg_telemetry = raw_cfg.get("telemetry") if isinstance(raw_cfg.get("telemetry"), dict) else None
+        telemetry_client = telemetry.TelemetryClient(cert_path.parent, config_telemetry=cfg_telemetry)
+        if telemetry_client.enabled:
+            telemetry.install_excepthooks(telemetry_client)
+            telemetry_client.send_heartbeat_async(
+                features=telemetry.detect_features(config_data=raw_cfg, state_dir=cert_path.parent)
+            )
     stack = build(options)
     restart = threading.Event()
     if stack.services.setup is not None:

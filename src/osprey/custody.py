@@ -11,9 +11,12 @@ controller to let go, and afterwards ask it to take the camera back. Both are
 ordinary operations that controller already supports; nothing here touches the
 camera itself.
 
-    python3 custody.py release --host <controller> --user <u> --password <p>
-    python3 custody.py restore --host <controller> --user <u> --password <p>
-    python3 custody.py status  --host <controller> --user <u> --password <p>
+    python3 custody.py release --host <controller> --user <u> --password-file <file>
+    python3 custody.py restore --host <controller> --user <u> --password-file <file>
+    python3 custody.py status  --host <controller> --user <u> --password-file <file>
+
+The controller password may also be supplied via ``OSPREY_PROTECT_PASSWORD`` or
+entered interactively at the prompt.
 
 Without `--mac`, the action applies to every adopted camera returned by the
 resident controller. Pass `--mac` to limit it to one camera.
@@ -23,8 +26,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import logging
+import os
 import sys
+from pathlib import Path
 from typing import Any, Final
 
 DEFAULT_PORT: Final = 443
@@ -52,13 +58,17 @@ def _camera_model() -> Any:
 
 
 def _matches_raw(camera: dict[str, Any], mac: str) -> bool:
-    return not mac or str(camera.get("mac", "")).upper() == mac.replace(":", "").upper()
+    if not mac:
+        return True
+    def _norm(value: str) -> str:
+        return value.replace(":", "").replace("-", "").upper()
+    return _norm(str(camera.get("mac", ""))) == _norm(mac)
 
 
 async def _act(action: str, host: str, user: str, password: str, mac: str, port: int) -> int:
     client = _client(host, user, password, port)
-    await client.update()
     try:
+        await client.update()
         # Read the raw bootstrap rather than the typed collection: a released
         # camera is still listed there, with isAdopted false, but drops out of the
         # client's `cameras` mapping — which is exactly the camera we care about.
@@ -103,13 +113,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=["release", "restore", "status"])
     parser.add_argument("--host", required=True, help="the resident controller")
     parser.add_argument("--user", required=True)
-    parser.add_argument("--password", required=True)
+    pw = parser.add_mutually_exclusive_group()
+    pw.add_argument("--password-file", help="file holding the controller password")
+    pw.add_argument("--password", help=argparse.SUPPRESS)  # legacy: visible in `ps`; prefer the above
+    # Otherwise the password comes from OSPREY_PROTECT_PASSWORD, or a prompt.
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--mac", default="", help="limit to one camera")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="  %(message)s", stream=sys.stderr)
-    return asyncio.run(_act(args.action, args.host, args.user, args.password, args.mac, args.port))
+    if args.password is not None:
+        log.warning("--password is visible in `ps` and shell history; use --password-file or OSPREY_PROTECT_PASSWORD")
+        password = args.password
+    elif args.password_file:
+        try:
+            password = Path(args.password_file).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            log.error("cannot read password file %s: %s", args.password_file, exc)
+            return 2
+        if not password:
+            log.error("password file is empty: %s", args.password_file)
+            return 2
+    else:
+        password = os.environ.get("OSPREY_PROTECT_PASSWORD") or getpass.getpass("Protect controller password: ")
+    if not password:
+        log.error("controller password must not be empty")
+        return 2
+    return asyncio.run(_act(args.action, args.host, args.user, password, args.mac, args.port))
 
 
 if __name__ == "__main__":

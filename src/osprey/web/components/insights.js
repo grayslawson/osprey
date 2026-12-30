@@ -74,36 +74,36 @@ export function SharpnessTable({ presets, big = true }) {
 
 function Presets({ presets }) {
   if (!presets.length) return html`<${Empty} title="No samples in this window yet">Assist samples each view every few minutes while it is on. Turn Assist on in the Assist tab, or pick a longer window.</${Empty}>`;
-  return html`<table class="insights-table">
+  return html`<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="insights-table">
     <thead><tr><th scope="col">Preset</th><th scope="col">Share of samples</th><th scope="col">Glare</th></tr></thead>
     <tbody>${presets.map((p) => html`<tr key=${p.preset}>
       <th scope="row">${p.preset}</th>
       <td>${percent(p.share)} <span class="muted">(${p.samples})</span></td>
       <td><${Sparkline} values=${p.glare} label=${`${p.preset} glare`} /> <span class="mono">${fixed(last(p.glare))}</span></td>
     </tr>`)}</tbody>
-  </table>`;
+  </table></div>`;
 }
 
 function Patrol({ patrol }) {
   if (!patrol.length) return html`<p class="muted">No patrol visits in this window yet.</p>`;
-  return html`<table class="insights-table">
+  return html`<div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="insights-table">
     <thead><tr><th scope="col">Patrol point</th><th scope="col">Visits</th><th scope="col">Time parked</th></tr></thead>
     <tbody>${patrol.map((p) => html`<tr key=${p.point}>
       <th scope="row">${p.point}</th><td>${p.visits}</td>
       <td><${Sparkline} values=${p.series} label=${`${p.point} seconds parked`} /> <span class="mono">${Math.round(p.seconds / 60)} min</span></td>
     </tr>`)}</tbody>
-  </table>`;
+  </table></div>`;
 }
 
 function Models({ model }) {
   if (!model.calls) return html`<p class="muted">No model calls in this window. With rules only, Assist makes none.</p>`;
   return html`<p>${model.calls} calls, ${money(model.cost)} in total.</p>
-    <table class="insights-table">
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Table, scrolls sideways"><table class="insights-table">
       <thead><tr><th scope="col">Task</th><th scope="col">Model</th><th scope="col">Calls</th><th scope="col">Cost</th><th scope="col">Average time</th></tr></thead>
       <tbody>${model.by_task.map((t) => html`<tr key=${`${t.task}/${t.model}`}>
         <th scope="row">${t.task}</th><td class="mono">${t.model || ""}</td><td>${t.calls}</td><td>${money(t.cost)}</td>
         <td>${t.ms ? `${Math.round(t.ms)} ms` : ""}</td></tr>`)}</tbody>
-    </table>
+    </table></div>
     <h3>By day</h3>
     <ul class="insights-days">${model.by_day.map((d) => html`<li key=${d.day}><span class="mono">${d.day}</span> ${d.calls} calls, ${money(d.cost)}${d.errors ? `, ${d.errors} failed` : ""}</li>`)}</ul>`;
 }
@@ -115,6 +115,10 @@ export function InsightsTab() {
   const [tick, setTick] = useState(0);
   const camera = cam.value;
   useEffect(() => {
+    setData(null);
+    setError("");
+  }, [camera]);
+  useEffect(() => {
     let live = true;
     const load = async () => {
       try {
@@ -125,7 +129,9 @@ export function InsightsTab() {
       }
     };
     load();
-    const timer = setInterval(load, 60000);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") load();
+    }, 60000);
     return () => { live = false; clearInterval(timer); };
   }, [days, camera, tick]);
   const windows = html`<div class="assist-seg" role="radiogroup" aria-label="Time window">

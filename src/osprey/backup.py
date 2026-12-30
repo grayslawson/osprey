@@ -7,11 +7,13 @@ applies it camera by camera and puts back the pre-restore snapshot if any step f
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
 
@@ -95,13 +97,35 @@ def parse(raw: object) -> tuple[dict[str, CameraPart], object | None]:
 def write_snapshot(directory: Path, document: dict[str, Any]) -> Path:
     """Keep the state as it was before a restore (0600), and prune old snapshots."""
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    now = datetime.now(timezone.utc)
+    stem = f"{now.strftime('pre-restore-%Y%m%dT%H%M%SZ')}-{now.microsecond:06d}"
     fd, temporary = tempfile.mkstemp(prefix=".snap-", dir=directory)
-    path = directory / time.strftime("pre-restore-%Y%m%dT%H%M%SZ.json", time.gmtime())
+    path: Path | None = None
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(document, handle, indent=1, sort_keys=True)
         os.chmod(temporary, 0o600)
-        os.replace(temporary, path)
+        for counter in range(1000):
+            candidate = directory / f"{stem}-{counter:03d}.json"
+            try:
+                os.link(temporary, candidate)
+                path = candidate
+                break
+            except FileExistsError:
+                continue
+            except OSError as exc:
+                if exc.errno not in (errno.EPERM, errno.ENOTSUP, errno.EXDEV):
+                    raise
+                try:
+                    excl_fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    continue
+                with os.fdopen(excl_fd, "w", encoding="utf-8") as handle:
+                    json.dump(document, handle, indent=1, sort_keys=True)
+                path = candidate
+                break
+        if path is None:
+            raise OSError("could not allocate unique snapshot filename")
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

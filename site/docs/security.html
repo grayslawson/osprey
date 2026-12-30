@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey&#x27;s ONVIF and RTSP services speak to ordinary camera clients on the local network. Treat them as camera-network services, not Internet services. Osprey picks one of two modes the first time it starts and writes the…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html" class="active">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/security.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/security.md">Edit on GitHub</a></div><h1 id="security">Security</h1>
+<p>Osprey's ONVIF and RTSP services speak to ordinary camera clients on the local network. Treat them as camera-network services, not Internet services.</p>
+<h2 id="secure-mode-and-legacy-mode">Secure mode and legacy mode<a class="anchor-link" href="#secure-mode-and-legacy-mode" aria-label="Link to section">#</a></h2>
+<p>Osprey picks one of two modes the first time it starts and writes the choice to <code>security-mode</code> in the state directory. It never changes it on its own, so an upgrade does not change what a running install does.</p>
+<table><thead><tr><th></th><th>Secure</th><th>Legacy</th></tr></thead><tbody><tr><td>Picked when</td><td>The state directory has no certificate or config yet: a new install</td><td>A certificate or config already exists: an install from before this was added</td></tr><tr><td>ONVIF</td><td>Requires credentials</td><td>Anonymous unless you configured users</td></tr><tr><td>RTSP</td><td>Requires Digest credentials</td><td>Anonymous unless you configured a user</td></tr><tr><td>Media and snapshot ports</td><td>Accept only the adopted camera's address</td><td>Accept any host, unless you set the camera's address</td></tr></tbody></table>
+<p>In secure mode, Osprey generates a password for each service that has none configured and writes it to <code>&lt;state&gt;/onvif-password</code> and <code>&lt;state&gt;/rtsp-password</code>, mode <code>0600</code>. The ONVIF user is <code>frigate</code>, the name autotracking needs, and the RTSP user is <code>osprey</code>. The log names the files but never holds the passwords, because the console's log view and the log files keep what is logged. The setup wizard writes the same two files, shows the passwords once after its save, and puts them in the Frigate camera block it shows to the admin once signed in. Credentials generated before 0.9.0b7 use the ONVIF user <code>osprey</code>.</p>
+<p>A legacy install warns at every start that ONVIF or RTSP is anonymous, and logs once, when the mode is first recorded, how to tighten it. To switch an existing install, see <a href="upgrading.html#move-a-legacy-install-to-secure-mode">upgrading</a>.</p>
+<table><thead><tr><th>Variable</th><th>Meaning</th></tr></thead><tbody><tr><td><code>OSPREY_SECURITY</code></td><td><code>secure</code> or <code>legacy</code>. Overrides the saved mode.</td></tr><tr><td><code>OSPREY_ONVIF_AUTH</code></td><td><code>disabled</code> keeps ONVIF anonymous in secure mode.</td></tr><tr><td><code>OSPREY_RTSP_AUTH</code></td><td><code>disabled</code> keeps RTSP anonymous in secure mode.</td></tr></tbody></table>
+<p>Opt out per service only on a network you trust. In the Home Assistant app the same choices are the <code>security</code>, <code>onvif_*</code> and <code>rtsp_*</code> options.</p>
+<h3 id="the-cameras-address">The camera's address<a class="anchor-link" href="#the-cameras-address" aria-label="Link to section">#</a></h3>
+<p>The media (7550) and snapshot (7444) ports have no login. They are camera only in secure mode, by address:</p>
+<ul><li>If you set the camera's address, with <code>cameras[].ip</code> or <code>--expected-camera-ip</code> (<code>camera_ip</code> in the Home Assistant app), only that address is accepted.</li><li>If you did not, Osprey learns it. The first camera that completes the control handshake adds its address, and nothing else is accepted before that.</li></ul>
+<p>A configured address is the stronger choice, because the control port can be reached by any host on the network until the camera has connected. Reserve the camera's address in your router and set it. Learned addresses live in memory, so a restart learns them again.</p>
+<h2 id="network">Network<a class="anchor-link" href="#network" aria-label="Link to section">#</a></h2>
+<ul><li>Allow only the camera, Frigate and approved NVRs to reach Osprey's ports, with a host firewall or a dedicated VLAN. Never forward them to the Internet.</li><li><code>OSPREY_BIND</code> restricts the listeners to one address. Do not listen on <code>0.0.0.0</code> on an untrusted host.</li><li>Put the console behind an HTTPS reverse proxy when you reach it from another network.</li></ul>
+<h2 id="what-each-port-exposes">What each port exposes<a class="anchor-link" href="#what-each-port-exposes" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Port</th><th>Without credentials</th><th>With credentials configured</th></tr></thead><tbody><tr><td>8000, console and <code>/api</code></td><td>Locked (<code>503</code>) until an admin password is set</td><td>Password sign-in, CSRF on every change</td></tr><tr><td>8000, ONVIF</td><td>Anonymous in legacy mode: any reachable host can read streams and events and move the camera</td><td>WS-Security UsernameToken, per-user roles. Required in secure mode.</td></tr><tr><td>8000, <code>/healthz</code>, <code>/readyz</code> and <code>/metrics</code></td><td>Always open, read-only</td><td>Same</td></tr><tr><td>8001 (optional), media persona</td><td>Media and events, no PTZ</td><td>Same as ONVIF</td></tr><tr><td>8554, RTSP</td><td>Anonymous in legacy mode</td><td>Digest; video is still unencrypted. Required in secure mode.</td></tr><tr><td>7442</td><td>The camera, over TLS. Any host can open it, so restrict it to the camera's address</td><td>Same</td></tr><tr><td>7444, 7550</td><td>Camera only in secure mode. Any host in legacy mode unless you set the camera's address</td><td>Same</td></tr></tbody></table>
+<p>ONVIF access never grants the console session, MQTT credentials or the camera's control channel, but it can move the camera, so treat ONVIF network access as control access. <code>/healthz</code>, <code>/readyz</code> and <code>/metrics</code> return state and counters only, never a MAC, address, preset name or credential.</p>
+<h2 id="onvif-authentication">ONVIF authentication<a class="anchor-link" href="#onvif-authentication" aria-label="Link to section">#</a></h2>
+<p>In secure mode ONVIF authentication is on, with the generated user <code>frigate</code>. In legacy mode it is opt-in. To choose your own user, set <code>OSPREY_ONVIF_USERNAME</code> with <code>OSPREY_ONVIF_PASSWORD_FILE</code> (or <code>OSPREY_ONVIF_PASSWORD</code>). Osprey then requires a <code>PasswordDigest</code> UsernameToken on every SOAP call, with no anonymous fallback. For one user per client, use <code>OSPREY_ONVIF_USERS_FILE</code>; see <a href="authentication.html#multiple-onvif-principals">ONVIF principals</a>.</p>
+<p>Each nonce is accepted once, and timestamps more than 300 seconds from Osprey's clock are rejected. Change the window with <code>OSPREY_ONVIF_MAX_SKEW_SECONDS</code> (30 to 3600).</p>
+<p>Frigate has to use the user name <code>frigate</code>, or a name listed in <code>ptz.autotrack_users</code>. Any other ONVIF user counts as a person, so every move Frigate makes would hold Frigate off for <code>ptz.manual_hold_sec</code>. The generated user is <code>frigate</code>. Credentials generated before 0.9.0b7 use <code>osprey</code>: rename it (see <a href="installation.html#onvif-authentication">installation</a>) or add <code>osprey</code> to <code>ptz.autotrack_users</code>.</p>
+<p>In Frigate, set the camera's <code>onvif.user</code> and <code>onvif.password</code>, and leave <code>onvif.tls_insecure</code> at <code>false</code>: Frigate treats <code>true</code> as "skip the digest", and Osprey then rejects the request. Test discovery, presets, movement, events and autotracking before you enable authentication on a running installation. Clients without WS-Security support will stop working.</p>
+<h2 id="rtsp-authentication">RTSP authentication<a class="anchor-link" href="#rtsp-authentication" aria-label="Link to section">#</a></h2>
+<p>Set <code>OSPREY_RTSP_USERNAME</code> with <code>OSPREY_RTSP_PASSWORD_FILE</code> (or <code>OSPREY_RTSP_PASSWORD</code>) to require Digest authentication with expiring nonces. Secure mode and the setup wizard turn this on. RTSP authentication is independent of ONVIF authentication, and it does not encrypt video: use network ACLs or a TLS tunnel across untrusted networks.</p>
+<h2 id="console">Console<a class="anchor-link" href="#console" aria-label="Link to section">#</a></h2>
+<p>Without a password the console is locked, not open. Sign-in is throttled, every change needs the <code>X-CSRF-Token</code> header, and every response carries a strict Content-Security-Policy, <code>X-Frame-Options</code> and <code>nosniff</code>. See <a href="authentication.html">authentication</a>.</p>
+<h2 id="mqtt">MQTT<a class="anchor-link" href="#mqtt" aria-label="Link to section">#</a></h2>
+<p>MQTT is off by default. When you enable it, use TLS, broker authentication and ACLs that let only trusted clients publish to Osprey's command topics. Osprey accepts only its own command topics and ignores retained commands.</p>
+<h2 id="input-limits">Input limits<a class="anchor-link" href="#input-limits" aria-label="Link to section">#</a></h2>
+<p>SOAP bodies are capped at 256 KiB before XML parsing. The Frigate URL must be <code>http</code> or <code>https</code> with no credentials, query or fragment. PTZ, zoom, preset, patrol and MQTT inputs are validated and bounded.</p>
+<h2 id="secrets">Secrets<a class="anchor-link" href="#secrets" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Secret</th><th>Where Osprey reads it</th><th>Notes</th></tr></thead><tbody><tr><td>Console password</td><td><code>OSPREY_ADMIN_PASSWORD_FILE</code> or <code>OSPREY_ADMIN_PASSWORD_HASH</code></td><td>The wizard writes the hash to <code>osprey-secrets.env</code>, mode <code>0600</code>.</td></tr><tr><td>ONVIF users</td><td><code>OSPREY_ONVIF_USERS_FILE</code>, with a <code>password_file</code> per user</td><td>Never logged.</td></tr><tr><td>RTSP password</td><td><code>OSPREY_RTSP_PASSWORD_FILE</code></td><td>Protects the password, not the video.</td></tr><tr><td>MQTT password</td><td><code>mqtt.password</code> in <code>osprey.json</code></td><td>The one secret in the config file. Keep it <code>0600</code> and out of Git.</td></tr><tr><td>Control certificate</td><td><code>--cert</code> (default <code>osprey.pem</code>, mode <code>0600</code>)</td><td>Generated on first run. The camera trusts it, so back it up.</td></tr><tr><td>UniFi Network API key</td><td><code>--api-key-file</code> or <code>OSPREY_UNIFI_API_KEY_FILE</code></td><td>Only <code>protect-guard</code> and <code>doctor</code> use it. Delete it after use.</td></tr></tbody></table>
+<ul><li>Prefer the <code>_FILE</code> variables. Plain values show up in <code>docker inspect</code>, <code>ps</code> and crash reports.</li><li><code>.gitignore</code> covers <code>osprey.json</code>, <code>osprey.pem</code> and the old <code>cuckoo.*</code> names. Never commit them.</li><li>Logs never contain credential values. <code>onvif.log_calls</code> logs user names and peer addresses, so treat those logs as internal.</li><li><code>osprey probe</code> bundles are redacted. Read one before you attach it to an issue, and never attach a raw <code>--dump</code> file.</li></ul>
+<p>To report a vulnerability, follow <a href="https://github.com/grayslawson/osprey/blob/main/SECURITY.md"><code>SECURITY.md</code></a>.</p>
+<h2 id="the-setup-wizard">The setup wizard<a class="anchor-link" href="#the-setup-wizard" aria-label="Link to section">#</a></h2>
+<p>The wizard opens only while no host is configured: on a new state directory, or when nothing names a host. Before its save it needs the token from the log link. The token is random, lives only in memory, is consumed by the save and expires after an hour, when a new link is logged. The page moves it out of the address bar, and <code>Referrer-Policy: no-referrer</code> keeps it out of other sites' logs. Home Assistant ingress needs no token, because the Supervisor has already signed the user in.</p>
+<p>Before the save, the token allows only the camera scan, a probe of one typed address, and the save itself. The steps after it (adopting the camera, the Frigate block with its passwords, Add to Frigate and the checks) need the admin session and its CSRF token, like the rest of the console. Add to Frigate sends the Frigate login you type straight to Frigate and does not store it. It keeps a <code>0600</code> copy of Frigate's previous config in the state directory.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

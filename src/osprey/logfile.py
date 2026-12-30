@@ -126,6 +126,6 @@ def _same_path(handler: logging.Handler, path: Path) -> bool:
     if not base:
         return False
     try:
-        return Path(base) == path
+        return Path(base).resolve() == path.resolve()
     except OSError:  # pragma: no cover - defensive
         return False

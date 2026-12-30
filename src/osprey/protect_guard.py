@@ -110,6 +110,8 @@ def _all(request: Request, path: str) -> list[dict[str, Any]]:
     offset = 0
     while True:
         page = request("GET", f"{path}?offset={offset}&limit={PAGE}", None)
+        if not isinstance(page, dict):
+            raise ValueError(f"unexpected response from UniFi API for {path}")
         data = page.get("data") or []
         items.extend(data)
         offset += len(data)
@@ -139,12 +141,47 @@ def _sources(policy: dict[str, Any]) -> set[str]:
     return {str(item.get("value")) for item in ip_filter.get("items") or []}
 
 
+def _covers_tcp(policy: dict[str, Any]) -> bool:
+    """True when ``ipProtocolScope`` covers IPv4 TCP traffic (ALL, TCP, or TCP_UDP)."""
+    scope = policy.get("ipProtocolScope")
+    if scope is None:
+        return True
+    if not isinstance(scope, dict):
+        return False
+    ip_version = str(scope.get("ipVersion") or "").upper()
+    if ip_version == "IPV6":
+        return False
+    pfilter = scope.get("protocolFilter")
+    if pfilter is None:
+        return True
+    if not isinstance(pfilter, dict) or pfilter.get("matchOpposite"):
+        return False
+    kind = str(pfilter.get("type") or "").upper()
+    if kind == "ALL":
+        return True
+    if kind == "PRESET":
+        preset = pfilter.get("preset")
+        name = str(preset.get("name") or "").upper() if isinstance(preset, dict) else ""
+        return name in ("ALL", "TCP", "TCP_UDP")
+    if kind == "NAMED_PROTOCOL":
+        protocol = pfilter.get("protocol")
+        name = str(protocol.get("name") or "").upper() if isinstance(protocol, dict) else ""
+        return name == "TCP"
+    if kind == "PROTOCOL_NUMBER":
+        protocol = pfilter.get("protocol")
+        number = protocol.get("number") if isinstance(protocol, dict) else None
+        return not isinstance(number, bool) and number == 6
+    return False
+
+
 def find_guard(policies: list[dict[str, Any]], camera_ip: str, gateway_zone: str) -> dict[str, Any] | None:
     """An enabled BLOCK/REJECT policy from the camera to the gateway on the adoption ports."""
     for policy in policies:
         if not policy.get("enabled") or (policy.get("action") or {}).get("type") not in ("BLOCK", "REJECT"):
             continue
         if (policy.get("destination") or {}).get("zoneId") != gateway_zone:
+            continue
+        if not _covers_tcp(policy):
             continue
         if camera_ip in _sources(policy) and REQUIRED_PORTS <= _ports(policy):
             return policy
@@ -218,7 +255,10 @@ def main(argv: list[str] | None = None) -> int:
     tls.add_argument("--insecure", action="store_true", help="do NOT verify the console certificate")
     parser.add_argument("--verify-tls", action="store_true", help=argparse.SUPPRESS)  # now the default
     args = parser.parse_args(argv)
-    camera_ip = str(ipaddress.IPv4Address(args.camera_ip))
+    try:
+        camera_ip = str(ipaddress.IPv4Address(args.camera_ip))
+    except ValueError:
+        parser.error(f"invalid IPv4 address: {args.camera_ip}")
     request = http_client(
         args.console, _api_key(args.api_key_file), insecure=args.insecure, ca_file=args.ca_file,
         pin_file=Path(args.pin_file) if args.pin_file else None,

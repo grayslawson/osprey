@@ -43,6 +43,7 @@ export function createHold() {
       await postFor(id, "/ptz/move", {
         mode: "continuous", pan: current.pan, tilt: current.tilt, zoom: 0, speed: current.speed,
       });
+      lastError = "";
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 409)) {
         const message = errorText(error);
@@ -73,6 +74,7 @@ export function createHold() {
     timer = 0;
     vector = null;
     targetCam = "";
+    lastError = "";
     if (id) postFor(id, "/ptz/stop").catch(() => {});
   }
 
@@ -102,7 +104,7 @@ function Joystick({ label }) {
     const rect = base.current.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    radius.current = rect.width / 2 - 26;
+    radius.current = Math.max(1, rect.width / 2 - 26);
     const dx = event.clientX - cx;
     const dy = event.clientY - cy;
     const scale = Math.min(1, radius.current / Math.max(1, Math.hypot(dx, dy)));
@@ -149,17 +151,30 @@ function Stage({ name, ptz, onHelp, announce }) {
   const [codecFailed, setCodecFailed] = useState(false);
   const [snapFailed, setSnapFailed] = useState(false);
   const [tick, setTick] = useState(0);
-  const preview = snapshot.value && snapshot.value.media ? snapshot.value.media.preview : null;
+  const [showStats, setShowStats] = useState(false);
+  const [stats, setStats] = useState(null);
+  const media = snapshot.value && snapshot.value.media ? snapshot.value.media : null;
+  const preview = media ? media.preview : null;
+  const liveWsEnabled = !media || media.live_ws !== false;
   const usable = !!ptz && ptz.supported;
+  const tracks = snapshot.value && snapshot.value.camera ? snapshot.value.camera.tracks : [];
+  const decoded = !codecFailed && liveWsEnabled && preview && canDecode(tracks) ? pageUrl(cameraPath(cam.value, "/live")) : null;
+  const video = !decoded && !videoFailed && preview ? pageUrl(preview) : null;
+  const showingSnapshot = !decoded && !video;
 
   useEffect(() => {
-    if (!videoFailed) return undefined;
+    if (!showStats || !decoded) setStats(null);
+  }, [showStats, decoded]);
+
+  useEffect(() => {
+    if (!showingSnapshot) return undefined;
     const timer = setInterval(() => {
+      if (document.visibilityState === "hidden") return;
       setSnapFailed(false);
       setTick((t) => t + 1);
     }, SNAPSHOT_MS);
     return () => clearInterval(timer);
-  }, [videoFailed]);
+  }, [showingSnapshot]);
 
   useEffect(() => {
     const element = ref.current;
@@ -229,6 +244,17 @@ function Stage({ name, ptz, onHelp, announce }) {
     const vector = unitVector(-dx / (rect.width / 2), dy / (rect.height / 2));
     if (vector) hold.start(vector);
     else hold.stop();
+  }
+
+  function pointerCancel(event) {
+    pointers.current.delete(event.pointerId);
+    if (ref.current && ref.current.hasPointerCapture(event.pointerId)) {
+      ref.current.releasePointerCapture(event.pointerId);
+    }
+    if (pointers.current.size === 0) {
+      hold.stop();
+      gesture.current = null;
+    }
   }
 
   function pointerUp(event) {
@@ -311,19 +337,18 @@ function Stage({ name, ptz, onHelp, announce }) {
   }
 
   const position = ptz && ptz.position ? ptz.position : null;
-  const tracks = snapshot.value && snapshot.value.camera ? snapshot.value.camera.tracks : [];
-  const decoded = !codecFailed && preview && canDecode(tracks) ? pageUrl(cameraPath(cam.value, "/live")) : null;
-  const video = !decoded && !videoFailed && preview ? pageUrl(preview) : null;
   const snapshotUrl = pageUrl(cameraPath(cam.value, "/snapshot.jpg")) + `?t=${tick}`;
+
+  const stopStageEvent = (event) => event.stopPropagation();
 
   return html`
     <div class="stage" role="application" tabindex="0" ref=${ref}
       aria-label=${`Camera view of ${name}`} aria-describedby="stage-help"
       onPointerDown=${pointerDown} onPointerMove=${pointerMove}
-      onPointerUp=${pointerUp} onPointerCancel=${pointerUp}
+      onPointerUp=${pointerUp} onPointerCancel=${pointerCancel}
       onKeyDown=${keyDown} onKeyUp=${keyUp} onBlur=${() => hold.stop()}>
       ${decoded
-        ? html`<${LiveCanvas} url=${decoded} name=${name} onFail=${() => setCodecFailed(true)} />`
+        ? html`<${LiveCanvas} url=${decoded} name=${name} onFail=${() => setCodecFailed(true)} onStats=${showStats ? setStats : null} />`
         : video
         ? html`<img class="video" src=${video} alt=${`Live video from ${name}`}
             onError=${() => setVideoFailed(true)} />`
@@ -332,6 +357,20 @@ function Stage({ name, ptz, onHelp, announce }) {
           : html`<img class="snap" src=${snapshotUrl} alt=${`Latest snapshot from ${name}`}
               onError=${() => setSnapFailed(true)} />`}
       <span class="reticle" aria-hidden="true"></span>
+      ${decoded ? html`
+        <div class="stage-stats" onPointerDown=${stopStageEvent} onPointerMove=${stopStageEvent}
+          onPointerUp=${stopStageEvent} onPointerCancel=${stopStageEvent}>
+          <button type="button" class="stats-toggle" aria-pressed=${showStats ? "true" : "false"}
+            aria-label=${showStats ? "Hide decoder diagnostics" : "Show decoder diagnostics"}
+            onClick=${(event) => { event.stopPropagation(); setShowStats((v) => !v); }}>Stats</button>
+          ${showStats ? html`
+            <dl class="stats-panel" aria-label="Decoder diagnostics">
+              <div><dt>FPS</dt><dd>${stats ? stats.fps.toFixed(1) : "—"}</dd></div>
+              <div><dt>Bitrate</dt><dd>${stats ? `${Math.round(stats.kbps).toLocaleString()} kbps` : "—"}</dd></div>
+              <div><dt>Queue</dt><dd>${stats ? stats.queueSize : "—"}</dd></div>
+              <div><dt>Dropped</dt><dd>${stats ? stats.dropped : "—"}</dd></div>
+            </dl>` : null}
+        </div>` : null}
       <div class="hud" aria-hidden="true">
         <span>${position ? `pan ${fmt(position.pan)} · tilt ${fmt(position.tilt)}` : "position unknown"}</span>
         <span>${position ? `zoom ${Math.round(position.zoom * 100)}%` : "zoom —"}</span>
@@ -372,12 +411,14 @@ function ZoomControl() {
   const [value, setValue] = useState(current);
   const timer = useRef(0);
   useEffect(() => setValue(current), [current]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => () => clearTimeout(timer.current), [cam.value]);
 
   function absolute(next) {
+    const id = cam.value;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      camPost("/ptz/move", { mode: "absolute", zoom: next / 100 })
+      if (cam.value !== id) return;
+      post(cameraPath(id, "/ptz/move"), { mode: "absolute", zoom: next / 100 })
         .catch((error) => toast(errorText(error), "bad"));
     }, 350);
   }
@@ -502,25 +543,26 @@ function PresetsPanel({ presets, ptz }) {
   }
 
   async function update(preset) {
-    if (!(await confirmAction({ title: "Replace saved view?", message: `Replace the saved view "${preset.name}" with where the camera is pointing now? Patrol and Assist use this view.`, confirmLabel: "Replace view" }))) return;
     const id = cam.value;
+    if (!(await confirmAction({ title: "Replace saved view?", message: `Replace the saved view "${preset.name}" with where the camera is pointing now? Patrol and Assist use this view.`, confirmLabel: "Replace view" }))) return;
     const result = await act(
       put(cameraPath(id, `/presets/${preset.token}`)),
       `Updated ${preset.name} to the current view.`,
     );
     if (result) {
       bumpThumb(id, preset.token);
-      await refreshState().catch(() => {});
+      if (cam.value === id) await refreshState().catch(() => {});
     }
   }
 
   async function remove(preset) {
+    const id = cam.value;
     if (!(await confirmAction({ title: "Delete preset?", message: `Delete the preset "${preset.name}"? This cannot be undone.`, confirmLabel: "Delete preset", danger: true }))) return;
     const result = await act(
-      del(cameraPath(cam.value, `/presets/${preset.token}`)),
+      del(cameraPath(id, `/presets/${preset.token}`)),
       `Deleted ${preset.name}.`,
     );
-    if (result) await refreshState().catch(() => {});
+    if (result && cam.value === id) await refreshState().catch(() => {});
   }
 
   if (!ptz || !ptz.supported) return null;
@@ -532,7 +574,7 @@ function PresetsPanel({ presets, ptz }) {
           <input name="preset-name" maxLength="64" value=${name} required
             placeholder="Preset name (e.g. Driveway)"
             aria-label="Preset name"
-            aria-describedby="preset-error" aria-invalid=${error ? "true" : "false"}
+            aria-describedby=${error ? "preset-error" : undefined} aria-invalid=${error ? "true" : "false"}
             onInput=${(event) => setName(event.currentTarget.value)} />
           <button class="primary" type="submit" disabled=${!ptzAvailable || saving}>
             ${saving ? "Saving…" : "Save current view"}</button>

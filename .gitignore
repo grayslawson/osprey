@@ -19,6 +19,7 @@ osprey-state/
 *.h265
 *.hevc
 *.mp4
+!site/assets/*.mp4
 *.mkv
 *.jsonl
 probe.json

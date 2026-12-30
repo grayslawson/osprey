@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UniFi Protect alongside Frigate · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="A UniFi camera has one native controller at a time. When Osprey is that controller, Protect cannot natively adopt the same camera. Protect can still record it, by adopting Osprey as a third-party ONVIF camera that serves…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html" class="active">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/protect-dual-adoption.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/protect-dual-adoption.md">Edit on GitHub</a></div><h1 id="unifi-protect-alongside-frigate">UniFi Protect alongside Frigate</h1>
+<p>A UniFi camera has one native controller at a time. When Osprey is that controller, Protect cannot natively adopt the same camera. Protect can still record it, by adopting Osprey as a third-party ONVIF camera that serves the media Osprey already receives.</p>
+<p>There are two ways to set this up. Both leave the PTZ head with Frigate.</p>
+<table><thead><tr><th></th><th>A: media persona (recommended)</th><th>B: one device, two users</th></tr></thead><tbody><tr><td>What Protect adopts</td><td>A second ONVIF device on its own port</td><td>The primary device on port 8000</td></tr><tr><td>How PTZ is withheld</td><td>The device has no PTZ at all</td><td>The <code>protect</code> user has no <code>ptz</code> role</td></tr><tr><td>Depends on ONVIF authentication</td><td>No</td><td>Yes: anonymous callers count as autotrackers</td></tr><tr><td>Extra setup</td><td>One port</td><td>An ONVIF users file</td></tr></tbody></table>
+<p>Before either, block the physical camera from Protect with <a href="protect-guard.html"><code>osprey protect-guard</code></a>. Otherwise Protect lists the camera with an <strong>Adopt</strong> button, and one click takes it from Osprey.</p>
+<h2 id="a-the-media-persona">A: the media persona<a class="anchor-link" href="#a-the-media-persona" aria-label="Link to section">#</a></h2>
+<p>Set <code>ports.onvif_read_only</code> (or <code>--onvif-read-only-port</code>) to serve the camera a second time with media and no PTZ:</p>
+<pre><code class="language-json">{
+  &quot;host&quot;: &quot;192.0.2.10&quot;,
+  &quot;ports&quot;: {&quot;onvif&quot;: 8000, &quot;onvif_read_only&quot;: 8001, &quot;rtsp&quot;: 8554}
+}</code></pre>
+<table><thead><tr><th>Device</th><th>Port</th><th>PTZ</th><th>For</th></tr></thead><tbody><tr><td>Primary</td><td>8000</td><td>Yes</td><td>Frigate: video, events, autotracking</td></tr><tr><td>Media</td><td>8001</td><td>No</td><td>Protect: live view, recording, events</td></tr></tbody></table>
+<p>The media persona has no PTZ service, no PTZ scope and no PTZ in its profiles, and every PTZ call returns a SOAP fault. RTSP is shared on port 8554.</p>
+<h3 id="its-own-identity">Its own identity<a class="anchor-link" href="#its-own-identity" aria-label="Link to section">#</a></h3>
+<p>The media persona is a separate device, so an NVR never merges it with the primary. It has its own serial, MAC, hostname, endpoint UUID and friendly name, <code>&lt;camera name&gt; (media)</code>. These are derived and do not inherit <code>onvif.identity</code> overrides, which describe the primary device.</p>
+<h3 id="discovery">Discovery<a class="anchor-link" href="#discovery" aria-label="Link to section">#</a></h3>
+<p>WS-Discovery answers a probe with one ProbeMatch per device. The media persona is listed first, so a client that takes the first match gets the one that cannot move the camera. A probe that asks for a PTZ device gets the primary alone. The reply fits in one 1472-byte datagram, so it is not fragmented on a 1500-byte MTU.</p>
+<p>WS-Discovery is link-local multicast. It does not cross subnets or a container bridge; in those cases add the device by address instead.</p>
+<h3 id="adopt-it-in-protect">Adopt it in Protect<a class="anchor-link" href="#adopt-it-in-protect" aria-label="Link to section">#</a></h3>
+<ol><li>In Protect, open <strong>Settings → System → Discover Third-Party Cameras</strong> and pick <code>&lt;camera name&gt; (media)</code>. Or use <strong>Advanced Adoption</strong> with the Osprey host and port 8001.</li><li>Enter the ONVIF credentials, if ONVIF authentication is on. Choose an H.264 stream: <code>video1</code> for full resolution, <code>video2</code> for less bandwidth. Protect pulls one profile; changing it later means removing and re-adding the camera.</li><li>Check live view, a recording and a motion event. Frigate's frame rate and detect latency should not change.</li></ol>
+<p>Do not adopt the primary device in Protect. It carries PTZ, and Protect 7.3 and later can drive PTZ on third-party cameras.</p>
+<p>Protect's third-party ONVIF support varies by release. Until you have tested yours, firewall ports 8001 and 8554 so only the Protect console can reach them, and keep them off untrusted networks.</p>
+<h2 id="b-one-device-two-users">B: one device, two users<a class="anchor-link" href="#b-one-device-two-users" aria-label="Link to section">#</a></h2>
+<p>Give Frigate and Protect their own principals in the <a href="authentication.html#multiple-onvif-principals">ONVIF users file</a>:</p>
+<table><thead><tr><th>Client</th><th>Roles</th><th>Gets</th></tr></thead><tbody><tr><td><code>frigate</code></td><td><code>media</code>, <code>events</code>, <code>ptz</code></td><td>Video, events, autotracking</td></tr><tr><td><code>protect</code></td><td><code>media</code>, <code>events</code></td><td>Live view, recording, motion events</td></tr><tr><td><code>admin</code></td><td><code>admin</code></td><td>Everything, including encoder writes</td></tr></tbody></table>
+<p>Every PTZ call from <code>protect</code> is refused with <code>ter:NotAuthorized</code>. Set <code>allow_from</code> on <code>protect</code> to the Protect console's address.</p>
+<p>To adopt, use <strong>Discover Third-Party Cameras</strong> or <strong>Advanced Adoption</strong> with the Osprey host and port 8000, enter the <code>protect</code> credentials, and check as in option A. Keep the clocks on Osprey and the console correct: WS-Security rejects timestamps more than 300 seconds off (<code>OSPREY_ONVIF_MAX_SKEW_SECONDS</code>).</p>
+<h3 id="letting-protect-move-the-camera">Letting Protect move the camera<a class="anchor-link" href="#letting-protect-move-the-camera" aria-label="Link to section">#</a></h3>
+<p>Add <code>ptz</code> to the <code>protect</code> user's roles. Osprey then arbitrates with "manual wins, then resume":</p>
+<ul><li>Users in <code>ptz.autotrack_users</code> (default <code>[&quot;frigate&quot;]</code>) and anonymous ONVIF callers are autotrackers. Every other PTZ client counts as a person: other ONVIF users, the console and MQTT.</li><li>A person's command replaces a running autotracker move and starts a hold of <code>ptz.manual_hold_sec</code> (default 30). Each manual command restarts the hold.</li><li>During the hold, autotracker moves and stops are answered with success but not sent, so Frigate logs no errors. Autotracking resumes when the hold ends.</li><li><code>ptz.manual_hold_sec: 0</code> turns arbitration off.</li></ul>
+<pre><code class="language-json">{&quot;ptz&quot;: {&quot;manual_hold_sec&quot;: 30, &quot;autotrack_users&quot;: [&quot;frigate&quot;]}}</code></pre>
+<p>This needs ONVIF authentication on and separate users for Frigate and Protect. Without authentication every caller is an autotracker.</p>
+<h2 id="tell-the-entries-apart">Tell the entries apart<a class="anchor-link" href="#tell-the-entries-apart" aria-label="Link to section">#</a></h2>
+<p>Osprey reports its model as <code>Osprey &lt;camera model&gt;</code>, a serial starting with <code>OSP</code>, and a stable, locally administered MAC. It never reports the camera's own MAC or serial. Refuse any Adopt prompt whose MAC or serial is not Osprey's, or that is not an ONVIF device on the Osprey host and port. If the derived MAC clashes with another device, set <code>onvif.identity.mac</code>.</p>
+<p>If Protect adopts the physical camera by mistake, Osprey loses its controller session. Remove the camera from Protect, then point it back at Osprey. Plan this, because it changes who controls a production camera.</p>
+<h2 id="debugging-an-onvif-client">Debugging an ONVIF client<a class="anchor-link" href="#debugging-an-onvif-client" aria-label="Link to section">#</a></h2>
+<p>Set <code>&quot;onvif&quot;: {&quot;log_calls&quot;: true}</code> to log every SOAP call at INFO with its action, user, source address and PTZ source (<code>auto</code> or <code>manual</code>). It is noisy while Frigate tracks, so turn it off after adoption.</p>
+<h2 id="test-without-hardware">Test without hardware<a class="anchor-link" href="#test-without-hardware" aria-label="Link to section">#</a></h2>
+<p><code>make test</code> runs the fake-camera stack tests, which check that the primary device serves PTZ and the media persona faults on it. The evidence is in <a href="https://github.com/grayslawson/osprey/blob/main/tests/test_media_persona.py"><code>tests/test_media_persona.py</code></a>, <a href="https://github.com/grayslawson/osprey/blob/main/tests/test_stack.py"><code>tests/test_stack.py</code></a> and <a href="https://github.com/grayslawson/osprey/blob/main/specs/004-nvr-media-persona/spec.md"><code>specs/004-nvr-media-persona</code></a>.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

@@ -222,14 +222,31 @@ class LabelGrid:
         Each 2-degree square whose centre falls inside a polygon takes its label, with the same winner rules as ``paint``.
         ``entry`` and ``closer`` come from the region's ``extra``.
         """
+        if not regions:
+            return
         res = 128
-        masks = [(r, rasterize(r.polygon, res, res)) for r in regions]
+        label_idx = {name: i for i, name in enumerate(LABELS)}
+        def _extra_byte(r: Region, key: str) -> int:
+            val = r.extra.get(key)
+            return round((float(val) if isinstance(val, (int, float)) else 0.0) * 255)
+
+        masks = [
+            (
+                label_idx.get(r.label, 255),
+                max(1, min(255, round(r.confidence * 255))),
+                _extra_byte(r, "entry"),
+                _extra_byte(r, "closer"),
+                rasterize(r.polygon, res, res),
+            )
+            for r in regions
+        ]
         az1 = self.az0 + self.w * LABEL_DEG
         el0 = self.el1 - self.h * LABEL_DEG
         a = self.cell_of(max(az - fov[0] / 2, self.az0), min(el + fov[1] / 2, self.el1))
         b = self.cell_of(min(az + fov[0] / 2, az1) - 1e-6, max(el - fov[1] / 2, el0) + 1e-6)
         if a is None or b is None:
             return
+        detail_i = int(detail)
         for y in range(a[1], b[1] + 1):
             for x in range(a[0], b[0] + 1):
                 cx, cy = self.center(x, y)
@@ -240,12 +257,13 @@ class LabelGrid:
                 if abs(px) > 1 or abs(py) > 1:
                     continue
                 ix, iy = round((px + 1) / 2 * (res - 1)), round((1 - py) / 2 * (res - 1))
-                for r, mask in masks:
+                k = y * self.w + x
+                for idx, conf_b, entry_b, closer_b, mask in masks:
                     if mask.getpixel((ix, iy)):
-                        e, c = r.extra.get("entry", 0.0), r.extra.get("closer", 0.0)
-                        self.paint(cx - 0.9, cy - 0.9, cx + 0.9, cy + 0.9, r.label, r.confidence,
-                                   float(e) if isinstance(e, (int, float)) else 0.0, detail,
-                                   float(c) if isinstance(c, (int, float)) else 0.0)
+                        if self.label[k] != 255 and not detail and (self.detail[k] or self.conf[k] > conf_b):
+                            continue
+                        self.label[k], self.conf[k], self.entry[k], self.detail[k] = idx, conf_b, entry_b, detail_i
+                        self.closer[k] = closer_b
 
     def at(self, az: float, el: float) -> str:
         pos = self.cell_of(az, el)
@@ -343,10 +361,11 @@ def diff_maps(old: Image.Image, new: Image.Image, az0: float, el1: float, ppd: f
             ga, gb = a.convert("L"), b.convert("L")
             if max(ga.tobytes()) < 4 or max(gb.tobytes()) < 4:   # an uncovered block: not a change, a gap
                 continue
-            c = ncc(a, b)
-            ma, mb = statistics.fmean(ga.resize((16, 16)).tobytes()), statistics.fmean(gb.resize((16, 16)).tobytes())
-            mad = statistics.fmean(abs((p - ma) - (q - mb)) for p, q in
-                                   zip(ga.resize((16, 16)).tobytes(), gb.resize((16, 16)).tobytes(), strict=True))
+            c = ncc(ga, gb)
+            sa = ga.resize((16, 16)).tobytes()
+            sb = gb.resize((16, 16)).tobytes()
+            ma, mb = statistics.fmean(sa), statistics.fmean(sb)
+            mad = statistics.fmean(abs((p - ma) - (q - mb)) for p, q in zip(sa, sb, strict=True))
             score = (1 - c) / 2 + min(mad / 40, 1) * 0.5 if c is not None else min(mad / 25, 1)
             if score >= threshold:
                 out.append({"x": x, "y": y, "az": az0 + (x + bs / 2) / ppd, "el": el1 - (y + bs / 2) / ppd,

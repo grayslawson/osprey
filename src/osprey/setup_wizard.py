@@ -78,7 +78,8 @@ def _atomic_write(path: Path, data: bytes, mode: int = 0o600) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        os.fchmod(fd, mode)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
@@ -108,7 +109,8 @@ def _atomic_write_set(artifacts: dict[Path, bytes], mode: int = 0o600) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             previous[path] = path.read_bytes() if path.exists() else None
             fd, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-            os.fchmod(fd, mode)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, mode)
             with os.fdopen(fd, "wb") as handle:
                 handle.write(data)
                 handle.flush()
@@ -233,7 +235,7 @@ class SetupManager:
         self.url = ""
         self.defaults: dict[str, object] = {}
         self.on_complete: Callable[[], None] | None = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.completed = self._config_complete()
 
     def _config_complete(self) -> bool:
@@ -287,6 +289,10 @@ class SetupManager:
         }
 
     def save(self, value: object, supplied_token: str, *, trusted: bool = False) -> dict[str, object]:
+        with self._lock:
+            return self._save_locked(value, supplied_token, trusted=trusted)
+
+    def _save_locked(self, value: object, supplied_token: str, *, trusted: bool = False) -> dict[str, object]:
         self.check_token(supplied_token, trusted=trusted)
         if not isinstance(value, dict):
             raise SetupError("setup payload must be an object")
@@ -299,6 +305,8 @@ class SetupManager:
         password = value.get("admin_password")
         if not isinstance(password, str) or len(password) < 8:
             raise SetupError("admin password must be at least 8 characters")
+        if len(password) > 1024:
+            raise SetupError("admin password must be at most 1024 characters")
 
         # Generate credentials for RTSP and ONVIF; both require them from the start.
         rtsp_user = "osprey"

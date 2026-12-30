@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uninstall and return to UniFi Protect · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="This page takes the camera back to Protect and removes Osprey. Do the camera first, while Osprey is still running, so you can check each step. Osprey never flashes firmware or logs in to the camera over SSH. Adoption set…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html" class="active">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/uninstall.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/uninstall.md">Edit on GitHub</a></div><h1 id="uninstall-and-return-to-unifi-protect">Uninstall and return to UniFi Protect</h1>
+<p>This page takes the camera back to Protect and removes Osprey. Do the camera first, while Osprey is still running, so you can check each step.</p>
+<p>Osprey never flashes firmware or logs in to the camera over SSH. Adoption sets the camera's controller and stream settings, and a factory reset clears them.</p>
+<h2 id="1-remove-what-osprey-added-around-protect">1. Remove what Osprey added around Protect<a class="anchor-link" href="#1-remove-what-osprey-added-around-protect" aria-label="Link to section">#</a></h2>
+<p>Skip any step you never set up.</p>
+<ol><li><strong>Media persona.</strong> If you adopted <code>&lt;camera name&gt; (media)</code> in Protect as a third party camera, remove it there first. See <a href="protect-dual-adoption.html">Protect alongside Frigate</a>.</li><li><strong>Guard policy.</strong> Protect cannot adopt the camera while the firewall rule blocks it. In UniFi Network, delete the policy named <code>Osprey guard: camera to Protect</code> (under <strong>Settings → Policy Engine → Zones</strong>, or <strong>Security → Firewall</strong> on older releases). If you made the rule by hand, delete that instead. <a href="protect-guard.html">Protect guard</a> describes the rule.</li><li><strong>UniFi API key.</strong> If you made one for <code>osprey protect-guard</code>, delete it in <strong>Settings → Control Plane → Integrations</strong>, and delete the key file.</li></ol>
+<h2 id="2-give-the-camera-back">2. Give the camera back<a class="anchor-link" href="#2-give-the-camera-back" aria-label="Link to section">#</a></h2>
+<ol><li><strong>Stop Osprey</strong>, or at least stop it from serving this camera. The <a href="#3-remove-osprey">section below</a> has the command for each install path. While Osprey runs, the camera keeps reconnecting to it.</li><li><strong>Factory-reset the camera</strong> with its reset button, following Ubiquiti's instructions for your model. It remembers Osprey as its controller until then. After the reset it is back on the default <code>ubnt</code>/<code>ubnt</code> login and has no controller.</li><li><strong>Adopt it in Protect.</strong> It shows up under <strong>UniFi Devices</strong> with an <strong>Adopt</strong> button, as long as Protect can reach it. Adopt it as usual.</li><li><strong>Check</strong> live view and a recording in Protect.</li></ol>
+<p>Protect then manages the camera natively again, with its own PTZ controls. Frigate can no longer autotrack it through Osprey. If you want Frigate to keep the camera, remove the Osprey camera entry from the Frigate configuration, or point it at a source that still exists.</p>
+<h2 id="3-remove-osprey">3. Remove Osprey<a class="anchor-link" href="#3-remove-osprey" aria-label="Link to section">#</a></h2>
+<h3 id="container">Container<a class="anchor-link" href="#container" aria-label="Link to section">#</a></h3>
+<p>Stop the service and keep the state volume, in case you come back:</p>
+<pre><code class="language-sh">docker compose -f compose.release.yaml down</code></pre>
+<p>To delete the state too, add <code>-v</code>. This removes the certificate the camera trusted, your <code>osprey.json</code>, the generated passwords, presets, patrols and the Frigate URL:</p>
+<pre><code class="language-sh">docker compose -f compose.release.yaml down -v</code></pre>
+<p>Then delete <code>compose.release.yaml</code>, your <code>.env</code> file, any <code>compose.override.yaml</code> and <code>osprey.json</code> copy you made, and the image with <code>docker image rm ghcr.io/grayslawson/osprey:TAG</code>. If you installed the update timers from <code>contrib/systemd</code>, disable them:</p>
+<pre><code class="language-sh">sudo systemctl disable --now osprey-update-check.timer</code></pre>
+<p>(Use <code>osprey-update-apply.timer</code> too, if you installed it.) Delete the unit files you copied into <code>/etc/systemd/system/</code> and the helper in <code>/usr/local/libexec/</code>.</p>
+<h3 id="home-assistant-app">Home Assistant app<a class="anchor-link" href="#home-assistant-app" aria-label="Link to section">#</a></h3>
+<p>Stop the app, then open it in <strong>Settings → Apps</strong> and select <strong>Uninstall</strong>. Its data (the certificate, presets and patrols) lives in <code>/data/osprey</code> inside the app, and Home Assistant removes it when you uninstall the app. Remove the repository from the app store's <strong>Repositories</strong> list if you want it gone too. Anything you added in Frigate for the camera stays; remove it there.</p>
+<h3 id="nixos">NixOS<a class="anchor-link" href="#nixos" aria-label="Link to section">#</a></h3>
+<p>Set <code>services.osprey.enable = false;</code>, remove the module and the flake input, and rebuild. The state directory <code>/var/lib/osprey</code> stays on disk. Delete it yourself once you are sure you are done:</p>
+<pre><code class="language-sh">sudo rm -r /var/lib/osprey</code></pre>
+<h3 id="python-wheel">Python wheel<a class="anchor-link" href="#python-wheel" aria-label="Link to section">#</a></h3>
+<pre><code class="language-sh">pip uninstall osprey-ptz</code></pre>
+<p>Delete the files you passed with <code>--config</code> and <code>--cert</code>, and the files the setup wizard wrote beside the config (<code>osprey-secrets.env</code>, <code>rtsp-password</code>, <code>onvif-password</code>, <code>frigate.json</code>), plus <code>osprey-presets.json</code> and <code>sentry.json</code> in the certificate's directory.</p>
+<h3 id="homebrew-chocolatey-and-npm">Homebrew, Chocolatey and npm<a class="anchor-link" href="#homebrew-chocolatey-and-npm" aria-label="Link to section">#</a></h3>
+<p>These only install diagnostics tools or the release Compose file.</p>
+<pre><code class="language-sh">brew uninstall osprey</code></pre>
+<pre><code class="language-powershell">choco uninstall osprey</code></pre>
+<pre><code class="language-sh">npm uninstall --global @osprey-ptz/cli</code></pre>
+<p>Chocolatey leaves <code>%ProgramData%\osprey</code> if you created a <code>.env</code> file there. Delete it by hand.</p>
+<h3 id="proxmox">Proxmox<a class="anchor-link" href="#proxmox" aria-label="Link to section">#</a></h3>
+<p>If you used <code>scripts/proxmox-install.sh</code>, it wrote <code>compose.yaml</code> under its state directory (<code>/var/lib/osprey</code> unless you changed it). Run <code>down</code> on that file, as for the container above, and remove the directory.</p>
+<h2 id="4-clean-up-around-it">4. Clean up around it<a class="anchor-link" href="#4-clean-up-around-it" aria-label="Link to section">#</a></h2>
+<ul><li>Delete the firewall rules you opened for TCP 7442, 7444, 7550, 8000 and 8554, and UDP 3702.</li><li>Remove the DHCP reservation for the Osprey host, if it was only for this.</li><li>Remove Osprey's MQTT user and its ACLs from your broker, if you enabled MQTT.</li><li>Revoke the console password and ONVIF or RTSP passwords anywhere you stored them.</li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

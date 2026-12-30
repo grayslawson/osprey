@@ -8,10 +8,13 @@ import { get, post } from "../api.js";
 async function download() {
   const document = await get("api/v1/backup");
   const link = window.document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(document, null, 1)], { type: "application/json" }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify(document, null, 1)], { type: "application/json" }));
+  link.href = url;
   link.download = `osprey-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  window.document.body.appendChild(link);
   link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   return document;
 }
 
@@ -52,7 +55,8 @@ export function BackupCard() {
     }
   }
 
-  const cameras = plan ? Object.entries(plan.cameras) : [];
+  const cameras = plan ? Object.entries(plan.cameras || {}) : [];
+  const skipped = plan && Array.isArray(plan.skipped) ? plan.skipped : [];
   return html`
     <div class="stack">
       <p class="muted">One file holds your presets with their focus, the patrol, and Assist's settings and learning.
@@ -68,7 +72,7 @@ export function BackupCard() {
             ${cameras.map(([id, c]) => html`<li key=${id}>${id}: ${c.presets} preset${c.presets === 1 ? "" : "s"}${c.sentry ? " and the patrol" : ""}</li>`)}
             ${plan.assist && html`<li>Assist settings and learning</li>`}
           </ul>
-          ${plan.skipped.length > 0 && html`<p class="muted">Not in this install, skipped: ${plan.skipped.join(", ")}.</p>`}
+          ${skipped.length > 0 && html`<p class="muted">Not in this install, skipped: ${skipped.join(", ")}.</p>`}
           <p class="muted">Presets in the file replace presets in the same slots; other presets stay. If anything fails, every change is undone.</p>
           <div><button class="primary" type="button" disabled=${busy} onClick=${restore}>${busy ? "Restoring…" : "Restore"}</button></div>
         </div>`}

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hardware and Firmware · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Hardware testing uncovered important quirks operators should know: osprey probe is strictly read-only. It sends a single UDP 10001 discovery probe and parses a message dump, outputting a redacted JSON bundle safe to atta…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html">Docs</a>
+        <a href="../wiki/index.html" class="active">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="wiki navigation"><h4>Wiki Pages</h4><a href="index.html">All Wiki Pages</a><a href="Home.html">Osprey Wiki</a><a href="Architecture-and-Protocol.html">Architecture and Protocol</a><a href="Assist-and-Survey.html">Assist and Survey</a><a href="Ecosystem.html">Ecosystem</a><a href="Frigate-Autotracking-Guide.html">Frigate Autotracking Guide</a><a href="Hardware-and-Firmware.html" class="active">Hardware and Firmware</a><a href="Security-and-Networking.html">Security and Networking</a><a href="Troubleshooting-and-Diagnostics.html">Troubleshooting and Diagnostics</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Wiki</span><span>Source: <code>wiki/Hardware-and-Firmware.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/wiki/Hardware-and-Firmware.md">Edit on GitHub</a></div><h1 id="hardware-and-firmware">Hardware and Firmware</h1>
+<h2 id="supported-camera-matrix">Supported camera matrix<a class="anchor-link" href="#supported-camera-matrix" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Model</th><th>System ID</th><th>Status</th><th>Notes</th></tr></thead><tbody><tr><td><strong>UniFi G5 PTZ</strong> (<code>UVC G5 PTZ</code>)</td><td><code>0xa59b</code></td><td><strong>Supported</strong></td><td>End-to-end verified: adoption, H.264/H.265 RTSP, ONVIF PTZ, FOV-relative moves, click-to-center, presets, Frigate autotracking, Assist, Survey</td></tr><tr><td>Other UniFi PTZ models</td><td>Reported at adoption</td><td>Experimental</td><td>Adopt and stream over the shared wire protocol; PTZ uses reported ranges; FOV-relative moves &amp; click-to-center are disabled until lens geometry is measured</td></tr><tr><td>Non-PTZ UniFi cameras</td><td>—</td><td>Out of scope</td><td>May stream, but Osprey exists specifically for PTZ cameras</td></tr></tbody></table>
+<h2 id="g5-ptz-optical-mechanical-measurements">G5 PTZ optical &amp; mechanical measurements<a class="anchor-link" href="#g5-ptz-optical-mechanical-measurements" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Property</th><th>Measured Value</th></tr></thead><tbody><tr><td>Mechanical pan travel</td><td><code>350°</code></td></tr><tr><td>Mechanical tilt travel</td><td><code>100°</code></td></tr><tr><td>Wide FOV (zoom <code>0.0</code>)</td><td><code>99.7° H × 51.9° V</code></td></tr><tr><td>Encoder tracks</td><td><code>video1</code> (<code>2688×1512</code>), <code>video2</code> (<code>1280×720</code>), <code>video3</code> (<code>640×360</code>)</td></tr><tr><td>Supported native codecs</td><td><code>h264</code>, <code>h265</code>, <code>mjpg</code></td></tr><tr><td>Audio</td><td>AAC-LC, 16 kHz</td></tr></tbody></table>
+<h2 id="firmware-compatibility">Firmware compatibility<a class="anchor-link" href="#firmware-compatibility" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Firmware</th><th>Status</th><th>Details</th></tr></thead><tbody><tr><td><code>5.5.13.67</code></td><td><strong>Tested (daily use)</strong></td><td>Primary production reference firmware</td></tr><tr><td><code>5.3.95</code></td><td><strong>Tested (protocol baseline)</strong></td><td>Wire captures documented in <code>pyunifiwire/SPEC.md</code></td></tr><tr><td>Other versions</td><td>Untested</td><td>Osprey logs a warning and flags the Health tab; re-verify adoption, PTZ, and Frigate tracking after any update</td></tr></tbody></table>
+<h3 id="measured-g5-ptz-focus-behavior-2026-11-30">Measured G5 PTZ focus behavior (2026-11-30)<a class="anchor-link" href="#measured-g5-ptz-focus-behavior-2026-11-30" aria-label="Link to section">#</a></h3>
+<p>Hardware testing uncovered important quirks operators should know:</p>
+<ul><li>Preset recall (<code>go</code>) does <strong>not</strong> apply the stored focus value.</li><li>ISP <code>focusPosition</code>, <code>irLedLevel</code>, <code>irLedMode</code>, and <code>wdr</code> commands are accepted on the wire and ignored by the camera.</li><li>Raw reported <code>focus</code> numbers do not reliably match visual sharpness (observed soft at <code>223</code> and razor sharp at <code>223</code> after reboot).</li><li>Because of this, Osprey Assist validates every preset re-aim and zoom probe using <strong>before/after image sharpness</strong>, never raw focus values.</li></ul>
+<h2 id="adding-a-new-model-with-osprey-probe">Adding a new model with <code>osprey probe</code><a class="anchor-link" href="#adding-a-new-model-with-osprey-probe" aria-label="Link to section">#</a></h2>
+<p><code>osprey probe</code> is strictly read-only. It sends a single UDP <code>10001</code> discovery probe and parses a message dump, outputting a <strong>redacted</strong> JSON bundle safe to attach to a GitHub issue.</p>
+<ol><li>Run Osprey with <code>--dump /tmp/osprey-messages.jsonl</code> and move the camera a little in the console so <code>EventMotorState</code> samples are recorded.</li><li>Generate the redacted bundle:</li></ol>
+<pre><code class="language-sh">osprey probe --camera 192.0.2.20 --dump /tmp/osprey-messages.jsonl --out probe.json</code></pre>
+<ol><li>Review <code>probe.json</code> and attach it to a <strong>Camera model support</strong> issue.</li><li>Delete the raw <code>/tmp/osprey-messages.jsonl</code> dump (it is <strong>not</strong> redacted).</li></ol>
+<h2 id="platform-support">Platform support<a class="anchor-link" href="#platform-support" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Distribution</th><th>Architectures</th><th>Runs Controller</th></tr></thead><tbody><tr><td>Docker / Podman container</td><td><code>linux/amd64</code>, <code>linux/arm64</code></td><td>Yes</td></tr><tr><td>Home Assistant app</td><td><code>amd64</code>, <code>aarch64</code></td><td>Yes (with ingress + optional Assist)</td></tr><tr><td>NixOS flake &amp; module</td><td><code>x86_64-linux</code>, <code>aarch64-linux</code></td><td>Yes (<code>DynamicUser</code> + <code>LoadCredential</code>)</td></tr><tr><td>Proxmox VE LXC</td><td><code>amd64</code></td><td>Pending hardware test (Docker/Podman installer ready)</td></tr><tr><td>Python wheel (<code>osprey-ptz</code>)</td><td>Python 3.13</td><td>Yes</td></tr><tr><td>Homebrew / Chocolatey / npm</td><td>macOS / Windows / Linux</td><td>Diagnostics &amp; Compose launchers only</td></tr></tbody></table>
+<div class="callout warn"><strong>Warning:</strong> <span>Docker Desktop on macOS and Windows cannot expose host networking to a LAN camera. Run Osprey on a Linux host with a static LAN IP.</span></div>
+<h2 id="full-reference">Full reference<a class="anchor-link" href="#full-reference" aria-label="Link to section">#</a></h2>
+<ul><li><a href="../docs/camera-models.html">Camera Models (<code>docs/camera-models.md</code>)</a></li><li><a href="../docs/installation.html">Installation (<code>docs/installation.md</code>)</a></li></ul></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Protect guard · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="A UniFi Protect console on the same network sees the camera through UniFi discovery and lists it under UniFi Devices with an Adopt button. One click takes the camera from Osprey: video and PTZ stop, and the camera has to…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html" class="active">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/protect-guard.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/protect-guard.md">Edit on GitHub</a></div><h1 id="protect-guard">Protect guard</h1>
+<p>A UniFi Protect console on the same network sees the camera through UniFi discovery and lists it under <strong>UniFi Devices</strong> with an <strong>Adopt</strong> button. One click takes the camera from Osprey: video and PTZ stop, and the camera has to be pointed back at Osprey to recover.</p>
+<p>The guard is a firewall rule that blocks the physical camera from reaching the Protect console on the UniFi camera ports:</p>
+<table><thead><tr><th>Port</th><th>Protocol</th><th>Used for</th></tr></thead><tbody><tr><td>7442</td><td>TCP</td><td>Control channel</td></tr><tr><td>7444</td><td>TCP</td><td>Snapshot upload</td></tr><tr><td>7550</td><td>TCP</td><td>Media</td></tr><tr><td>10001</td><td>UDP</td><td>UniFi discovery</td></tr></tbody></table>
+<p>Osprey reaches the camera directly on the LAN, so the rule does not affect it. The rule matches the camera's IP address, so reserve that address first.</p>
+<p>This matters most when Protect also records Osprey's <a href="protect-dual-adoption.html">media persona</a>. Protect then lists two entries for one camera, and only one is safe to adopt.</p>
+<h2 id="with-osprey-protect-guard">With <code>osprey protect-guard</code><a class="anchor-link" href="#with-osprey-protect-guard" aria-label="Link to section">#</a></h2>
+<p>This works when Protect runs on a UniFi gateway (Cloud Gateway, UDM, UCG) that uses the zone-based firewall.</p>
+<ol><li>In UniFi Network, open <strong>Settings → Control Plane → Integrations</strong> and create an API key. Save it to a file only you can read, such as <code>~/.config/osprey/unifi-api-key</code> with mode <code>0600</code>.</li><li>Reserve the camera's address: <strong>Client Devices →</strong> the camera <strong>→ Settings → Fixed IP Address</strong>.</li><li>Check, then create the rule if it is missing:</li></ol>
+<pre><code class="language-sh">   osprey protect-guard --console https://192.0.2.1 --camera-ip 192.0.2.20 \
+     --api-key-file ~/.config/osprey/unifi-api-key \
+     --pin-file ~/.config/osprey/unifi-console.pin
+   osprey protect-guard --console https://192.0.2.1 --camera-ip 192.0.2.20 \
+     --api-key-file ~/.config/osprey/unifi-api-key \
+     --pin-file ~/.config/osprey/unifi-console.pin --apply</code></pre>
+<p><code>osprey</code> here is the command from the Python wheel or <code>./scripts/osprey</code> in a source checkout. With only the container image, mount the key into a one-off container:</p>
+<pre><code class="language-sh">docker run --rm --network host --user &quot;$(id -u)&quot; \
+  -v ~/.config/osprey:/run/osprey \
+  ghcr.io/grayslawson/osprey:0.9.0b8 protect-guard \
+  --console https://192.0.2.1 --camera-ip 192.0.2.20 \
+  --api-key-file /run/osprey/unifi-api-key \
+  --pin-file /run/osprey/unifi-console.pin</code></pre>
+<p>Without <code>--apply</code> the command only reads. With it, the command creates one policy named <code>Osprey guard: camera to Protect</code> and changes nothing else. Use <code>--site</code> for a site other than <code>default</code>. <code>OSPREY_UNIFI_API_KEY_FILE</code> can replace <code>--api-key-file</code>.</p>
+<p>The command verifies the console's TLS certificate. UniFi consoles usually use a self-signed one, so the first run fails until you choose how to trust it:</p>
+<table><thead><tr><th>Flag</th><th>Effect</th></tr></thead><tbody><tr><td><code>--pin-file PATH</code></td><td>Trust on first use. Stores the certificate's SHA-256 in the file and requires the same certificate afterwards.</td></tr><tr><td><code>--ca-file PATH</code></td><td>Verify against a PEM CA or the console's certificate.</td></tr><tr><td><code>--insecure</code></td><td>Do not verify the certificate. Avoid it.</td></tr></tbody></table>
+<p>Only one of the three can be used per run.</p>
+<table><thead><tr><th>Exit code</th><th>Meaning</th></tr></thead><tbody><tr><td>0</td><td>The camera is guarded, or the rule was created.</td></tr><tr><td>1</td><td>No guard found.</td></tr><tr><td>2</td><td>Cannot tell, for example the API refused the key or the console has no zone-based firewall.</td></tr></tbody></table>
+<p><code>osprey doctor</code> runs the same check when the media persona is configured and <code>OSPREY_UNIFI_API_KEY_FILE</code>, <code>OSPREY_UNIFI_CONSOLE</code> and <code>--camera</code> are set. Osprey also logs a warning at startup while the media persona is on.</p>
+<p>The API key can change your whole network. Keep it out of Osprey's configuration, give it the narrowest role your console allows, and delete it when you are done.</p>
+<h2 id="by-hand-in-unifi-network">By hand in UniFi Network<a class="anchor-link" href="#by-hand-in-unifi-network" aria-label="Link to section">#</a></h2>
+<ol><li>Reserve the camera's IP, as above.</li><li>Open <strong>Settings → Policy Engine → Zones</strong> (older releases: <strong>Security → Firewall</strong>) and select <strong>Create Policy</strong>:</li><li>Name: <code>Osprey guard: camera to Protect</code></li><li>Action: <strong>Block</strong></li><li>Source zone: <strong>Internal</strong>, source <strong>IP</strong>: the camera's address</li><li>Destination zone: <strong>Gateway</strong>, ports <code>7442, 7444, 7550, 10001</code></li><li>Protocol: <strong>TCP/UDP</strong>, IP version <strong>IPv4</strong></li><li>Save, then check that Osprey still shows live video.</li></ol>
+<h2 id="protect-on-a-separate-nvr">Protect on a separate NVR<a class="anchor-link" href="#protect-on-a-separate-nvr" aria-label="Link to section">#</a></h2>
+<p>A UNVR or CloudKey talks to the camera across the LAN, which the gateway does not see, so a gateway policy cannot block it. Put the camera and the NVR on different networks with a block rule between them, or use switch ACLs.</p>
+<h2 id="hand-the-camera-back-to-protect">Hand the camera back to Protect<a class="anchor-link" href="#hand-the-camera-back-to-protect" aria-label="Link to section">#</a></h2>
+<p>Delete the policy, remove the camera from Osprey, then adopt it in Protect as usual.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
@@ -345,15 +346,22 @@ class Decider:
             if base is None:
                 continue
             ch = r.get("change")
-            if isinstance(ch, bool) or not isinstance(ch, (int, float)):
+            if isinstance(ch, bool) or not isinstance(ch, (int, float)) or not math.isfinite(ch):
                 raise ValueError("bad change")
             rng = ctx.lever_ranges.get(lever)
             change = _clamp(float(ch), rng) if rng else base.change
             if change == 0:
                 continue
-            x = base.x if r.get("x") is None else min(1.0, max(0.0, float(r["x"])))
-            y = base.y if r.get("y") is None else min(1.0, max(0.0, float(r["y"])))
-            out.append(Action(lever, change, x, y))
+            coords: list[float | None] = []
+            for axis, default in (("x", base.x), ("y", base.y)):
+                val = r.get(axis)
+                if val is None:
+                    coords.append(default)
+                elif isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+                    raise ValueError(f"bad {axis}")
+                else:
+                    coords.append(min(1.0, max(0.0, float(val))))
+            out.append(Action(lever, change, coords[0], coords[1]))
         return tuple(out)
 
     def _decisions_diag(self, ctx: DiagnoseContext, ans: dict[str, Any]) -> tuple[str, float, tuple[Action, ...], bool]:

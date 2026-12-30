@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NixOS · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="flake.nix exports packages.&lt;system&gt;.default and nixosModules.default. The package builds from the source tree, with its version from VERSION. The module runs Osprey as a hardened DynamicUser systemd service: Add the flak…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html" class="active">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/nixos.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/nixos.md">Edit on GitHub</a></div><h1 id="nixos">NixOS</h1>
+<p><code>flake.nix</code> exports <code>packages.&lt;system&gt;.default</code> and <code>nixosModules.default</code>. The package builds from the source tree, with its version from <code>VERSION</code>. The module runs Osprey as a hardened <code>DynamicUser</code> systemd service:</p>
+<ul><li>State (certificate, presets, patrols, <code>frigate.json</code>) lives in <code>/var/lib/osprey</code>, which systemd creates and owns.</li><li>The configuration is generated into the Nix store and is read-only.</li><li>Admin, ONVIF and RTSP passwords are read from files with <code>LoadCredential</code>, so they never enter the store.</li><li>Both units (<code>osprey.service</code>, <code>osprey-assist.service</code>) score 1.2 in <code>systemd-analyze security --offline=true</code> (target: 2.0 or lower). What is left is what a network service that streams video needs: the host network, Internet and local sockets, and the controller's netlink socket. <code>nix flake check</code> verifies the hardening directives are present. Boot test on a host: <code>systemd-analyze security osprey.service</code>.</li><li>The package wrapper puts <code>openssl</code> and <code>ffmpeg</code> on the service's <code>PATH</code>.</li></ul>
+<p>Add the flake to a NixOS host configuration:</p>
+<pre><code class="language-nix">{
+  inputs.osprey.url = &quot;github:grayslawson/osprey/v0.9.0b8&quot;;
+
+  outputs = { self, nixpkgs, osprey, ... }: {
+    nixosConfigurations.example = nixpkgs.lib.nixosSystem {
+      system = &quot;x86_64-linux&quot;;
+      modules = [
+        osprey.nixosModules.default
+        ({ config, ... }: {
+          services.osprey = {
+            enable = true;
+            host = &quot;192.0.2.10&quot;;                 # address reachable by the camera and clients
+            openFirewall = true;                 # optional; see below
+            adminPasswordFile = config.sops.secrets.osprey-admin.path;
+            rtspPasswordFile = config.sops.secrets.osprey-rtsp.path;
+            ports.onvif = 8000;
+            ports.rtsp = 8554;
+          };
+          # A password file needs its user name, or Osprey refuses to start.
+          systemd.services.osprey.environment.OSPREY_RTSP_USERNAME = &quot;osprey&quot;;
+        })
+      ];
+    };
+  };
+}</code></pre>
+<h2 id="options">Options<a class="anchor-link" href="#options" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Option</th><th>Purpose</th></tr></thead><tbody><tr><td><code>enable</code></td><td>Start the service.</td></tr><tr><td><code>host</code></td><td>Concrete LAN address the camera and clients use. Wildcards are rejected by an assertion.</td></tr><tr><td><code>announce</code></td><td>Send and answer WS-Discovery on UDP 3702 (default <code>true</code>).</td></tr><tr><td><code>stateDirectory</code></td><td>Name of the state directory under <code>/var/lib</code>. Read-only, <code>osprey</code>.</td></tr><tr><td><code>ports.*</code></td><td>Listener ports; defaults are control 7442, ingest 7550, snapshot 7444, RTSP 8554, ONVIF 8000, discovery 3702.</td></tr><tr><td><code>adminPasswordFile</code>, <code>onvifPasswordFile</code>, <code>rtspPasswordFile</code></td><td>Paths to secret files, usually from sops-nix or agenix. Each is loaded through <code>LoadCredential</code>. The module has no user name options: set <code>OSPREY_RTSP_USERNAME</code> and <code>OSPREY_ONVIF_USERNAME</code> (use <code>frigate</code>, see <a href="frigate-integration.html#manual-control-and-autotracking">Frigate</a>) in <code>systemd.services.osprey.environment</code>.</td></tr><tr><td><code>openFirewall</code></td><td>Open the TCP ports for control, ingest, snapshot, RTSP, and ONVIF, and UDP for discovery. Default <code>false</code>.</td></tr><tr><td><code>package</code></td><td>Override the Osprey package.</td></tr></tbody></table>
+<p>The module has no options for MQTT or the <a href="protect-dual-adoption.html">media persona</a> yet, and its generated configuration is read-only, so neither can be enabled through it. Patrols set up in the console work, because they are saved in the state directory.</p>
+<h2 id="assist">Assist<a class="anchor-link" href="#assist" aria-label="Link to section">#</a></h2>
+<pre><code class="language-nix">services.osprey.assist = {
+  enable = true;                                   # a second unit, osprey-assist.service
+  settings.capabilities.quality.mode = &quot;observe&quot;;  # osprey-assist.json, merged key by key
+  secretFiles.mqtt-password = config.sops.secrets.osprey-mqtt.path;
+};</code></pre>
+<p>The controller opens its token door and Assist is loaded with the token through <code>LoadCredential</code>, so the token stays private to Osprey's own user. Assist listens on <code>127.0.0.1:8090</code> (<code>assist.port</code>) and keeps its data in <code>/var/lib/osprey-assist</code>. Refer to a secret file from <code>settings</code> as <code>/run/credentials/osprey-assist.service/&lt;name&gt;</code>. Every key of <code>settings</code> is in <a href="assist.html">Assist</a>.</p>
+<h2 id="networking">Networking<a class="anchor-link" href="#networking" aria-label="Link to section">#</a></h2>
+<p>The camera dials <code>host</code> on TCP 7442, 7550, and 7444. Clients use TCP 8000 and 8554 and multicast UDP 3702. <code>services.osprey.host</code> must be the host's LAN address, never a bridge or loopback address. With <code>openFirewall = false</code>, open the same ports in your own firewall policy.</p>
+<p>The module does not manage camera credentials, adoption, Frigate, or Protect.</p>
+<h2 id="checks">Checks<a class="anchor-link" href="#checks" aria-label="Link to section">#</a></h2>
+<p>Evaluate and build without contacting a camera:</p>
+<pre><code class="language-sh">nix flake check               # builds the package and a NixOS configuration with Assist on,
+                              # then checks the units the module renders
+nixos-rebuild dry-build --flake .#example</code></pre>
+<p>The flake also has a VM test, <code>packages.&lt;system&gt;.nixos-vm-test</code> (<code>nix/vm-test.nix</code>): it boots a machine with <code>services.osprey</code> and Assist, waits for both units, checks the controller answers (with no camera attached <code>/healthz</code> says 503), and checks that <code>LoadCredential</code> hands Assist the controller's token and its secret files. It needs KVM, so it is a package, not a check: <code>nix flake check</code> passes without KVM. It also asserts Assist started once (<code>NRestarts=0</code>). Run it with:</p>
+<pre><code class="language-sh">nix build .#packages.x86_64-linux.nixos-vm-test -L</code></pre>
+<p>CI runs it in <code>.github/workflows/nixos-vm.yml</code> on GitHub-hosted runners, which offer <code>/dev/kvm</code>.</p>
+<p>Keep the flake input pinned with a lock file and review Osprey releases before updating it. Use your deployment's secret manager for admin, camera, and ONVIF credentials; never put those values in the flake.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

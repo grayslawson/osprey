@@ -301,3 +301,9 @@ def test_ingress_requests_reach_setup_without_a_token(tmp_path: Path) -> None:
         response.read()
     finally:
         server.stop()
+
+
+def test_setup_rejects_password_longer_than_login_limit(tmp_path: Path) -> None:
+    manager = SetupManager(tmp_path / "osprey.json", token="t")
+    with pytest.raises(SetupError, match="at most 1024"):
+        manager.save({**SAVE, "admin_password": "x" * 1025}, "t")

@@ -18,7 +18,7 @@ TIME_SYNC: Final = "ubnt_avclient_timeSync"
 
 def timestamp(now: float | None = None) -> str:
     """ISO-8601 with milliseconds and a numeric offset, as the channel expects."""
-    moment = datetime.fromtimestamp(now, timezone.utc) if now else datetime.now(timezone.utc)
+    moment = datetime.fromtimestamp(now, timezone.utc) if now is not None else datetime.now(timezone.utc)
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "+00:00")
 
 
@@ -80,11 +80,20 @@ def decode(raw: bytes) -> Envelope:
     if not isinstance(name, str):
         raise DecodeError("missing functionName")
     payload = body.get("payload")
+    message_id = body.get("messageId")
+    in_response_to = body.get("inResponseTo")
+    if isinstance(message_id, bool) or isinstance(in_response_to, bool):
+        raise DecodeError("messageId/inResponseTo must be integers")
+    try:
+        msg_id = int(message_id or 0)
+        reply_id = int(in_response_to or 0)
+    except (ValueError, TypeError) as exc:
+        raise DecodeError("messageId/inResponseTo must be integers") from exc
     return Envelope(
         function_name=name,
         payload=payload if isinstance(payload, dict) else {},
-        message_id=int(body.get("messageId") or 0),
-        in_response_to=int(body.get("inResponseTo") or 0),
+        message_id=msg_id,
+        in_response_to=reply_id,
         sender=str(body.get("from") or ""),
         recipient=str(body.get("to") or ""),
         response_expected=bool(body.get("responseExpected")),

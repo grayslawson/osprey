@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Installation · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="Osprey runs as one service next to an existing Frigate. It does not install, configure or run Frigate. Pick one install path: Every path uses the same ports. The camera connects to Osprey on TCP 7442 (control, TLS), 7444…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html" class="active">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/installation.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/installation.md">Edit on GitHub</a></div><h1 id="installation">Installation</h1>
+<p>Osprey runs as one service next to an existing Frigate. It does not install, configure or run Frigate. Pick one install path:</p>
+<table><thead><tr><th>Path</th><th>Runs the controller</th><th>Notes</th></tr></thead><tbody><tr><td><a href="#container-image">Container image</a></td><td>Yes</td><td>The supported default.</td></tr><tr><td><a href="#home-assistant">Home Assistant app</a></td><td>Yes</td><td>Host networking and ingress.</td></tr><tr><td><a href="nixos.html">NixOS module</a></td><td>Yes</td><td>Flake package and systemd service.</td></tr><tr><td><a href="#proxmox">Proxmox</a></td><td>Yes</td><td>Container in a guest, or a native LXC (pending).</td></tr><tr><td><a href="#python-wheel">Python wheel</a></td><td>Yes</td><td><code>osprey-ptz</code>, Python 3.13.</td></tr><tr><td><a href="#homebrew-chocolatey-and-npm">Homebrew</a></td><td>No</td><td><code>osprey doctor</code> launcher.</td></tr><tr><td><a href="#homebrew-chocolatey-and-npm">Chocolatey</a></td><td>No</td><td>Installs the release Compose file.</td></tr><tr><td><a href="#homebrew-chocolatey-and-npm">npm</a></td><td>No</td><td>Runs the read-only tools from the image.</td></tr></tbody></table>
+<h2 id="before-you-start">Before you start<a class="anchor-link" href="#before-you-start" aria-label="Link to section">#</a></h2>
+<ul><li>Adopting a camera removes it from UniFi Protect. The camera has one controller at a time. You remove it from Protect and reset it, then the setup wizard points it at Osprey. <a href="uninstall.html">Uninstall and return to Protect</a> walks back.</li><li>A Linux host with a fixed LAN address that the camera and Frigate can both reach. The camera dials this address, so DHCP changes break it.</li><li>Host networking for the container. Docker Desktop on macOS and Windows cannot serve a LAN camera.</li><li>Camera and host on one network with the ports below open between them.</li><li>A camera that is supported. See <a href="camera-models.html">camera models</a>.</li></ul>
+<p>Every path uses the same ports. The camera connects to Osprey on TCP 7442 (control, TLS), 7444 (snapshots) and 7550 (media). Clients use TCP 8000 (ONVIF and the console) and 8554 (RTSP). WS-Discovery uses UDP 3702, and the setup wizard's camera scan uses UDP 10001.</p>
+<h2 id="container-image">Container image<a class="anchor-link" href="#container-image" aria-label="Link to section">#</a></h2>
+<p><code>ghcr.io/grayslawson/osprey</code> is published for <code>linux/amd64</code> and <code>linux/arm64</code>. A final release is tagged <code>X.Y.Z</code>, <code>vX.Y.Z</code>, <code>X.Y</code> and <code>latest</code>. A pre-release such as <code>0.9.0b8</code> gets only <code>0.9.0b8</code> and <code>v0.9.0b8</code>. Each image is signed by digest with keyless cosign; <a href="https://github.com/grayslawson/osprey/blob/main/CONTRIBUTING.md#releasing"><code>CONTRIBUTING.md</code></a> has the verify command.</p>
+<h3 id="first-run">First run<a class="anchor-link" href="#first-run" aria-label="Link to section">#</a></h3>
+<p><code>compose.release.yaml</code> is attached to every GitHub release. It uses host networking and needs no settings: its image is the release it came from, and Osprey works out the rest on first start.</p>
+<pre><code class="language-sh">mkdir osprey &amp;&amp; cd osprey
+curl -fsSLo compose.yaml https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/compose.release.yaml
+docker compose up -d --wait &amp;&amp; docker compose logs osprey</code></pre>
+<p>On a new state volume Osprey opens the setup wizard by itself and logs a link to it in a banner:</p>
+<pre><code class="language-text">  Osprey first-run setup. Open this link in a browser:
+
+    http://192.0.2.10:8000/setup?token=...</code></pre>
+<p>The address in the link is the one on the network interface that holds the host's default route. The token in it works for one save and expires after an hour; after that the log shows a new link. The token lives only in memory, so a restart also logs a new one.</p>
+<p>The wizard goes through these steps:</p>
+<ol><li>Confirm the address the camera and Frigate use to reach Osprey, and choose an admin password for the console (at least 8 characters).</li><li>Pick the camera. Osprey scans the network for UniFi cameras and lists each one with its model and firmware, marked tested or untested. A camera that a controller still manages is marked too, with the steps to remove it from Protect and reset it, then scan again. If the camera is not listed, type its address and select <strong>Look up</strong>. Reserve the camera's address in your router: Osprey accepts video only from it.</li><li>Save. Osprey writes the configuration and restarts itself with it. The wizard shows the generated RTSP and ONVIF passwords once.</li><li>Adopt the camera. Osprey logs in to it (<code>ubnt</code>/<code>ubnt</code> on a reset camera, or a password you type) and points it at itself, then waits for the camera to connect and for video.</li><li>Add the camera to Frigate. The wizard shows a camera block for Frigate's config, with Osprey's address, ports and passwords filled in. Copy it, or give the Frigate URL and select <strong>Add to Frigate</strong>; see <a href="#add-the-camera-to-frigate">add the camera to Frigate</a>.</li><li>Read the check. It covers the camera's adoption, video, ONVIF at the advertised address with Frigate's login, and Frigate, if you gave its URL. Each failed check links to its fix in <a href="troubleshooting.html">troubleshooting</a>.</li></ol>
+<p>If you reload the page after the restart, sign in with the admin password and the wizard picks up at the adopt step. You can open <code>/setup</code> again later, signed in, to repeat any step.</p>
+<p>The wizard writes these files to <code>/var/lib/osprey</code> in the state volume, all mode <code>0600</code>:</p>
+<table><thead><tr><th>File</th><th>Contents</th></tr></thead><tbody><tr><td><code>osprey.json</code></td><td>Runtime configuration. No secrets.</td></tr><tr><td><code>osprey-secrets.env</code></td><td>Admin password hash, user names and file paths. Loaded on start.</td></tr><tr><td><code>rtsp-password</code>, <code>onvif-password</code></td><td>Generated passwords.</td></tr><tr><td><code>frigate.json</code></td><td>The Frigate URL, once you give one.</td></tr></tbody></table>
+<p>Every variable in the Compose file is optional. To change one, put it in a <code>.env</code> file next to the Compose file, as in <a href="https://github.com/grayslawson/osprey/blob/main/.env.example"><code>.env.example</code></a>. <code>OSPREY_HOST</code> sets the advertised address; it then also beats the address you confirm in the wizard. <code>OSPREY_IMAGE</code> runs another image, and <code>OSPREY_SETUP=0</code> keeps the wizard closed.</p>
+<h3 id="host-and-bridge-networking">Host and bridge networking<a class="anchor-link" href="#host-and-bridge-networking" aria-label="Link to section">#</a></h3>
+<p>With host networking (<code>compose.release.yaml</code>) the container shares the host's network, so the detected address is the host's LAN address, the camera scan reaches the LAN, and WS-Discovery works.</p>
+<p>With a bridge, the container sits on a private network inside the host. The camera cannot reach the container's own address, the scan's broadcast does not leave the bridge, and WS-Discovery does not cross it. Use <code>compose.release-bridge.yaml</code>, which publishes each port on <code>OSPREY_BIND</code>, the host's LAN address. That variable is required there, and <code>OSPREY_HOST</code> defaults to it:</p>
+<pre><code class="language-sh">OSPREY_BIND=192.0.2.10 docker compose -f compose.release-bridge.yaml up -d --wait
+docker compose -f compose.release-bridge.yaml logs osprey</code></pre>
+<p>The link in the log names the container's own address, so open <code>http://192.0.2.10:8000/setup?token=...</code> with the token from the link instead. In the wizard, type the camera's address and select <strong>Look up</strong>: a direct probe crosses the bridge where the scan cannot. Clients have to add Osprey by address. Docker Desktop on macOS and Windows cannot serve a LAN camera in either mode.</p>
+<p>With <code>compose.release.yaml</code>, <code>OSPREY_BIND</code> is optional and only restricts Osprey's listeners to one local address.</p>
+<h3 id="manual-setup">Manual setup<a class="anchor-link" href="#manual-setup" aria-label="Link to section">#</a></h3>
+<p>Use this to set the address and image yourself. Compose files from 0.9.0b3 and earlier require <code>OSPREY_HOST</code> and <code>OSPREY_IMAGE</code>:</p>
+<pre><code class="language-sh">curl -fsSLO https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/compose.release.yaml
+export OSPREY_HOST=192.0.2.10   # this host&#x27;s LAN address, as the camera sees it
+export OSPREY_IMAGE=ghcr.io/grayslawson/osprey:0.9.0b8
+export OSPREY_SETUP=1           # open the setup wizard
+docker compose -f compose.release.yaml up -d
+docker compose -f compose.release.yaml logs osprey | grep &#x27;setup token&#x27;</code></pre>
+<p>Open <code>http://&lt;OSPREY_HOST&gt;:8000/setup</code> and enter the token from the log. The 0.9.0b3 wizard asks for the camera's MAC address and does not adopt it: with that release, restart Osprey after the save, then <a href="#point-the-camera-at-osprey">point the camera at Osprey</a> and <a href="frigate-integration.html#camera-entry">add it to Frigate</a> by hand.</p>
+<p>The wizard only opens while the configuration has no <code>host</code>, so leaving <code>OSPREY_SETUP=1</code> set afterwards is harmless. If a save fails, setup stays pending; restart and try again rather than copying temporary files.</p>
+<h3 id="onvif-authentication">ONVIF authentication<a class="anchor-link" href="#onvif-authentication" aria-label="Link to section">#</a></h3>
+<p>Frigate's ONVIF user must be <code>frigate</code>, or a name in <code>ptz.autotrack_users</code> (default <code>[&quot;frigate&quot;]</code>). Moves by any other user count as a person taking control. The wizard, and secure mode without the wizard, generate the ONVIF user <code>frigate</code>. Without the wizard the password is in <code>onvif-password</code> in the state volume:</p>
+<pre><code class="language-sh">docker compose exec osprey cat /var/lib/osprey/onvif-password</code></pre>
+<p>ONVIF credentials generated before 0.9.0b7 use the user <code>osprey</code>. Rename it so autotracking works:</p>
+<pre><code class="language-sh">docker compose exec osprey sed -i \
+  -e &#x27;s/^OSPREY_ONVIF_USERNAME=osprey$/OSPREY_ONVIF_USERNAME=frigate/&#x27; \
+  /var/lib/osprey/osprey-secrets.env
+docker compose restart osprey</code></pre>
+<p>That covers a wizard install. A secure install without the wizard keeps the name in <code>/var/lib/osprey/onvif-username</code>; write <code>frigate</code> there and restart. Then give Frigate <code>onvif.user: frigate</code>. You can also keep <code>osprey</code> and add it to <code>ptz.autotrack_users</code>, or set your own with <code>OSPREY_ONVIF_USERNAME</code> and <code>OSPREY_ONVIF_PASSWORD_FILE</code>.</p>
+<h3 id="rootless-podman">Rootless Podman<a class="anchor-link" href="#rootless-podman" aria-label="Link to section">#</a></h3>
+<pre><code class="language-sh">podman compose -f compose.release.yaml up -d</code></pre>
+<p>Rootless Podman may need explicit port permissions to reach a camera VLAN.</p>
+<h3 id="your-own-configuration-file">Your own configuration file<a class="anchor-link" href="#your-own-configuration-file" aria-label="Link to section">#</a></h3>
+<p>To manage <code>osprey.json</code> yourself, for example for <a href="multi-camera.html">several cameras</a>, <a href="mqtt.html">MQTT</a> or the <a href="protect-dual-adoption.html">media persona</a>, copy the wizard's file out of the state volume and mount your copy over it in a Compose override:</p>
+<pre><code class="language-sh">docker compose -f compose.release.yaml cp osprey:/var/lib/osprey/osprey.json .</code></pre>
+<pre><code class="language-yaml"># compose.override.yaml
+services:
+  osprey:
+    volumes:
+      - ./osprey.json:/var/lib/osprey/osprey.json:ro</code></pre>
+<p>Then run <code>docker compose -f compose.release.yaml -f compose.override.yaml up -d</code>.</p>
+<p>To restrict the camera's address without the wizard, set it in the same override: <code>OSPREY_EXTRA_ARGS: &quot;--expected-camera-ip 192.0.2.20&quot;</code> under <code>environment</code>, or <code>ip</code> in a <code>cameras</code> entry.</p>
+<p>All keys and environment variables are listed in <a href="configuration.html">configuration</a>.</p>
+<h2 id="point-the-camera-at-osprey">Point the camera at Osprey<a class="anchor-link" href="#point-the-camera-at-osprey" aria-label="Link to section">#</a></h2>
+<p>The camera has one native controller at a time. A camera that UniFi Protect adopted keeps talking to Protect until it is released: remove it from Protect, and reset it to factory settings if it still shows as managed, so it is back on the default <code>ubnt</code>/<code>ubnt</code> login.</p>
+<p>The setup wizard's adopt step does the rest. Without the wizard, run the same step from inside the container:</p>
+<pre><code class="language-sh">docker compose exec osprey osprey adopt --camera 192.0.2.20</code></pre>
+<p>It asks for the camera's management password; on a reset camera, type <code>ubnt</code>. <code>--user</code> defaults to <code>ubnt</code>, and Osprey's address and control port come from its configuration (<code>--host</code> and <code>--control-port</code> override them). To skip the prompt, set <code>OSPREY_CAMERA_PASSWORD</code> or pass <code>--password-file</code>; a <code>--password</code> flag still works but shows up in <code>ps</code> and your shell history. The same command is <code>osprey adopt</code> with the Python wheel and <code>./scripts/osprey adopt</code> (or <code>scripts/osprey manage</code>) in a source checkout.</p>
+<p>The camera dials Osprey on port 7442 and Osprey adopts it; the console's Health tab shows the adoption. To move a camera from a running Protect controller without a reset, the maintainer script <code>scripts/handoff.sh</code> can do it; see <a href="development.html#testing-with-the-real-camera">the controller README</a>. Afterwards, keep Protect from adopting it again with <a href="protect-guard.html"><code>osprey protect-guard</code></a>.</p>
+<h2 id="add-the-camera-to-frigate">Add the camera to Frigate<a class="anchor-link" href="#add-the-camera-to-frigate" aria-label="Link to section">#</a></h2>
+<p>The wizard's Frigate step shows the camera block, and <strong>Add to Frigate</strong> puts it in Frigate's config for you, through Frigate's own config API:</p>
+<ol><li>Osprey reads the config with <code>GET /api/config/raw</code>.</li><li>It adds the block as the first camera under <code>cameras:</code>, keeping the rest of the file, comments included, as it was. It never replaces a camera of the same name; choose another name instead.</li><li>It shows the change as a diff. Nothing is written yet.</li><li>When you confirm, it saves a copy of the current config to the state volume (<code>frigate-config-backup-&lt;date&gt;-&lt;time&gt;.yaml</code>, mode <code>0600</code>), then saves the new config with <code>POST /api/config/save</code>. Frigate checks the file and refuses an invalid one. Leave <strong>Restart Frigate</strong> ticked so it loads the camera.</li></ol>
+<p>If Frigate's config changed between the preview and the save, Osprey refuses and asks you to preview again. A <code>cameras:</code> section written as <code>{}</code> or pulled in with <code>!include</code> is left alone; add the block by hand there.</p>
+<p>Frigate's unauthenticated port 5000 needs nothing else. On its authenticated port 8971 the wizard asks for a Frigate admin user and password, and offers to trust Frigate's own self-signed certificate. Osprey does not store them.</p>
+<h2 id="home-assistant">Home Assistant<a class="anchor-link" href="#home-assistant" aria-label="Link to section">#</a></h2>
+<p>Osprey runs as a Home Assistant app (formerly add-on) with host networking and ingress. Frigate can be another app or a separate host.</p>
+<ol><li>Open <strong>Settings → Apps → Install app</strong>, then the top-right menu → <strong>Repositories</strong>.</li><li>Add <code>https://github.com/grayslawson/osprey-ha-apps</code>.</li><li>Install <strong>Osprey</strong> and start it.</li><li>Open <strong>Osprey</strong> in the sidebar. The setup wizard opens there, with no link or token: Home Assistant has already signed you in. It detects the host's address, so <code>advertised_host</code> can stay empty; if you set it, it wins.</li></ol>
+<p>Options and Frigate settings are in the <a href="https://github.com/grayslawson/osprey/blob/main/homeassistant/addon/osprey/DOCS.md">app documentation</a>. Osprey needs no custom integration: Home Assistant's built-in ONVIF integration can use the ONVIF endpoint directly. This is not a HACS integration.</p>
+<h2 id="nixos">NixOS<a class="anchor-link" href="#nixos" aria-label="Link to section">#</a></h2>
+<p>The flake exports a package and a NixOS module that runs Osprey as a <code>DynamicUser</code> systemd service. See <a href="nixos.html">NixOS</a>.</p>
+<h2 id="proxmox">Proxmox<a class="anchor-link" href="#proxmox" aria-label="Link to section">#</a></h2>
+<p>The supported path today is a Debian or Ubuntu VM or unprivileged LXC running Docker or Podman. Give it a bridged LAN interface that can reach the camera and Frigate. Download <a href="https://github.com/grayslawson/osprey/blob/main/scripts/proxmox-install.sh"><code>scripts/proxmox-install.sh</code></a> into the guest and read its plan first:</p>
+<pre><code class="language-sh">curl -fsSLO https://raw.githubusercontent.com/grayslawson/osprey/v0.9.0b8/scripts/proxmox-install.sh
+sh proxmox-install.sh --host 192.0.2.10 \
+  --image ghcr.io/grayslawson/osprey:v0.9.0b8 --runtime podman</code></pre>
+<p>It is a dry run until you add <code>--apply</code>, which must run as root. Other options: <code>--bind-address</code> (defaults to <code>--host</code>), <code>--state-dir</code> (default <code>/var/lib/osprey</code>), <code>--onvif-port</code>, <code>--rtsp-port</code>, and <code>--force</code> to overwrite an existing Compose file. The image must use the <code>v</code> tag form (<code>v0.9.0b8</code>) or a digest; the script rejects <code>0.9.0b8</code>. It can install the runtime with <code>apt-get</code>, writes <code>compose.yaml</code> under the state directory and starts only Osprey. It never creates or changes a Proxmox VM or LXC. On first start the setup wizard opens; the link is in <code>podman compose -f /var/lib/osprey/compose.yaml logs osprey</code>. Continue as in <a href="#first-run">first run</a>.</p>
+<p>A native LXC in the community-scripts style is in <a href="https://github.com/grayslawson/osprey/blob/main/packaging/proxmox/README.md"><code>packaging/proxmox</code></a>. It has not yet been run on a Proxmox host.</p>
+<h2 id="python-wheel">Python wheel<a class="anchor-link" href="#python-wheel" aria-label="Link to section">#</a></h2>
+<p>The <code>osprey-ptz</code> wheel bundles the controller and pyunifiwire behind one <code>osprey</code> command. It needs Python 3.13 and <code>openssl</code> for the first-run certificate. FFmpeg is optional and only used for the console's MJPEG preview.</p>
+<p>PyPI publishing starts with a later release. Until then, install the wheel attached to the GitHub release:</p>
+<pre><code class="language-sh">python3.13 -m venv ~/.local/osprey &amp;&amp; . ~/.local/osprey/bin/activate
+pip install &quot;osprey-ptz[mqtt] @ https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/osprey_ptz-0.9.0b8-py3-none-any.whl&quot;
+osprey --config ~/.config/osprey/osprey.json --cert ~/.config/osprey/osprey.pem</code></pre>
+<p>Drop <code>[mqtt]</code> if you do not use <a href="mqtt.html">MQTT</a>. On first start Osprey opens the wizard and logs its link, as in <a href="#first-run">first run</a>, and the wizard writes its files next to <code>--config</code>. With 0.9.0b3 and earlier, add <code>--setup --host</code> and this host's address. Once Osprey has started with a host, a <code>--config</code> file that does not exist is an error.</p>
+<p><code>osprey doctor</code>, <code>osprey probe</code> and <code>osprey protect-guard</code> ship in the same command. Run the controller as an unprivileged user under systemd or launchd; every port is above 1024. The wheel is a transitional launcher until the package layout in <code>specs/002-python-package-cli</code> lands.</p>
+<h2 id="homebrew-chocolatey-and-npm">Homebrew, Chocolatey and npm<a class="anchor-link" href="#homebrew-chocolatey-and-npm" aria-label="Link to section">#</a></h2>
+<p>These packages do not run the controller. Deploy it with the release Compose file.</p>
+<h3 id="homebrew">Homebrew<a class="anchor-link" href="#homebrew" aria-label="Link to section">#</a></h3>
+<p>The formula installs <code>osprey doctor</code> only, without <code>probe</code> or <code>protect-guard</code>, and its doctor cannot validate a config file:</p>
+<pre><code class="language-sh">brew install grayslawson/osprey/osprey</code></pre>
+<h3 id="chocolatey">Chocolatey<a class="anchor-link" href="#chocolatey" aria-label="Link to section">#</a></h3>
+<p>The package is not on the Chocolatey community repository. It is a <code>.nupkg</code> in the <a href="https://github.com/grayslawson/chocolatey-packages"><code>grayslawson/chocolatey-packages</code></a> repository. Download it and install from that folder in an elevated PowerShell:</p>
+<pre><code class="language-powershell">New-Item -ItemType Directory -Force C:\osprey-pkg | Out-Null
+Invoke-WebRequest https://github.com/grayslawson/chocolatey-packages/raw/main/osprey.0.9.0-beta8.nupkg -OutFile C:\osprey-pkg\osprey.0.9.0-beta8.nupkg
+choco install osprey --source C:\osprey-pkg --pre</code></pre>
+<p>It copies <code>compose.release.yaml</code> to <code>%ProgramData%\osprey</code>, adds an <code>osprey</code> command that runs <code>docker compose</code> against that file, and starts nothing. Create <code>%ProgramData%\osprey\.env</code> with <code>OSPREY_HOST</code> and <code>OSPREY_IMAGE</code> (and <code>OSPREY_SETUP=1</code> for the wizard), then run <code>osprey up -d</code>. Docker Desktop cannot serve a LAN camera in either networking mode, so the engine has to run Linux containers with real host networking.</p>
+<h3 id="npm">npm<a class="anchor-link" href="#npm" aria-label="Link to section">#</a></h3>
+<p><code>@osprey-ptz/cli</code> runs <code>doctor</code>, <code>probe</code>, <code>protect-guard</code> and <code>version</code> from the release image with Docker or Podman. npm publishing starts with a later release, with pre-releases on the <code>next</code> dist-tag (<code>npm install --global @osprey-ptz/cli@next</code>). Until then, install the tarball attached to the GitHub release:</p>
+<pre><code class="language-sh">npm install --global https://github.com/grayslawson/osprey/releases/download/v0.9.0b8/osprey-ptz-cli-0.9.0b8.tgz
+OSPREY_IMAGE=ghcr.io/grayslawson/osprey:0.9.0b8 osprey doctor --host 192.0.2.10</code></pre>
+<p>Each command runs in a fresh container that sees no host files, so <code>probe --dump</code> and <code>protect-guard --api-key-file</code> cannot read files on the host. Run <code>protect-guard</code> as <a href="protect-guard.html#with-osprey-protect-guard">Protect guard</a> shows instead.</p>
+<h2 id="verify-a-deployment">Verify a deployment<a class="anchor-link" href="#verify-a-deployment" aria-label="Link to section">#</a></h2>
+<p><code>osprey doctor</code> is read-only. It comes with the wheel, Homebrew and npm, and as <code>./scripts/osprey doctor</code> in a source checkout. Give it the addresses that apply:</p>
+<pre><code class="language-sh">osprey doctor \
+  --host 192.0.2.10 \
+  --camera 192.0.2.20 \
+  --callback http://192.0.2.10:8000/healthz \
+  --frigate http://frigate.example.com:5000</code></pre>
+<p>It prints one <code>OK</code>, <code>WARNING</code> or <code>ERROR</code> line per check and exits <code>1</code> if any required check fails. It never changes the camera, firewall, Compose files, Frigate or Osprey's configuration. A missing Compose binary is only a warning. While Osprey runs, each of its own ports is reported as already listening; run it before the first start to check that they are free.</p>
+<p>To validate the configuration inside a running container:</p>
+<pre><code class="language-sh">docker compose -f compose.release.yaml exec osprey \
+  /usr/local/bin/osprey-entrypoint doctor --host 192.0.2.10</code></pre>
+<p>The image has no <code>ss</code>, so the local port checks are skipped there; the camera route, callback and Frigate checks work. npm runs <code>doctor</code> in a fresh copy of the same image, without your config file. For those checks, run the wheel, Homebrew or a checkout on the host.</p>
+<h2 id="updates-and-rollback">Updates and rollback<a class="anchor-link" href="#updates-and-rollback" aria-label="Link to section">#</a></h2>
+<p><a href="upgrading.html">Upgrading</a> has the full routine, including a state backup and the notes for older installs. Each <code>vX.Y.Z</code> tag publishes a GitHub release and a matching image. Watch the repository with <strong>Watch → Custom → Releases</strong> to hear about them.</p>
+<p><code>scripts/osprey-update.sh</code> checks by default. It validates the Compose file and prints the image it would use, without pulling or restarting anything:</p>
+<pre><code class="language-sh">scripts/osprey-update.sh \
+  --file /var/lib/osprey/compose.release.yaml \
+  --env-file /etc/osprey/release.env \
+  --image ghcr.io/grayslawson/osprey:0.9.0b8</code></pre>
+<p>Add <code>--apply</code> to pull and recreate the <code>osprey</code> service. Other services in the project are left alone. <code>--latest</code> resolves the newest stable release and is also check-only without <code>--apply</code>. It skips pre-releases, so during the beta use <code>--image</code>.</p>
+<p>To roll back, run the same command with the previous tag or digest and <code>--apply</code>. Keep the previous image until the new release has run with your camera and Frigate. The helper never rolls back on its own.</p>
+<h3 id="scheduled-checks">Scheduled checks<a class="anchor-link" href="#scheduled-checks" aria-label="Link to section">#</a></h3>
+<p><a href="https://github.com/grayslawson/osprey/blob/main/contrib/systemd"><code>contrib/systemd</code></a> has a check timer that logs the candidate release to the journal and changes nothing. The units run as an <code>osprey</code> user in the <code>docker</code> group, read <code>/var/lib/osprey/compose.release.yaml</code> and <code>/etc/osprey/release.env</code>, and use <code>--latest</code>, so edit them to match your layout. Until a stable release exists the check logs an error.</p>
+<pre><code class="language-sh">sudo install -Dm755 scripts/osprey-update.sh /usr/local/libexec/osprey-update.sh
+sudo install -Dm644 contrib/systemd/osprey-update-check.service /etc/systemd/system/
+sudo install -Dm644 contrib/systemd/osprey-update-check.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now osprey-update-check.timer</code></pre>
+<p>For unattended updates, install <code>osprey-update-apply.service</code> and <code>osprey-update-apply.timer</code> instead. Review their Docker socket access and maintenance window first.</p>
+<h2 id="development-build">Development build<a class="anchor-link" href="#development-build" aria-label="Link to section">#</a></h2>
+<p><code>compose.yaml</code> builds from the checkout and mounts the source trees. Run <code>make test</code> first. It is not an upgrade path for a production camera.</p>
+<p>It publishes only ONVIF and RTSP. To point a real camera at a development build, add <code>-f compose.physical.yaml</code> with an env file copied from <code>.env.physical.example</code>; add <code>-f compose.readonly.yaml</code> for the <a href="protect-dual-adoption.html">media-only ONVIF device</a>.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>

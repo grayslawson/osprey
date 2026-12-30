@@ -33,7 +33,13 @@ export function pushLogs(entries) {
   if (!entries.length) return;
   const seen = new Set(logEntries.value.map((e) => e.seq));
   // Live entries arrive oldest first; the list is newest first.
-  const fresh = entries.filter((e) => !seen.has(e.seq)).sort((a, b) => b.seq - a.seq);
+  const fresh = entries
+    .filter((e) => {
+      if (seen.has(e.seq)) return false;
+      seen.add(e.seq);
+      return true;
+    })
+    .sort((a, b) => b.seq - a.seq);
   if (!fresh.length) return;
   logEntries.value = [...fresh, ...logEntries.value].slice(0, LOG_CAP);
 }

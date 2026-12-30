@@ -22,16 +22,35 @@ MAX_MESSAGE_BYTES: Final = 4096
 # Do not expose common credential-bearing fields in the browser response.  The
 # application should never log these values, but defence in depth matters when
 # a dependency includes a request URL or exception text in a log message.
+_AUTH_HEADER = re.compile(
+    r"(?i)\b(authorization)(\s*[:=]\s*)([\"']?)(?:(bearer|basic)\s+([^\"'\s,;}\]]+)|(digest)\s+[^;\r\n}]+)(\3)"
+)
 _SECRET = re.compile(
     r"(?i)\b(password|passwd|secret|token|authorization|cookie)\b"
-    r"(\s*[:=]\s*)([\"']?)([^\"'\s,;}\]]+)(\3)"
+    r"(\s*[:=]\s*)(?:\"([^\"]*)\"|'([^']*)'|([^\s,;}\]]+))"
 )
 _URI_CREDENTIALS = re.compile(r"(?i)(://[^/\s:@]+:)[^@\s]+(@)")
 
 
+def _redact_secret(match: re.Match[str]) -> str:
+    key, sep, dbl, sgl, _bare = match.groups()
+    if dbl is not None:
+        return f'{key}{sep}"[redacted]"'
+    if sgl is not None:
+        return f"{key}{sep}'[redacted]'"
+    return f"{key}{sep}[redacted]"
+
+
+def _redact_auth(match: re.Match[str]) -> str:
+    key, sep, quote, scheme, _tok, digest, _end = match.groups()
+    label = f"{scheme or digest} " if (scheme or digest) else ""
+    return f"{key}{sep}{quote}{label}[redacted]{quote}"
+
+
 def redact(message: str) -> str:
     """Remove values following credential-like keys and bound the result."""
-    safe = _SECRET.sub(r"\1\2\3[redacted]\3", message)
+    safe = _AUTH_HEADER.sub(_redact_auth, message)
+    safe = _SECRET.sub(_redact_secret, safe)
     safe = _URI_CREDENTIALS.sub(r"\1[redacted]\2", safe)
     return safe.encode("utf-8", "replace")[:MAX_MESSAGE_BYTES].decode(
         "utf-8", "ignore"

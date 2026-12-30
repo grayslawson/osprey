@@ -35,6 +35,7 @@ CREATE INDEX IF NOT EXISTS survey_pos_ts ON survey_pos(camera, ts);
 """
 OPEN_STATUSES: Final = ("queued", "running", "paused", "analysing")
 POS_KEEP_DAYS: Final = 30
+POS_HEARTBEAT_SEC: Final = 30 * 60
 MAP_FILES: Final = ("panorama.jpg", "labels.png", "overlay.png")
 
 
@@ -239,17 +240,19 @@ class SurveyStore:
     # ---------------------------------------------------------------- heat
     def add_heat(self, camera: str, bx: int, by: int, amount: float, half_life_days: float) -> None:
         now = self.s.clock()
+        half_life_sec = max(half_life_days, 1e-6) * 86400
         with self.s._lock:
             row = self.s._db.execute("SELECT weight, updated FROM survey_heat WHERE camera=? AND bx=? AND by=?",
                                      (camera, bx, by)).fetchone()
-            old = float(row["weight"]) * 0.5 ** ((now - float(row["updated"])) / (half_life_days * 86400)) if row else 0.0
+            old = float(row["weight"]) * 0.5 ** (max(0.0, now - float(row["updated"])) / half_life_sec) if row else 0.0
             self.s._db.execute("INSERT OR REPLACE INTO survey_heat VALUES(?,?,?,?,?)", (camera, bx, by, old + amount, now))
 
     def heat(self, camera: str, half_life_days: float, *, scaled: bool = True) -> dict[tuple[int, int], float]:
         """Decayed weights per block, scaled so the busiest block is 1 (``scaled=False``: the decayed event counts)."""
         now = self.s.clock()
+        half_life_sec = max(half_life_days, 1e-6) * 86400
         rows = self.s._fetchall("SELECT bx, by, weight, updated FROM survey_heat WHERE camera=?", (camera,))
-        raw = {(r["bx"], r["by"]): float(r["weight"]) * 0.5 ** ((now - float(r["updated"])) / (half_life_days * 86400))
+        raw = {(r["bx"], r["by"]): float(r["weight"]) * 0.5 ** (max(0.0, now - float(r["updated"])) / half_life_sec)
                for r in rows}
         if not scaled:
             return {k: v for k, v in raw.items() if v > 0.001}
@@ -257,13 +260,18 @@ class SurveyStore:
         return {k: v / top for k, v in raw.items() if top > 0 and v / top > 0.001}
 
     # ------------------------------------------------------------ position
-    def log_position(self, camera: str, pan: float, tilt: float, zoom: float) -> None:
+    def log_position(self, camera: str, pan: float, tilt: float, zoom: float,
+                     heartbeat_sec: float = POS_HEARTBEAT_SEC) -> None:
+        now = self.s.clock()
         with self.s._lock:
-            last = self.s._db.execute("SELECT pan, tilt, zoom FROM survey_pos WHERE camera=? ORDER BY ts DESC LIMIT 1",
+            last = self.s._db.execute("SELECT ts, pan, tilt, zoom FROM survey_pos WHERE camera=? ORDER BY ts DESC LIMIT 1",
                                       (camera,)).fetchone()
-            if last and (abs(last["pan"] - pan) < 1e-3 and abs(last["tilt"] - tilt) < 1e-3 and abs(last["zoom"] - zoom) < 1e-3):
+            if (last and now - float(last["ts"]) < heartbeat_sec
+                    and abs(last["pan"] - pan) < 1e-3
+                    and abs(last["tilt"] - tilt) < 1e-3
+                    and abs(last["zoom"] - zoom) < 1e-3):
                 return
-            self.s._db.execute("INSERT INTO survey_pos VALUES(?,?,?,?,?)", (self.s.clock(), camera, pan, tilt, zoom))
+            self.s._db.execute("INSERT INTO survey_pos VALUES(?,?,?,?,?)", (now, camera, pan, tilt, zoom))
 
     def position_at(self, camera: str, ts: float, within: float = 6 * 3600) -> tuple[float, float, float] | None:
         """Where the camera was at ``ts``: the last logged position at or before it, if not too old."""
@@ -317,5 +325,9 @@ class SurveyStore:
                 self.s._db.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed names
         shutil.rmtree(self.root, ignore_errors=True)
         self.root.mkdir(exist_ok=True, mode=0o700)
-        for camera_dir in self.maps_store.root.iterdir():
-            shutil.rmtree(camera_dir, ignore_errors=True)
+        if self.maps_store.root.exists():
+            for entry in self.maps_store.root.iterdir():
+                if entry.is_dir():
+                    shutil.rmtree(entry, ignore_errors=True)
+                else:
+                    entry.unlink(missing_ok=True)

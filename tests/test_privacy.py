@@ -146,3 +146,31 @@ def test_live_webcodecs_is_refused_while_zones_exist(served: Any) -> None:
     server.services.backend.video_stream = lambda _t: object()
     status, body = Client(server).json("GET", "/api/v1/cameras/default/live")
     assert status == HTTPStatus.CONFLICT and "privacy" in body["error"]["message"]
+
+
+def test_privacy_store_load_ignores_non_finite_and_out_of_bounds(tmp_path: Path) -> None:
+    import json
+
+    path = tmp_path / "privacy.json"
+    path.write_text(json.dumps({"version": 1, "cameras": {"AABBCCDDEEFF": [
+        {"name": "nan", "preset": 1, "x": float("nan"), "y": 0.0, "w": 0.2, "h": 0.2},
+        {"name": "oob", "preset": 1, "x": 0.9, "y": 0.0, "w": 0.5, "h": 0.2},
+        zone(),
+    ]}}), encoding="utf-8")
+    loaded = privacy.PrivacyStore(path).load("AABBCCDDEEFF")
+    assert [z.name for z in loaded] == ["window"]
+
+
+def test_privacy_store_refuses_to_overwrite_corrupt_json(tmp_path: Path) -> None:
+    path = tmp_path / "privacy.json"
+    path.write_text("{corrupt", encoding="utf-8")
+    store = privacy.PrivacyStore(path)
+    with pytest.raises(OSError, match="corrupt"):
+        store.save("AA", privacy.parse([zone()], {1}))
+    assert path.read_text(encoding="utf-8") == "{corrupt"
+
+    # Empty file can still be initialized cleanly.
+    empty = tmp_path / "empty.json"
+    empty.write_text("  \n", encoding="utf-8")
+    privacy.PrivacyStore(empty).save("AA", privacy.parse([zone()], {1}))
+    assert len(privacy.PrivacyStore(empty).load("AA")) == 1

@@ -16,6 +16,7 @@ import html
 import ipaddress
 import json
 import logging
+import math
 import hashlib
 import hmac
 import os
@@ -394,7 +395,7 @@ class OnvifAuth:
                         self._replay.pop(oldest, None)
                     self._replay[key] = now
             return AuthResult(principal=principal)
-        except (ElementTree.ParseError, ValueError, TypeError, OverflowError):
+        except (ElementTree.ParseError, ValueError, TypeError, OverflowError, OSError):
             return AuthResult(error="unparseable security header")
 
     def valid(self, payload: bytes, peer: str = "") -> bool:
@@ -909,9 +910,13 @@ class Call:
         if element is None:
             return None
         try:
-            return float(element.attrib.get("x", "0")), float(element.attrib.get("y", "0"))
+            x = float(element.attrib.get("x", "0"))
+            y = float(element.attrib.get("y", "0"))
         except ValueError:
             return None
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None
+        return x, y
 
     def attribute_in(
         self, container: str, name: str, attribute: str, default: str = ""
@@ -1250,7 +1255,7 @@ class Services:
             return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "no PTZ camera"}
         if camera.motion.status != "IDLE":
             return HTTPStatus.CONFLICT, {"error": "wait for movement to finish before saving home"}
-        home = next((p for p in camera.presets.values() if p.name.strip().lower() == "home"), None)
+        home = next((p for p in list(camera.presets.values()) if p.name.strip().lower() == "home"), None)
         updated = home is not None
         existing_home_token = home.index if home is not None else None
         assigned = self.backend.set_preset("home", existing_home_token)
@@ -1272,7 +1277,7 @@ class Services:
         camera = self.backend.camera()
         if camera is None or not camera.is_ptz:
             return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "no PTZ camera"}
-        existing = next((p for p in camera.presets.values() if p.name.casefold() == name.casefold()), None)
+        existing = next((p for p in list(camera.presets.values()) if p.name.casefold() == name.casefold()), None)
         if action == "save":
             if camera.motion.status != "IDLE":
                 return HTTPStatus.CONFLICT, {"error": "wait for movement to finish before saving a preset"}
@@ -1408,6 +1413,40 @@ class Services:
                 lines.append(f'osprey_track_last_frame_age_seconds{{track="{name}"}} {age:.3f}')
         metric("ptz_channel_up", "gauge", "1 when the PTZ channel is up.", int(ptz_state.get("channel") == "up"))
         metric("ptz_watchdog_recycles_total", "counter", "PTZ channel recycles by the watchdog.", int(ptz_state.get("watchdog_recycles") or 0))  # type: ignore[call-overload]
+        rtt = ptz_state.get("position_rtt_ms")
+        if isinstance(rtt, dict):
+            count = rtt.get("count")
+            if isinstance(count, (int, float)) and not isinstance(count, bool):
+                metric(
+                    "ptz_position_rtt_samples",
+                    "gauge",
+                    "Number of recent GetCurrentPosition RTT samples.",
+                    int(count),
+                )
+            p50 = rtt.get("p50")
+            if isinstance(p50, (int, float)) and not isinstance(p50, bool):
+                metric(
+                    "ptz_position_rtt_p50_ms",
+                    "gauge",
+                    "Median GetCurrentPosition RTT in milliseconds.",
+                    float(p50),
+                )
+            p95 = rtt.get("p95")
+            if isinstance(p95, (int, float)) and not isinstance(p95, bool):
+                metric(
+                    "ptz_position_rtt_p95_ms",
+                    "gauge",
+                    "95th percentile GetCurrentPosition RTT in milliseconds.",
+                    float(p95),
+                )
+        transitions = ptz_state.get("state_transitions")
+        if isinstance(transitions, list):
+            metric(
+                "ptz_state_transitions_retained",
+                "gauge",
+                "Number of recent PTZ and watchdog state transitions retained.",
+                len(transitions),
+            )
         metric("camera_reboot_requests_total", "counter", "Camera reboot requests sent.", reboots.get("requests", 0))
         metric("camera_reboot_requests_suppressed_total", "counter", "Camera reboot requests skipped (hourly cap).", reboots.get("suppressed", 0))
         metric("uptime_seconds", "gauge", "Seconds since the service started.", int(time.time() - self.started_at))
@@ -2384,7 +2423,9 @@ class Services:
         return f"{username}.{base64.urlsafe_b64encode(mac[:18]).decode()}"
 
     def _snapshot_token_principal(self, value: str, profile: str) -> Principal | None:
-        username, _, _ = value.partition(".")
+        if "." not in value:
+            return None
+        username, _ = value.rsplit(".", 1)
         principal = self.onvif_auth.principal(username)
         if principal is None:
             return None
@@ -2558,7 +2599,10 @@ class Services:
             raise ValueError("Speed values must be numbers") from exc
         if not fractions:
             return self.backend.max_speed
-        return ptz.speed_from_normalised(max(fractions), self.backend.max_speed)
+        peak = max(fractions)
+        if not math.isfinite(peak):
+            raise ValueError("Speed values must be finite numbers")
+        return ptz.speed_from_normalised(peak, self.backend.max_speed)
 
     def _target_from(self, call: Call, camera: Camera, relative: bool) -> Position:
         current = camera.motion.position
@@ -2751,7 +2795,7 @@ class Services:
         if camera is None:
             return fault("no camera")
         body = ""
-        for index, preset in sorted(camera.presets.items()):
+        for index, preset in sorted(list(camera.presets.items())):
             pan = camera.pan_range.to_normalised(preset.position.pan)
             tilt = -camera.tilt_range.to_normalised(preset.position.tilt)  # +Y = up, as elsewhere
             zoom = (camera.zoom_range.to_normalised(preset.position.zoom) + 1.0) / 2.0
@@ -2807,7 +2851,7 @@ class Services:
             return fault("PTZ is disabled on this ONVIF endpoint")
         camera = self.backend.camera()
         home = next(
-            (p for p in camera.presets.values() if p.name.strip().casefold() == "home"), None
+            (p for p in list(camera.presets.values()) if p.name.strip().casefold() == "home"), None
         ) if camera else None
         if home is None:
             return fault("no home position; call SetHomePosition or save one in the console")
@@ -3513,8 +3557,10 @@ class _Handler(BaseHTTPRequestHandler):
     def _setup_payload(self) -> dict[str, object]:
         length = int(self.headers.get("Content-Length", "0"))
         if length < 1 or length > 16 * 1024:
+            self.close_connection = True
             raise SetupError("invalid request size")
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+            self.close_connection = True
             raise SetupError("Content-Type must be application/json")
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
         if not isinstance(payload, dict):
@@ -3584,6 +3630,7 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ValueError
             values = parse_qs(self.rfile.read(length).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
+            self.close_connection = True
             self._send(HTTPStatus.BAD_REQUEST, b"invalid login request", "text/plain")
             return
         outcome = self.attempt_login(values.get("password", [""])[0])
@@ -3633,6 +3680,7 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ValueError
             raw = self.rfile.read(length) if length else b""
         except ValueError:
+            self.close_connection = True
             self._send(HTTPStatus.BAD_REQUEST, json.dumps({"error": "invalid request size"}).encode(), "application/json")
             return
         if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -3723,14 +3771,11 @@ class OnvifServer(ThreadingHTTPServer):
 
     def stop(self) -> None:
         self.web.close()
-        for process in tuple(self._preview_processes):
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=1)
+        with self.previews.lock:
+            processes = tuple(self._preview_processes)
+            self._preview_processes.clear()
+        for process in processes:
+            self.previews.stop(process)
         self.shutdown()
         self.server_close()
         if self._thread is not None:

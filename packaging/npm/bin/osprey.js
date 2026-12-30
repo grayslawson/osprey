@@ -6,10 +6,8 @@ const args = process.argv.slice(2);
 const runtime = process.env.OSPREY_RUNTIME || "docker";
 const image = process.env.OSPREY_IMAGE || "ghcr.io/grayslawson/osprey:0.9.0b8";
 
-// The release image exposes the controller entrypoint, not a bare `osprey`
-// binary. Read-only commands are run through the same entrypoint so they see
-// the packaged scripts and state layout.
-const ENTRYPOINT = "/usr/local/bin/osprey-entrypoint";
+// The release image already sets /usr/local/bin/osprey-entrypoint as its
+// entrypoint (under tini), so arguments are forwarded straight to it.
 const READ_ONLY_COMMANDS = new Set(["doctor", "probe", "protect-guard", "version", "healthcheck"]);
 
 function usage() {
@@ -37,7 +35,7 @@ if (args.length === 0 || args[0] === "help" || args[0] === "--help" || args[0] =
 if (READ_ONLY_COMMANDS.has(args[0])) {
   const result = spawnSync(
     runtime,
-    ["run", "--rm", "--network", "host", image, ENTRYPOINT, ...args],
+    ["run", "--rm", "--network", "host", image, ...args],
     { stdio: "inherit" },
   );
   if (result.error) {

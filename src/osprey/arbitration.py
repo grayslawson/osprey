@@ -35,6 +35,7 @@ automatic commands are dropped. When the hold ends, autotracking resumes.
 from __future__ import annotations
 
 import contextvars
+import math
 import threading
 import time
 from typing import Callable, Final
@@ -54,7 +55,10 @@ class Arbiter:
 
     def __init__(self, hold_sec: float = DEFAULT_HOLD_SEC,
                  clock: Callable[[], float] = time.monotonic) -> None:
-        self.hold_sec = max(0.0, float(hold_sec))
+        parsed = float(hold_sec)
+        if not math.isfinite(parsed):
+            raise ValueError("hold_sec must be finite")
+        self.hold_sec = max(0.0, parsed)
         self._clock = clock
         self._lock = threading.Lock()
         self._until: dict[str, float] = {}
@@ -82,6 +86,7 @@ class Arbiter:
             if kind == MANUAL:
                 if self.hold_sec <= 0:
                     # Arbitration is off: nobody supersedes anybody.
+                    self._last[mac] = MANUAL
                     return True, False
                 supersede = self._last.get(mac) != MANUAL
                 self._until[mac] = now + self.hold_sec

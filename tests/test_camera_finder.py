@@ -149,6 +149,27 @@ def test_a_typed_address_must_be_ipv4() -> None:
         camera_finder.probe("not-an-ip")
 
 
+def test_probe_ignores_replies_from_other_senders() -> None:
+    class FakeSock:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def sendto(self, _data: bytes, _target: tuple[str, int]) -> int:
+            return len(_data)
+
+        def settimeout(self, _t: float) -> None:
+            pass
+
+        def recvfrom(self, _n: int) -> tuple[bytes, tuple[str, int]]:
+            self.calls += 1
+            if self.calls == 1:
+                return g5_reply(), ("192.0.2.99", 10001)
+            raise TimeoutError
+
+    found = camera_finder._collect(FakeSock(), 0.2, [("192.0.2.20", 10001)], limit=1, only_sender="192.0.2.20")  # type: ignore[arg-type]
+    assert found == {}
+
+
 ROUTES = """Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
 eth0	00000000	014D590A	0003	0	0	100	00000000	0	0	0
 eth0	004D590A	00000000	0001	0	0	0	00FFFFFF	0	0	0

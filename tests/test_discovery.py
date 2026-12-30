@@ -238,3 +238,19 @@ def test_the_server_answers_with_both_personas() -> None:
     finally:
         client.close()
         server.stop()
+
+
+def test_probe_match_escapes_relates_to_xml_injection() -> None:
+    malicious = "urn:uuid:abc</a:RelatesTo><d:Injected>x</d:Injected><a:RelatesTo>"
+    xml = discovery.probe_match((IDENTITY,), malicious)
+    root = ElementTree.fromstring(xml)
+    assert not any(el.tag.rpartition("}")[2] == "Injected" for el in root.iter())
+    relates = next(el.text for el in root.iter() if el.tag.rpartition("}")[2] == "RelatesTo")
+    assert relates == malicious
+
+
+def test_identity_for_brackets_ipv6_host() -> None:
+    ident = discovery.identity_for("2001:db8::10", 8000, onvif.DEVICE_PATH, "gate", ptz=True)
+    assert ident.xaddr == f"http://[2001:db8::10]:8000{onvif.DEVICE_PATH}"
+    already = discovery.identity_for("[2001:db8::10]", 8000, onvif.DEVICE_PATH, "gate", ptz=True)
+    assert already.xaddr == f"http://[2001:db8::10]:8000{onvif.DEVICE_PATH}"

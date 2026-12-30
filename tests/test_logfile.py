@@ -191,3 +191,13 @@ def test_console_sends_info_to_stdout_and_warnings_to_stderr(
     out, err = capsys.readouterr()
     assert out.splitlines() == ["INFO routine"]
     assert err.splitlines() == ["WARNING careful", "ERROR broken"]
+
+
+def test_logbuffer_redacts_auth_headers_and_quoted_secrets_with_spaces() -> None:
+    from osprey import logbuffer
+
+    assert "secret-jwt" not in logbuffer.redact("authorization: Bearer secret-jwt")
+    assert "dXNlcjpwYXNz" not in logbuffer.redact("Authorization: Basic dXNlcjpwYXNz")
+    assert "deadbeef" not in logbuffer.redact('Authorization: Digest username="u", response="deadbeef"')
+    assert "correct horse" not in logbuffer.redact('password="correct horse"')
+    assert "correct horse" not in logbuffer.redact("secret='correct horse'")

@@ -135,14 +135,22 @@ def main(argv: list[str] | None = None) -> int:
         if not args.yes:
             print("This deletes every stored frame and all learned baselines. Run again with --yes.", file=sys.stderr)
             return 2
-        Store(cfg.state_dir).purge()
+        store = Store(cfg.state_dir)
+        try:
+            store.purge()
+        finally:
+            store.close()
         print("Assist's stored data is gone.")
         return 0
     if args.command in ("eval", "replay"):
         try:
             if args.command == "replay":
                 cases = Path(tempfile.mkdtemp(prefix="assist-replay-"))
-                count = evalcmd.cases_from_store(Store(cfg.state_dir), cases)
+                store = Store(cfg.state_dir)
+                try:
+                    count = evalcmd.cases_from_store(store, cases)
+                finally:
+                    store.close()
                 if not count:
                     print("No approved or rejected decisions with frames to replay yet.", file=sys.stderr)
                     return 1
@@ -192,7 +200,7 @@ def _line(status: dict[str, Any]) -> str:
 
 def _survey(cfg: config_mod.AssistConfig, args: argparse.Namespace) -> int:
     camera = args.camera or cfg.osprey.cameras[0]
-    q = f"?camera={urllib.parse.quote(camera)}"
+    q = f"?camera={urllib.parse.quote(camera, safe='')}"
     try:
         if args.plan:
             from . import survey_plan as sp

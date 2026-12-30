@@ -121,3 +121,19 @@ def test_onvif_classifies_callers() -> None:
     assert services.ptz_source(onvif.Caller()) == AUTO
     assert services.ptz_source(user("frigate")) == AUTO
     assert services.ptz_source(user("protect")) == MANUAL
+
+
+def test_arbiter_rejects_non_finite_hold() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        arbitration.Arbiter(hold_sec=float("nan"))
+    with pytest.raises(ValueError):
+        arbitration.Arbiter(hold_sec=float("inf"))
+
+
+def test_arbiter_zero_hold_clears_last_source_on_manual() -> None:
+    arb = arbitration.Arbiter(hold_sec=0.0)
+    assert arb.admit(MAC, PATROL) == (True, False)
+    assert arb.admit(MAC, MANUAL) == (True, False)
+    assert arb.admit(MAC, AUTO) == (True, False)

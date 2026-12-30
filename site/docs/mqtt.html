@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MQTT · Osprey</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23090d16'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2334d399'/%3E%3C/svg%3E">
+  <meta name="description" content="MQTT is off by default. When enabled, Osprey connects to your broker as a client; it does not run a broker. The bridge needs the paho-mqtt package, which the container image includes and the wheel installs with osprey-pt…">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav-pill" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Osprey</span>
+        <span class="version-chip" data-osprey-version>v0.9.0b8</span>
+      </a>
+      <div class="nav-links">
+        <a href="../index.html#demos">Demos</a>
+        <a href="../index.html#architecture">Architecture</a>
+        <a href="../index.html#install">Install</a>
+        <a href="../demo.html">Sandbox</a>
+        <a href="../docs/index.html" class="active">Docs</a>
+        <a href="../wiki/index.html">Wiki</a>
+        <a href="../changelog.html">Changelog</a>
+      </div>
+      <div class="nav-actions">
+        <button class="icon-btn search-btn" type="button" data-open-search aria-label="Search docs and wiki">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="search-label">Search</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch theme"></button>
+        <button class="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileDrawer">
+          <span></span><span></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="mobile-drawer" id="mobileDrawer" aria-label="Mobile navigation">
+    <a href="../index.html">Home</a>
+    <a href="../demo.html">Interactive Sandbox</a>
+    <a href="../docs/index.html">Documentation</a>
+    <a href="../wiki/index.html">Wiki</a>
+    <a href="../changelog.html">Changelog</a>
+  </div>
+
+  <main class="container">
+    <div class="docs-shell"><aside class="docs-sidebar" aria-label="docs navigation"><h4>Documentation</h4><a href="index.html">Overview</a><h4>Set up</h4><a href="installation.html">Installation</a><a href="upgrading.html">Upgrading</a><a href="uninstall.html">Uninstall and return to UniFi Protect</a><a href="nixos.html">NixOS</a><a href="configuration.html">Configuration</a><a href="onboarding-runbook.html">Onboarding checks</a><a href="camera-models.html">Camera models</a><a href="multi-camera.html">Multiple cameras</a><h4>Frigate &amp; Protect</h4><a href="frigate-integration.html">Frigate</a><a href="frigate-connection.html">Frigate connection settings</a><a href="sentry.html">Sentry patrol</a><a href="protect-dual-adoption.html">UniFi Protect alongside Frigate</a><a href="protect-guard.html">Protect guard</a><a href="mqtt.html" class="active">MQTT</a><a href="assist.html">Osprey Assist</a><a href="survey.html">Survey</a><h4>Operate</h4><a href="troubleshooting.html">Troubleshooting</a><a href="faq.html">FAQ</a><a href="api.html">API reference</a><a href="operator-ui.html">Operator console</a><a href="ptz-health.html">PTZ health, recovery and the home preset</a><a href="authentication.html">Authentication</a><a href="security.html">Security</a><h4>Develop</h4><a href="architecture.html">Osprey architecture</a><a href="development.html">Osprey controller</a><a href="quality.html">Osprey quality map</a><h4>More</h4><a href="README.html">Osprey documentation</a><a href="telemetry.html">Telemetry and bug reporting</a></aside><article class="doc-article"><div class="doc-meta"><span class="badge badge-info">Docs</span><span>Source: <code>docs/mqtt.md</code></span><a href="https://github.com/grayslawson/osprey/blob/main/docs/mqtt.md">Edit on GitHub</a></div><h1 id="mqtt">MQTT</h1>
+<p>MQTT is off by default. When enabled, Osprey connects to your broker as a client; it does not run a broker. The bridge needs the <code>paho-mqtt</code> package, which the container image includes and the wheel installs with <code>osprey-ptz[mqtt]</code>. Configure it in the <code>mqtt</code> block of <code>osprey.json</code>; with the container, edit <a href="installation.html#your-own-configuration-file">your own copy of that file</a>. The Home Assistant app and the NixOS module have no MQTT options yet.</p>
+<pre><code class="language-json">{
+  &quot;mqtt&quot;: {
+    &quot;enabled&quot;: true,
+    &quot;host&quot;: &quot;mqtt.example.com&quot;,
+    &quot;port&quot;: 8883,
+    &quot;tls&quot;: true,
+    &quot;username&quot;: &quot;osprey&quot;,
+    &quot;password&quot;: &quot;change-me&quot;,
+    &quot;base_topic&quot;: &quot;osprey&quot;,
+    &quot;device&quot;: &quot;driveway&quot;
+  }
+}</code></pre>
+<p><code>tls</code> defaults to <code>false</code>, and <code>port</code> to 8883 with <code>tls</code> and 1883 without. With <code>tls</code> on, the broker certificate is verified against the system CA store; there is no option for a private CA yet. <code>base_topic</code> and <code>device</code> default to <code>osprey</code>.</p>
+<p><code>mqtt.password</code> in <code>osprey.json</code> is the only way to give Osprey the broker password; there is no environment variable or file option yet. Keep the file mode <code>0600</code> and out of Git, and use a broker account that can only reach Osprey's topics.</p>
+<h2 id="commands">Commands<a class="anchor-link" href="#commands" aria-label="Link to section">#</a></h2>
+<p>Commands are JSON on QoS 1, under <code>&lt;base_topic&gt;/&lt;device&gt;/command/</code>:</p>
+<table><thead><tr><th>Topic</th><th>Example payload</th></tr></thead><tbody><tr><td><code>osprey/driveway/command/ptz/step</code></td><td><code>{&quot;axis&quot;:&quot;pan&quot;,&quot;direction&quot;:1,&quot;step&quot;:4}</code></td></tr><tr><td><code>osprey/driveway/command/ptz/zoom</code></td><td><code>{&quot;percent&quot;:50}</code></td></tr><tr><td><code>osprey/driveway/command/preset/goto</code></td><td><code>{&quot;name&quot;:&quot;gate&quot;}</code></td></tr><tr><td><code>osprey/driveway/command/home</code></td><td><code>{}</code></td></tr><tr><td><code>osprey/driveway/command/sentry</code></td><td><code>{&quot;camera&quot;:&quot;AABBCCDDEEFF&quot;,&quot;enabled&quot;:true,&quot;points&quot;:[{&quot;name&quot;:&quot;gate&quot;}]}</code></td></tr></tbody></table>
+<p>Movement commands take the same movement lease as the patrol, and start a manual hold like the console does. If the camera is busy, the command fails with an error rather than forcing the move. Retained commands are ignored, so a reconnect never replays a move.</p>
+<p>The <code>sentry</code> command configures the <a href="sentry.html">patrol</a>. <code>camera</code> is a MAC or display name. Every other field is optional, and a missing field keeps its current value. It does not take the movement lease or start a manual hold, because it changes configuration rather than moving the camera.</p>
+<h2 id="state-and-events">State and events<a class="anchor-link" href="#state-and-events" aria-label="Link to section">#</a></h2>
+<table><thead><tr><th>Topic</th><th>Contents</th></tr></thead><tbody><tr><td><code>osprey/driveway/event/control</code></td><td>Result or error for each command. Not retained.</td></tr><tr><td><code>osprey/driveway/state/ptz</code></td><td>PTZ state and position, on change and at most once a second.</td></tr><tr><td><code>osprey/driveway/state/sentry</code></td><td>Patrol state.</td></tr></tbody></table>
+<p>A <code>state/ptz</code> message looks like this (see <a href="ptz-health.html">PTZ health</a>):</p>
+<pre><code class="language-json">{&quot;camera&quot;:&quot;g5-ptz-aabbccddeeff&quot;,&quot;state&quot;:&quot;UNKNOWN&quot;,&quot;pan_tilt&quot;:&quot;UNKNOWN&quot;,
+ &quot;zoom&quot;:&quot;UNKNOWN&quot;,&quot;error&quot;:&quot;motor state timeout&quot;,&quot;scene&quot;:&quot;NIGHT&quot;,&quot;position&quot;:{},&quot;at&quot;:0}</code></pre>
+<p><code>scene</code> is <code>DAY</code> or <code>NIGHT</code>, as the camera last reported it, and <code>null</code> until it does. A change of scene publishes a new message right away.</p>
+<p>Payloads are validated: <code>step</code> is 1 to 20, <code>percent</code> is 0 to 100, and a preset name is at most 64 characters. Movement commands carry no camera field, so MQTT movement suits a controller with one camera. Only <code>sentry</code> names a camera.</p></article></div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="margin-top:0;border-top:0;">
+      <span>Osprey v0.9.0b8 · MIT License · Not affiliated with Ubiquiti Inc.</span>
+      <span><a href="https://github.com/grayslawson/osprey">GitHub</a> · <a href="../docs/index.html">Docs</a> · <a href="../wiki/index.html">Wiki</a></span>
+    </div>
+  </footer>
+
+  <script src="../site.js"></script>
+</body>
+</html>
