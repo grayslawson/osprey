@@ -131,7 +131,9 @@ def test_wsclient_closes_raw_socket_when_tls_wrap_fails(monkeypatch: pytest.Monk
         def wrap_socket(self, _raw: object) -> None:
             raise OSError("tls boom")
 
-    monkeypatch.setattr(wsclient.socket, "create_connection", lambda *_a, **_k: DummyRaw())
+    import socket
+
+    monkeypatch.setattr(socket, "create_connection", lambda *_a, **_k: DummyRaw())
     monkeypatch.setattr(wsclient, "tls_context", lambda _cert: DummyCtx())
     with pytest.raises(OSError, match="tls boom"):
         wsclient.connect("127.0.0.1", 7442, "AABBCCDDEEFF", None)
